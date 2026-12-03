@@ -1,0 +1,18 @@
+{
+  "id": "example.counter", "version": "1.0.0", "name": "Counter", "author": "Example",
+  "protocol": { "min": 1, "max": 1 }, "entry": "Counter.exe",
+  "contributions": [
+    { "kind": "command", "id": "example.counter.increment", "title": "Increment" },
+    { "kind": "compact", "id": "example.counter.compact", "title": "Counter", "page": "example.counter.page" },
+    { "kind": "page", "id": "example.counter.page", "title": "Counter", "controls": [
+      { "id": "columns", "kind": "columns", "children": [
+        { "id": "input", "kind": "input", "label": "Input", "multiline": true },
+        { "id": "output", "kind": "output", "label": "Output", "multiline": true }
+      ] },
+      { "id": "increment", "kind": "button", "label": "Increment" }
+    ] },
+    { "kind": "settings", "id": "example.counter.settings", "title": "Counter settings", "controls": [
+      { "id": "label", "kind": "input", "label": "Label" }
+    ] }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "BrimDeck", "identity": "BrimDeck.ThirdPartyPlugin.CSharp.v1",
+  "name": "BrimDeck process plugin", "shortName": "brim-plugin",
+  "tags": { "language": "C#", "type": "project" }, "sourceName": "Counter"
+}
