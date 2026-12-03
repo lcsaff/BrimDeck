@@ -36,7 +36,7 @@ internal sealed class PlayerVolume : IVolumeLevel
                 for (int i = 0; i < listed.Count; i++)
                 {
                     var session = listed[i]; bool keep = false;
-                    try { keep = !session.IsSystemSoundsSession && AppIdentity.Plays(owner, (int)session.GetProcessID); }
+                    try { keep = !session.IsSystemSoundsSession && MusicAppIdentity.Plays(owner, (int)session.GetProcessID); }
                     catch { }
                     if (keep) sessions.Add(session); else session.Dispose();
                 }

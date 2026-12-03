@@ -29,8 +29,8 @@ internal static class AppIdentityChecks
                 check($"app identity: a process this one starts does not have the id this one set (it has \"{started.AppId}\"), and this one is its starter",
                     started.AppId != id && AppIdentity.Parent(child.Id) == Environment.ProcessId);
                 check("app identity: the started process plays for a media session of this process's id, and not for one of another",
-                    !MediaAppTarget.Plays(new(null, MediaAppTarget.ProcessName(id), id), started) && AppIdentity.Plays(new(null, MediaAppTarget.ProcessName(id), id), child.Id)
-                    && !AppIdentity.Plays(new(null, MediaAppTarget.ProcessName("BrimDeck.Tests.Other"), "BrimDeck.Tests.Other"), child.Id));
+                    !MediaAppTarget.Plays(new(null, MediaAppTarget.ProcessName(id), id), started) && MusicAppIdentity.Plays(new(null, MediaAppTarget.ProcessName(id), id), child.Id)
+                    && !MusicAppIdentity.Plays(new(null, MediaAppTarget.ProcessName("BrimDeck.Tests.Other"), "BrimDeck.Tests.Other"), child.Id));
             }
             finally { try { child.Kill(); } catch (InvalidOperationException) { } }
         }

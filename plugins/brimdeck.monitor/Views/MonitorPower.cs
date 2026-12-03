@@ -89,7 +89,7 @@ internal sealed class PowerBlock : FrameworkElement
             if (AutomationPeer.ListenerExists(AutomationEvents.PropertyChanged) && UIElementAutomationPeer.FromElement(this) is { } peer)
                 peer.RaisePropertyChangedEvent(System.Windows.Automation.AutomationElementIdentifiers.NameProperty, old, spoken);
         }
-        if (moving) Motion.Start(this, Step); else InvalidateVisual();
+        if (moving) ReadingsPresentation.Motion.Start(this, Step); else InvalidateVisual();
     }
     // One frame of the entrance, the fill and the curve: drawn again while anything moves, and no callback after.
     private bool Step(double now) { InvalidateVisual(); return _fill.Moving(now) || _appear.Moving(now) || _reveal.Moving(now); }

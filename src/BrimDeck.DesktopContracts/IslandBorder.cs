@@ -84,7 +84,7 @@ public sealed class IslandBorder : Border
     public double TopRimOpacity { get => (double)GetValue(TopRimOpacityProperty); set => SetValue(TopRimOpacityProperty, value); }
     public Brush? Gradient { get => (Brush?)GetValue(GradientProperty); set => SetValue(GradientProperty, value); }
     public Brush? Pattern { get => (Brush?)GetValue(PatternProperty); set => SetValue(PatternProperty, value); }
-    internal IslandDecor? Decor { get => (IslandDecor?)GetValue(DecorProperty); set => SetValue(DecorProperty, value); }
+    public IslandDecor? Decor { get => (IslandDecor?)GetValue(DecorProperty); set => SetValue(DecorProperty, value); }
     public Brush RimBrush { get => (Brush)GetValue(RimBrushProperty); set => SetValue(RimBrushProperty, value); }
     public double RimWidth { get => (double)GetValue(RimWidthProperty); set => SetValue(RimWidthProperty, value); }
     public double Inset { get => (double)GetValue(InsetProperty); set => SetValue(InsetProperty, value); }
@@ -250,7 +250,7 @@ public sealed class IslandBorder : Border
 
     // The drawn surface shape. Collapsed content uses a cheaper rectangular layout clip at rest (SettledClip); callers that must
     // stay inside the visible island (e.g. the music wash) clip to this instead.
-    internal Geometry SurfaceClip() => Outline();
+    public Geometry SurfaceClip() => Outline();
     private Geometry Outline()
     {
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip, step = PixelStairs.Step(Pixel, dpi);
@@ -268,7 +268,7 @@ public sealed class IslandBorder : Border
     // A shape with shoulders (the notch) or square top corners (an expanded panel docked to the edge) hangs flush from the
     // screen edge at y = 0 in the edge's frame (EdgeFrame maps every docked edge there), so the rim omits that edge. A notice
     // drawn over the island leaves it out by the same rule (IslandNotice).
-    internal static bool IsTopDocked(double shoulder, CornerRadius corners)
+    public static bool IsTopDocked(double shoulder, CornerRadius corners)
         => shoulder > 0 || (corners.TopLeft <= 0 && corners.TopRight <= 0);
 
     // The outline, stepped for a pixel theme (with its steps, for OpenRim), and its bevel split into the edges facing up or left
@@ -374,7 +374,7 @@ public sealed class IslandBorder : Border
     // notices draw the same outline (IslandNotice), so that they start and end exactly on the island. openTop leaves out the
     // top edge between the shoulders or the top corners, as a line for the rim to be drawn along: it starts where that edge
     // ends and stops where it began (BuildTopEdge gives the edge alone). Frozen.
-    internal static Geometry BuildOutline(double w, double h, double shoulderRadius, CornerRadius corners, double insetBy = 0, bool openTop = false)
+    public static Geometry BuildOutline(double w, double h, double shoulderRadius, CornerRadius corners, double insetBy = 0, bool openTop = false)
     {
         if (OutlineFrame.Of(w, h, shoulderRadius, corners, insetBy) is not { } f) return Geometry.Empty;
         (w, h) = (f.W, f.H);

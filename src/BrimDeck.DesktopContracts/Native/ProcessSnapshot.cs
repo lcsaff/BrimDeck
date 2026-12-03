@@ -6,7 +6,7 @@ namespace BrimDeck.Native;
 // The running processes from one Toolhelp snapshot: their ids, parents and executable file names, without opening any of them.
 // Far cheaper than Process.GetProcessesByName, which reads every process's threads too, so a player that is not running costs
 // little to look for. The file names are read in place: looking for a player makes no string per process.
-internal static class ProcessSnapshot
+public static class ProcessSnapshot
 {
     public delegate bool NameMatch(ReadOnlySpan<char> file);
 

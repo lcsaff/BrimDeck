@@ -10,7 +10,6 @@
     <ProjectReference Include="../brimdeck.notices/Graphics/BrimDeck.Notices.Graphics.csproj" />
     <Compile Remove="Storage/**/*.cs" />
     <ProjectReference Include="Storage/BrimDeck.Agenda.Storage.csproj" />
-    <Compile Include="../../src/BrimDeck/Native/PointerPressObserver.cs" Link="Native/PointerPressObserver.cs" />
     <Compile Include="../../src/BrimDeck/AgendaFields.cs" Link="AgendaFields.cs" />
     <Compile Include="../../src/BrimDeck/InkCentredText.cs" Link="InkCentredText.cs" />
     <ProjectReference Include="../../src/BrimDeck.DesktopContracts/BrimDeck.DesktopContracts.csproj" />

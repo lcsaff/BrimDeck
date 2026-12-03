@@ -129,7 +129,7 @@ internal sealed class DevicesView : FrameworkElement
             }
             _scroll = Math.Clamp(_scroll, 0, MaxScroll);
         }
-        if (Moving(now)) Motion.Start(this, Step);
+        if (Moving(now)) ReadingsPresentation.Motion.Start(this, Step);
         InvalidateVisual();
     }
 

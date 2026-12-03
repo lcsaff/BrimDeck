@@ -182,7 +182,7 @@ internal sealed class FigureGauge : FrameworkElement
             || (share is not null) != _hasShare;
         _number = number; _unit = unit; _detail = detail; _detailColor = detailColor; _memory = memory; _memoryColor = memoryColor; _hasShare = share is not null;
         if (tip != _tip) { _tip = tip; ToolTip = tip.Length > 0 ? tip : null; }
-        if (share is { } value && _share.Set(value, motion)) Motion.Start(this, Step);
+        if (share is { } value && _share.Set(value, motion)) ReadingsPresentation.Motion.Start(this, Step);
         else if (changed || share is not null) InvalidateVisual();
     }
     private bool Step(double now) { InvalidateVisual(); return _share.Moving(now) || _hover.Moving(now); }
@@ -190,7 +190,7 @@ internal sealed class FigureGauge : FrameworkElement
     // as the page's dials are larger; a letter seven sixteenths of it).
     public static double DialRing(double size) => Math.Max(1.2, size * .1);
     public static double DialLetter(double size) => Math.Max(1, size * 7 / 16);
-    private void Hover(bool on) { if (_hover.Fade(on, Motion.Enabled)) Motion.Start(this, Step); else InvalidateVisual(); }
+    private void Hover(bool on) { if (_hover.Fade(on, ReadingsPresentation.Motion.Enabled)) ReadingsPresentation.Motion.Start(this, Step); else InvalidateVisual(); }
 
     protected override Size MeasureOverride(Size availableSize) => new(0, Height);
 
@@ -330,7 +330,7 @@ internal sealed class ColumnGraph : FrameworkElement
         }
         _columns = columns;
         if (_tipIndex >= 0 && _tipIndex < columns.Count && _tip.IsOpen) _tip.Content = columns[_tipIndex].Tip;
-        if (moving) Motion.Start(this, Step); else InvalidateVisual();
+        if (moving) ReadingsPresentation.Motion.Start(this, Step); else InvalidateVisual();
         // Once per reading, not per frame: the columns a screen reader lists are these.
         DrawnPeer.Refresh(this);
     }
@@ -537,10 +537,10 @@ internal sealed class BlockGauge : FrameworkElement
         _hasTick = tick is not null;
         _short = tick is { } share ? MonitorFormat.Percent(share) + "%" : "";
         _label = tick is null ? "" : Loc.T("显存 ", "VRAM ") + _short;
-        if (moving) Motion.Start(this, Step); else InvalidateVisual();
+        if (moving) ReadingsPresentation.Motion.Start(this, Step); else InvalidateVisual();
     }
     private bool Step(double now) { InvalidateVisual(); return _value.Moving(now) || _tick.Moving(now) || _hover.Moving(now); }
-    private void Hover(bool on) { if (_hover.Fade(on, Motion.Enabled)) Motion.Start(this, Step); else InvalidateVisual(); }
+    private void Hover(bool on) { if (_hover.Fade(on, ReadingsPresentation.Motion.Enabled)) ReadingsPresentation.Motion.Start(this, Step); else InvalidateVisual(); }
 
     protected override Size MeasureOverride(Size availableSize) => new(0, 0);
 
@@ -621,7 +621,7 @@ internal sealed class MemoryBlock : FrameworkElement
                 + " GB\n" + Loc.T("已提交 ", "Committed ") + MonitorFormat.Gigabytes(memory.CommitUsed) + " / " + MonitorFormat.Gigabytes(memory.CommitLimit) + " GB" + Loc.T("（下方细线）", " (the thin line)");
         }
         else { _memory = null; ToolTip = Loc.T("暂无读数：", "No reading: ") + reading.Reason; }
-        if (moving) Motion.Start(this, now => { InvalidateVisual(); return _used.Moving(now) || _cached.Moving(now) || _commit.Moving(now); }); else InvalidateVisual();
+        if (moving) ReadingsPresentation.Motion.Start(this, now => { InvalidateVisual(); return _used.Moving(now) || _cached.Moving(now) || _commit.Moving(now); }); else InvalidateVisual();
     }
 
     protected override Size MeasureOverride(Size availableSize) => new(0, Height);
@@ -895,7 +895,7 @@ internal sealed class StorageBlock : FrameworkElement
         // One tooltip whose content follows the readings, so an open tooltip stays open and shows the new figures.
         _tip.Set(drives);
         ToolTip = rows.Count == 0 ? null : _tip.Tip;
-        if (moving) Motion.Start(this, Step); else InvalidateVisual();
+        if (moving) ReadingsPresentation.Motion.Start(this, Step); else InvalidateVisual();
         // Once per reading, not per frame: the entries a screen reader lists are these.
         DrawnPeer.Refresh(this);
     }

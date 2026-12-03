@@ -8,6 +8,14 @@
 
 **技术范围**　Windows x64、.NET 10、WPF、MSBuild、PowerShell、官方插件包及其桌面验收程序。
 
+### 后续会话所需上下文
+
+当前工作树为 `C:/Users/BuildPC/.codex/worktrees/plugin-boundary-cleanup/BrimDeck`，分支为 `codex/plugin-boundary-cleanup`。从模块化检查点 `61c4604d` 开始，首批已提交 `0f3fd4c5`。用户正在原工作区调整设置界面，本分支处理接口和生产依赖；设置窗口、设置视图、资源字典及样式键的迁移等用户完成调整后继续。
+
+目标是插件开发依靠公开接口、组件和说明即可工作。保留单仓库、包生命周期、旧用户数据和现有降级语义。通知能力通过共享接口发现，普通通知走 `desktop.Post`，必需依赖在清单声明。本轮执行范围是原有剩余 20 条桌面宿主私有源码引用；后续旧主窗口删除、全量配置解耦及发布验收仍按下文阶段推进。
+
+原有失败基线包括 DevicesTests 的复选框查找，以及 WindowsTests 的 readings-packages 模式中 6 项设置预览/编辑检查。不要通过修改设置界面解决本轮依赖迁移的验收。
+
 **插件开发的交付标准**　开发者拿到公开程序集、组件说明和最小示例后，就能编写业务页、紧凑视图、设置表单并调用共享能力。消费方只知道契约和受支持的组件。以独立目录中的示例工程验证，编译时仅提供发布的契约、公开依赖和框架库；运行时仍按官方包加载规则验收。
 
 ### 两类依赖的处置
@@ -40,6 +48,27 @@
 - 设置界面本轮只做只读盘点。仅 C# 中形如 `.Style("固定键")` 的调用就有 84 处，分布于 11 个包，涉及 18 个不同键。该数目未计入动态键、资源绑定和 XAML。下一批从 `SettingsClockSwatch` 等公开角色的兼容映射开始，与正在进行的界面改动协调后迁移。
 - 独立基线及改动后均重现两组设置相关问题：DevicesTests 查找“读取电量”复选框失败；WindowsTests 的 `--only readings-packages` 均为 11 项通过、同样 6 项设置预览/编辑断言失败。两者分别记录，不将已有失败计为清理通过。
 - 改动后 Release 解决方案构建通过。核心 7767 项、插件宿主 27 项、原生媒体 91 项、Windows hosted 子集 306 项通过；官方包和时钟独立测试通过。完整发布 ZIP、安装程序和人工桌面验收仍属后续发布阶段。
+
+### 第二批执行记录 · 私有源码依赖
+
+- 原有剩余 20 条引用中，本批迁移 18 条。进程快照、应用识别、显示器、进程窗口激活、弹出层鼠标监听、绘制辅助功能和岛形表面组件由公开的 `BrimDeck.DesktopContracts` 程序集提供。类型暂沿用 `BrimDeck` 和 `BrimDeck.Native` 命名空间，组件的程序集归属以公开桌面程序集为准。
+- `FrameMotion` 是拥有自己回调列表的实例，`CompactLineMetrics` 接收字体和字体版本委托。宿主保留薄适配器；监控、设备分别拥有组件实例。不同插件停用时各自清理动画，字体缓存随各自视图更新。使用方无须了解宿主的字体类和帧时钟实现。
+- `MonitorLog` 归监控包，`NoticeSenderIds` 归通知包。删除与公开进程快照、应用识别完全重复的音乐和用量包副本；音乐的媒体匹配保留为包内的 `MusicAppIdentity`，通过公开进程查询组合业务逻辑。
+- 剩余 2 条为日程包的 `AgendaFields.cs` 和 `InkCentredText.cs`。它们涉及表单和排版，等待界面调整完成后迁移。样式键保持原计划的后续处理顺序。
+- `scripts/Test-PluginSourceBoundary.ps1` 对所有插件工程求值后的 Compile 和 ProjectReference 检查宿主源码及宿主工程引用，CI 接入该检查。仅上述日程工程的两项保留显式例外；独立业务示例继续按公开二进制接口编译。
+- 仓库外的公开组件消费者已验证进程查询、身份识别、文字基线、岛形几何及两个帧时钟的隔离。Release 解决方案构建通过；核心 7767 项、Windows hosted 306 项、原生媒体 91 项、插件宿主 27 项通过，官方包及独立时钟检查通过。边界检查对 30 个插件和子工程求值，确认仅余上述两项例外；仓库外的示例插件仅引用公开程序集构建通过。
+- 完整核心检查发现飞书来源检查仍读取 ProcessWindows 和 NoticeSenderIds 的旧源码路径；已改到新的所有者，并重新通过整套核心检查。用户的设置视图、窗口和资源字典在本批均无内容改动。安装程序、发布 ZIP 和人工桌面验收留在后续发布阶段。
+
+公开组件的调用约定如下，后续开发可从这个索引取得 API，无需查看宿主私有实现。
+
+| 公开类型 | 命名空间 | 调用方责任 |
+|---|---|---|
+| `FrameMotion` | `BrimDeck.DesktopContracts` | 每个包拥有自己的实例；在 WPF 线程调用 Start；回调返回是否继续；停用时调用 StopAll。 |
+| `CompactLineMetrics` | `BrimDeck.DesktopContracts` | 构造时提供字体和版本委托。字体改变时提高版本；用 Middle、Above、Baseline、Place 计算和应用文字位置。 |
+| `DrawnPeer`、`DrawnPart` | `BrimDeck` | 为自绘元素提供名称、操作和子项；数据结构改变时调用 DrawnPeer.Refresh。 |
+| `IslandBorder`、`IslandDecor` | `BrimDeck` | 通过 WPF 属性和公开调色板配置表面；使用 SurfaceClip 取得相同边界的裁剪几何。 |
+| `ProcessSnapshot`、`AppIdentity`、`Displays`、`ProcessWindows` | `BrimDeck.Native` | 通过 Read、Describe、Current 和窗口操作等公开方法读取系统信息；在相关功能需要时调用。 |
+| `PointerPressObserver` | `BrimDeck.Native` | 传入所属 Dispatcher 与屏幕坐标回调；只在弹出层需要监听时创建，关闭时 Dispose。 |
 
 ## 1. 审计起点
 

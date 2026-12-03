@@ -42,6 +42,8 @@ jobs:
         run: |
           dotnet build BrimDeck.sln -c Release
           if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
+      - name: Plugin source boundaries
+        run: ./scripts/Test-PluginSourceBoundary.ps1
       - name: Build a plugin with the public assemblies
         run: |
           $target = dotnet msbuild src/BrimDeck.DesktopContracts/BrimDeck.DesktopContracts.csproj -nologo -p:Configuration=Release -getProperty:TargetPath

@@ -47,7 +47,7 @@
                      KugouControlWindow.cs;MonitorThemeColors.cs;MusicControls.cs;MusicLyricsPreview.cs;
                      NeteaseControlWindow.cs;NeteaseFileControlWindow.cs;NoticeBadges.cs;NoticeCodeClipboard.cs;NoticeLetter.cs;
                      NoticePanels.cs;NoticeVisuals.cs;RingLetter.cs;StepLine.cs;SyncCodeBox.cs;TrackNoticeContent.cs;
-                     Native/NoticeSenderIds.cs;Native/RecycleBin.cs;Native/ShareSheet.cs;Native/TaskbarMirror.cs;Native/TcpListeners.cs" />
+                     Native/RecycleBin.cs;Native/ShareSheet.cs;Native/TaskbarMirror.cs;Native/TcpListeners.cs" />
     <Page Remove="MainWindow.xaml;ShelfResources.xaml;MusicResources.xaml;NeteaseControlResources.xaml;ModelDetailsResources.xaml;ToolbarResources.xaml" />
     <Compile Remove="MainWindow*.cs;Settings*.cs;ShelfArrangementPreview.cs;ShelfViewPreview.cs;ShelfRowList.cs" />
     <Compile Include="SettingsMotion.cs;SettingsPalette.cs;SettingsWindow.Modular.cs;SettingsWindow.Dev*.cs" />

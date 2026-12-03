@@ -168,7 +168,7 @@ internal sealed class AudioLevelMeter : IDisposable
                     var session = sessions[i]; bool keep = false;
                     try
                     {
-                        if (AppIdentity.Plays(target, (int)session.GetProcessID)) { _sessions.Add(session); keep = true; }
+                        if (MusicAppIdentity.Plays(target, (int)session.GetProcessID)) { _sessions.Add(session); keep = true; }
                     }
                     catch { }
                     finally { if (!keep) session.Dispose(); }
@@ -205,7 +205,7 @@ internal sealed class AudioLevelMeter : IDisposable
                 for (int i = 0; i < sessions.Count; i++)
                 {
                     var session = sessions[i];
-                    try { found = found || AppIdentity.Plays(target, (int)session.GetProcessID); }
+                    try { found = found || MusicAppIdentity.Plays(target, (int)session.GetProcessID); }
                     catch { }
                     finally { session.Dispose(); }
                 }

@@ -24,7 +24,7 @@
     <PackageReference Include="System.IO.Ports" Version="10.0.0" />
     <Compile Include="..\..\plugins\brimdeck.monitor\Native\PdhQuery.cs" Link="PdhQuery.cs" />
     <Compile Include="..\..\plugins\brimdeck.monitor\Native\CpuProvider.cs" Link="CpuProvider.cs" />
-    <Compile Include="..\..\src\BrimDeck\Native\MonitorLog.cs" Link="MonitorLog.cs" />
+    <Compile Include="../../plugins/brimdeck.monitor/Native/MonitorLog.cs" Link="MonitorLog.cs" />
     <Compile Include="..\..\plugins\brimdeck.monitor\Native\TemperatureSensors.cs" Link="TemperatureSensors.cs" />
     <Compile Include="..\..\plugins\brimdeck.monitor\Native\PowerSensors.cs" Link="PowerSensors.cs" />
     <Compile Include="..\..\plugins\brimdeck.monitor\Native\StorageReader.cs" Link="StorageReader.cs" />
@@ -36,7 +36,6 @@
     <Compile Include="..\..\src\BrimDeck\Native\RightFileDrag.cs" Link="RightFileDrag.cs" />
     <Compile Include="..\..\src\BrimDeck\Native\DropRelay.cs" Link="DropRelay.cs" />
     <Compile Include="..\..\src\BrimDeck\Native\HelperRights.cs" Link="HelperRights.cs" />
-    <Compile Include="..\..\src\BrimDeck\Native\PointerPressObserver.cs" Link="PointerPressObserver.cs" />
     <Compile Include="..\..\src\BrimDeck\Native\PanelKeyboard.cs" Link="PanelKeyboard.cs" />
     <Compile Include="..\..\src\BrimDeck\Native\DisplayPower.cs" Link="DisplayPower.cs" />
     <Compile Include="..\..\plugins\brimdeck.notices\Native\NoticeProtection.cs" Link="NoticeProtection.cs" />
@@ -45,8 +44,6 @@
     <Compile Include="..\..\src\BrimDeck.RestoreBanners\NoticeBannerRegistry.cs" Link="NoticeBannerRegistry.cs" />
     <Compile Include="..\..\src\BrimDeck\Native\ProtocolLaunch.cs" Link="ProtocolLaunch.cs" />
     <Compile Include="..\..\plugins\brimdeck.monitor\Native\FrameRates.cs" Link="FrameRates.cs" />
-    <Compile Include="..\..\src\BrimDeck\Native\ProcessSnapshot.cs" Link="ProcessSnapshot.cs" />
-    <Compile Include="..\..\src\BrimDeck\Native\Displays.cs" Link="Displays.cs" />
     <Compile Include="..\..\plugins\brimdeck.monitor\Native\GpuProvider.cs" Link="GpuProvider.cs" />
     <Compile Include="..\..\plugins\brimdeck.monitor\Native\GpuDrivers.cs" Link="GpuDrivers.cs" />
     <Compile Include="..\..\plugins\brimdeck.monitor\Native\Why.cs" Link="Why.cs" />
@@ -63,7 +60,6 @@
     <Compile Include="..\..\plugins\brimdeck.devices\Native\DeviceBatteries.cs" Link="DeviceBatteries.cs" />
     <Compile Include="..\..\plugins\brimdeck.devices\Native\EncoDeckBatteries.cs" Link="EncoDeckBatteries.cs" />
     <Compile Include="..\..\plugins\brimdeck.devices\Native\PhoneLinkBatteries.cs" Link="PhoneLinkBatteries.cs" />
-    <Compile Include="..\..\src\BrimDeck\Native\AppIdentity.cs" Link="AppIdentity.cs" />
     <Compile Include="..\..\plugins\brimdeck.notices\Native\AppWindowSystem.cs" Link="AppWindowSystem.cs" />
     <Compile Include="..\..\src\BrimDeck\MainWindow.Shadow.cs" Link="MainWindow.Shadow.cs" />
     <Compile Include="..\..\src\BrimDeck\LayoutRetry.cs" Link="LayoutRetry.cs" />
@@ -75,15 +71,12 @@
     <Compile Include="..\..\src\BrimDeck\RowFocus.cs" Link="RowFocus.cs" />
     <Compile Include="..\..\src\BrimDeck\FieldBox.cs" Link="FieldBox.cs" />
     <Compile Include="..\..\src\BrimDeck\EmptyClickFocus.cs" Link="EmptyClickFocus.cs" />
-    <Compile Include="..\..\src\BrimDeck\DrawnAutomation.cs" Link="DrawnAutomation.cs" />
     <Compile Include="..\..\src\BrimDeck\Soft.cs" Link="Soft.cs" />
     <Compile Include="..\..\src\BrimDeck\PopupMotion.cs" Link="PopupMotion.cs" />
     <Compile Include="..\..\src\BrimDeck\RingLetter.cs" Link="RingLetter.cs" />
     <!-- The font entry itself: a change of the user's font is checked on real windows (FontFollowTests). -->
     <Compile Include="..\..\src\BrimDeck\Fonts.cs" Link="Fonts.cs" />
     <!-- The island itself: the shadow observes its properties, and the settled clip is checked on its drawing. -->
-    <Compile Include="..\..\src\BrimDeck\IslandBorder.cs" Link="IslandBorder.cs" />
-    <Compile Include="..\..\src\BrimDeck\IslandDecor.cs" Link="IslandDecor.cs" />
     <Compile Include="..\..\src\BrimDeck\CompactStylePreview.cs" Link="CompactStylePreview.cs" />
     <Compile Include="..\..\src\BrimDeck\UI.cs" Link="UI.cs" />
     <Compile Include="..\..\src\BrimDeck\PanelTheme.cs" Link="PanelTheme.cs" />
