@@ -120,7 +120,7 @@ public sealed partial class NoticesPlugin
             _look = NoticeLook.Current(Controls, surface.Geometry.Dpi);
             WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ResizeMode = ResizeMode.NoResize;
             Topmost = true; ShowActivated = false; ShowInTaskbar = false; Title = "BrimDeck notices"; UseLayoutRounding = true;
-            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
             Content = _stage;
             // Back to front: the shadow, the shade and over it the backlight (or the indicator's bloom) behind the island, the island,
             // what the liquid pushes out of it, the light along its edge, the beads that trail the ripples, the content and the area
@@ -143,7 +143,7 @@ public sealed partial class NoticesPlugin
             _bloomWide.Draw = d => DrawBloom(d, 3, 4); _bloomMiddle.Draw = d => DrawBloom(d, 1.5, 1.5); _bloomSmall.Draw = d => DrawBloom(d, .5, 0);
             _body.Draw = DrawBody; _parts.Draw = DrawParts; _edge.Draw = DrawEdgeLight; _beads.Draw = DrawBeads;
             // The notice lies over the island's opaque body; its text keeps ClearType under the clips that hold it.
-            TextClarity.SetClearType(_content, true);
+            TextClarity.SetClearType(_content, true); TextClarity.SetClearType(_hit, true);
             AutomationProperties.SetName(_hit, Loc.T("通知", "Notice"));
             _hoverOpen = new(Dispatcher, () => { _hoverOpen!.Stop(); if (_item is not null && !_leaving && _hit.IsMouseOver) OpenPage(byKey: false); });
             // A notice that stays until handled plays its motion again while it shows.
@@ -527,15 +527,18 @@ public sealed partial class NoticesPlugin
         // ----- Geometry -----
 
         // The window holds the island with room around it for the bubbles and the backlight, and covers the island exactly.
+        private CompactLineMetrics LineMetrics => new(() => new Typeface(Controls.PanelFont, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), () => Controls.Generation);
+
         private void Layout()
         {
             _shape = _surface.Geometry.Shape;
             _frame = _surface.Geometry.Frame;
             var surface = _shape.Surface;
-            var island = new Rect(surface.X, surface.Y, Math.Max(1, surface.Width), Math.Max(1, surface.Height));
+            var island = OnPixels(new Rect(surface.X, surface.Y, Math.Max(1, surface.Width), Math.Max(1, surface.Height)));
             _k = Form switch { IslandForm.Capsule => island.Height / IslandLiquid.DesignHeight, IslandForm.Notch => Math.Max(.5, _shape.BottomRadius / CollapsedLimits.NotchCorner), _ => Math.Max(.5, _surface.Geometry.Scale) };
             double side = Form == IslandForm.Line ? 40 : 28, below = Form == IslandForm.Line ? 32 : 26;
             var stage = new Rect(island.X - side * _k, island.Y - 26 * _k, island.Width + 2 * side * _k, island.Height + (26 + below) * _k);
+            stage = Outward(stage, _surface.Geometry.Dpi);
             var monitor = _frame.Monitor;
             stage.Intersect(new Rect(0, 0, Math.Max(1, monitor.Width), Math.Max(1, monitor.Height)));
             if (stage.IsEmpty) stage = island;
@@ -564,6 +567,33 @@ public sealed partial class NoticesPlugin
             _still = null; _rest = null; _restRim = null; _sampled = null; _edgeBrushes = null; _rimBrush = null; _gradient = null;
             Redraw();
         }
+
+
+    private Rect OnPixels(Rect island)
+    {
+        var geometry = _surface.Geometry;
+        var (bounds, scale) = (geometry.MonitorPixels, geometry.Dpi);
+        if (_surface.SurfaceVisual is { } drawn && scale > 0 && PresentationSource.FromVisual(drawn) is not null && drawn.ActualWidth > 0 && drawn.ActualHeight > 0)
+        {
+            var pixels = new Rect(drawn.PointToScreen(new Point(0, 0)), drawn.PointToScreen(new Point(drawn.ActualWidth, drawn.ActualHeight)));
+            var framed = _frame.FromScreen(new DipRect((pixels.X - bounds.Left) / scale, (pixels.Y - bounds.Top) / scale, pixels.Width / scale, pixels.Height / scale));
+            var shown = new Rect(framed.X, framed.Y, framed.Width, framed.Height);
+            double near = 1.5 / scale;
+            if (Math.Abs(shown.X - island.X) <= near && Math.Abs(shown.Y - island.Y) <= near && Math.Abs(shown.Right - island.Right) <= near && Math.Abs(shown.Bottom - island.Bottom) <= near)
+                return shown;
+        }
+        return Outward(island, scale, nearest: true);
+    }
+
+    // A rectangle's edges on whole device pixels: moved outwards, or to the nearest pixels.
+    private static Rect Outward(Rect r, double scale, bool nearest = false)
+    {
+        if (!(scale > 0) || r.IsEmpty) return r;
+        double Down(double v) => (nearest ? Math.Round(v * scale, MidpointRounding.AwayFromZero) : Math.Floor(v * scale + 1e-6)) / scale;
+        double Up(double v) => (nearest ? Math.Round(v * scale, MidpointRounding.AwayFromZero) : Math.Ceiling(v * scale - 1e-6)) / scale;
+        double left = Down(r.Left), top = Down(r.Top), right = Math.Max(left + 1 / scale, Up(r.Right)), bottom = Math.Max(top + 1 / scale, Up(r.Bottom));
+        return new Rect(left, top, right - left, bottom - top);
+    }
 
         // The frame's linear mapping as a transform, as MainWindow.Turn makes it; and whether it mirrors (the bottom and the left edges).
         private static Transform Turn((double M11, double M12, double M21, double M22) m)
@@ -595,6 +625,9 @@ public sealed partial class NoticesPlugin
         {
             double dpi = PresentationSource.FromVisual(this) is null ? _surface.Geometry.Dpi : VisualTreeHelper.GetDpi(this).DpiScaleX;
             _look = NoticeLook.Current(Controls, dpi); _dpi = dpi;
+            var smoothing = _surface.SurfaceVisual is { } surface ? TextOptions.GetTextRenderingMode(surface) : TextRenderingMode.Auto;
+            if (smoothing == TextRenderingMode.Auto) _stage.ClearValue(TextOptions.TextRenderingModeProperty);
+            else TextOptions.SetTextRenderingMode(_stage, smoothing);
             _fill = null; _rim = null; _edgeBrushes = null; _rimBrush = null; _gradient = null;
             // The island's shadow, from a copy of its body behind it; a see-through surface would show that copy, so it has none.
             _shadow.Effect = _look.ShadowOpacity <= 0 || _look.HighContrast || _look.Surface.A < 255 ? null : new DropShadowEffect
@@ -1246,7 +1279,7 @@ public sealed partial class NoticesPlugin
             if (!withIcon) plate = gap = 0;
             var (title, summary) = Texts();
             var icon = withIcon ? Plate(plate) : new Canvas();
-            Canvas.SetTop(icon, (_island.Height - plate) / 2);
+            Canvas.SetTop(icon, LineMetrics.Middle(_island.Height, _dpi) - plate / 2);
             _content.Children.Add(icon);
             var line = new TextBlock { FontFamily = Controls.PanelFont, FontSize = 12.5 * scale, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
             line.Inlines.Add(new Run(title) { FontWeight = FontWeights.SemiBold, Foreground = Controls.Brush(TitleInk()) });
@@ -1266,7 +1299,7 @@ public sealed partial class NoticesPlugin
             var window = new Canvas { Width = viewport - shift, Height = _island.Height, ClipToBounds = true };
             Canvas.SetLeft(window, origin + inset + shift + plate + gap);
             _content.Children.Add(window);
-            Canvas.SetTop(line, (_island.Height - line.DesiredSize.Height) / 2);
+            LineMetrics.Centre(line, _island.Height / 2, _dpi);
             window.Children.Add(line);
             if (width <= viewport) return;
             if (!Animates) { line.Width = viewport; line.TextTrimming = TextTrimming.CharacterEllipsis; return; }
@@ -1329,7 +1362,7 @@ public sealed partial class NoticesPlugin
                 var label = new TextBlock
                 {
                     Text = button.Label, FontFamily = Controls.PanelFont, FontSize = 11.5 * scale, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis,
-                    MaxWidth = labelRoom, VerticalAlignment = VerticalAlignment.Center, Foreground = button.Primary ? Freeze(new SolidColorBrush(Color.FromRgb(_look.Surface.R, _look.Surface.G, _look.Surface.B))) : Controls.Brush(_look.Primary)
+                    MaxWidth = labelRoom, Foreground = button.Primary ? Freeze(new SolidColorBrush(Color.FromRgb(_look.Surface.R, _look.Surface.G, _look.Surface.B))) : Controls.Brush(_look.Primary)
                 };
                 // Where the whole label has no room, its shorter form says it rather than an ellipsis.
                 if (button.Short is { } brief)
@@ -1339,6 +1372,7 @@ public sealed partial class NoticesPlugin
                     if (label.DesiredSize.Width > labelRoom) label.Text = brief;
                     label.MaxWidth = labelRoom;
                 }
+                LineMetrics.Centre(label, height / 2, _dpi);
                 var face = new Border
                 {
                     Height = height, CornerRadius = new CornerRadius(height / 2), Padding = new Thickness(side, 0, side, 0), Child = label,
@@ -1370,7 +1404,7 @@ public sealed partial class NoticesPlugin
             double x = inset + available - total;
             foreach (var face in faces.Take(shown))
             {
-                Canvas.SetLeft(face, x); Canvas.SetTop(face, (_island.Height - height) / 2);
+                Canvas.SetLeft(face, x); Canvas.SetTop(face, LineMetrics.Top(_island.Height, height, _dpi));
                 _buttons.Children.Add(face);
                 x += face.DesiredSize.Width + gap;
             }

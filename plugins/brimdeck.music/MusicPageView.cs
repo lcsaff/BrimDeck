@@ -273,6 +273,8 @@ public sealed partial class MusicPlugin
             RenderMusic();
         }
 
+        private IReadOnlyList<LyricWord>? _karaokeWords;
+
         private void UpdateMusicPosition()
         {
             if (_mediaTrack is not { State: not MediaState.Stopped } track) { StopFrames(); return; }
@@ -287,6 +289,7 @@ public sealed partial class MusicPlugin
             if (_lyricCurrent is null) { StopFrames(); return; }
             var window = CurrentLyricWindow(track, _lyricBefore.Count, _lyricAfter.Count);
             var (words, sweep) = _lyrics.Karaoke(track, now, _lyricHold, Settings.MusicSimulatedKaraoke);
+            _karaokeWords = words;
             UpdateTimedLyrics(window.Current, window.Before, window.After, words, sweep);
             if (Animates && IsMusicPage && track.State == MediaState.Playing && words is not null)
             {
@@ -299,6 +302,7 @@ public sealed partial class MusicPlugin
         {
             if (!IsMusicPage || _mediaTrack is not { State: MediaState.Playing } track || _lyricCurrent is null) { StopFrames(); return; }
             var (words, sweep) = _lyrics.Karaoke(track, DateTimeOffset.UtcNow, _lyricHold, Settings.MusicSimulatedKaraoke);
+            if (!ReferenceEquals(words, _karaokeWords)) { UpdateMusicPosition(); return; }
             if (words is null) { StopFrames(); return; }
             _lyricCurrent.Karaoke(words, Animated(sweep));
         }

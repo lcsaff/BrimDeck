@@ -40,7 +40,7 @@ public sealed partial class NoticesPlugin
         private FrameworkElement? _empty;
         private string? _picked, _focusKey, _focusNoticeId;
         private NoticeFamily _family;
-        private bool _unread, _earlier, _updating, _queued;
+        private bool _unread, _updating, _queued;
         private double _width = 460;
         private PanelHeader _header = PanelHeader.ForPanel(280);
         private DeckSettings Settings => _desktop.Profile(_request.ProfileId);
@@ -76,7 +76,8 @@ public sealed partial class NoticesPlugin
                 BindAddon();
                 AttachSessions();
                 WatchSearchWindow();
-                _fresh.Clear(); _earlier = false; _focusKey = null;
+                _fresh.Clear(); _focusKey = null;
+                OpenHistory();
                 Refresh();
             };
             Unloaded += (_, _) =>
@@ -134,6 +135,7 @@ public sealed partial class NoticesPlugin
         public void Opened(bool fromCompact)
         {
             _pageOpen = true;
+            if (IsLoaded) OpenHistory();
             BindAddon();
             Refresh();
             UpdateLiveLines();
@@ -159,9 +161,9 @@ public sealed partial class NoticesPlugin
         {
             if (!_pageOpen || !IsVisible || Inbox.Find(id) is not { } notice) return;
             _picked = HookSession(notice) is { } belonging && PageSessions().ContainsKey(belonging) ? belonging : id;
-            var filter = new NoticeListFilter(_earlier, _unread, _family, _query, Settings.CodesHidden);
-            var settled = NoticePageFocus.Settle(Inbox.Notices, id, id, filter, DateTime.Today, _fresh);
-            _earlier = settled.Filter.Earlier; _unread = settled.Filter.UnreadOnly; _family = settled.Filter.Family;
+            var filter = new NoticeListFilter(_unread, _family, _query, Settings.CodesHidden);
+            var settled = NoticePageFocus.Settle(Inbox.Notices, id, id, filter, _fresh, _ => -1);
+            _unread = settled.Filter.UnreadOnly; _family = settled.Filter.Family;
             _query = settled.Filter.Query;
             if (_search is not null && _search.Text != _query) _search.Text = _query;
             Refresh();
@@ -262,20 +264,12 @@ public sealed partial class NoticesPlugin
                 ? SessionNotice(newestSession) : newestNotice;
         }
 
-        private void BuildList(IReadOnlyList<Notice> notices, Notice focus, DateTimeOffset now, DeckSettings settings,
-            Dictionary<string, AgentSession> sessions)
+        private List<NoticeListItem> HistoryRows(IReadOnlyList<Notice> notices, DateTimeOffset now, DeckSettings settings,
+            Dictionary<string, AgentSession> sessions, NoticeListFilter filter, out Notice[] distinct, out int found)
         {
-            if (_turnsOf == focus.Id && sessions.TryGetValue(focus.Id, out var turnSession))
-            {
-                _historyFrame.Child = TurnsColumn(turnSession, now);
-                return;
-            }
-            _historyFrame.Child = _history;
-            if (_turnsOf is not null) { _turnsOf = null; _turnShown = 0; }
-            var filter = new NoticeListFilter(_earlier, _unread, _family, _query, settings.CodesHidden);
             var terms = filter.Terms;
-            var distinct = notices.Where(n => HookSession(n) is not { } key || !sessions.ContainsKey(key)).ToArray();
-            var listed = distinct.Where(n => NoticePageFocus.Listed(n, filter, DateTime.Today, _fresh, terms)).ToArray();
+            distinct = notices.Where(n => HookSession(n) is not { } key || !sessions.ContainsKey(key)).ToArray();
+            var listed = distinct.Where(n => NoticePageFocus.Listed(n, filter, _fresh, terms)).ToArray();
             var rows = listed.GroupBy(NoticeConversations.Key, StringComparer.Ordinal).Select(group =>
             {
                 var first = group.First();
@@ -291,8 +285,43 @@ public sealed partial class NoticesPlugin
                 rows.AddRange(represented.Select(row => row.Item));
                 rows = rows.OrderByDescending(row => names.GetValueOrDefault(row.Notice.Id, row.Notice.ReceivedAt.UtcTicks)).ToList();
             }
+            found = listed.Length + represented.Count;
+            return rows;
+        }
+
+        private void OpenHistory()
+        {
+            _shownNoticeRows = NoticePageFocus.PageRows;
+            _shownRowsFilter = null;
+            FindScroll(_list)?.ScrollToTop();
+            _fresh.Clear();
+            foreach (var unreadNotice in Inbox.Notices.Where(item => !item.Viewed)) _fresh.Add(unreadNotice.Id);
+            var sessions = PageSessions();
+            var filter = new NoticeListFilter(_unread, _family, _query, Settings.CodesHidden);
+            var rows = HistoryRows(Inbox.Notices, DateTimeOffset.UtcNow, Settings, sessions, filter, out _, out _);
+            if (_picked is not { } picked) return;
+            var notice = Inbox.Find(picked);
+            if (notice is not null && !NoticePageFocus.Listed(notice, filter, _fresh)) { _picked = null; return; }
+            string key = notice is null ? picked : HookSession(notice) is { } belonging && sessions.ContainsKey(belonging)
+                ? belonging : NoticeConversations.Key(notice);
+            int index = rows.FindIndex(row => row.Notice.Id == key || NoticeConversations.Key(row.Notice) == key);
+            if (index < 0 || index >= NoticePageFocus.PageRows) _picked = null;
+        }
+
+        private void BuildList(IReadOnlyList<Notice> notices, Notice focus, DateTimeOffset now, DeckSettings settings,
+            Dictionary<string, AgentSession> sessions)
+        {
+            if (_turnsOf == focus.Id && sessions.TryGetValue(focus.Id, out var turnSession))
+            {
+                _historyFrame.Child = TurnsColumn(turnSession, now);
+                return;
+            }
+            _historyFrame.Child = _history;
+            if (_turnsOf is not null) { _turnsOf = null; _turnShown = 0; }
+            var filter = new NoticeListFilter(_unread, _family, _query, settings.CodesHidden);
+            var terms = filter.Terms;
+            var rows = HistoryRows(notices, now, settings, sessions, filter, out var distinct, out int found);
             bool sessionsHead = _family == NoticeFamily.Agents;
-            int found = listed.Length + represented.Count;
             int today = distinct.Count(n => Today(n) && NoticeFamilies.In(n, _family)) +
                 (_family is NoticeFamily.All or NoticeFamily.Agents ? sessions.Count : 0);
             string count = terms.Count > 0 ? Loc.T($"找到 {found} 条", $"{found} found")
@@ -306,11 +335,9 @@ public sealed partial class NoticesPlugin
             SetSessionSummary(sessionsHead ? sessions.Values : []);
             var items = new List<object>(rows);
             if (rows.Count == 0) items.Add(new HistoryLabel(terms.Count > 0 ? Loc.T("没有符合条件的通知", "No matching notices")
-                : _unread ? Loc.T("没有未读的通知", "No unread notices") : Loc.T("今天还没有通知", "No notices today"), _ui));
+                : _unread ? Loc.T("没有未读的通知", "No unread notices") : Loc.T("没有通知", "No notices"), _ui));
             if (terms.Count > 0 && _family != NoticeFamily.All && rows.Count == 0)
                 items.Add(new HistoryAction(Loc.T("在全部通知中搜索", "Search all notices"), () => { _family = NoticeFamily.All; Refresh(); }, _ui));
-            if (terms.Count == 0 && !_earlier && distinct.Any(n => !Today(n) && NoticeFamilies.In(n, _family)))
-                items.Add(new HistoryAction(Loc.T("查看更早的通知", "Show earlier notices"), () => { _earlier = true; Refresh(); }, _ui));
             SetHistoryPage(items, rows.FirstOrDefault(row => sessions.ContainsKey(focus.Id)
                 ? row.Notice.Id == focus.Id : NoticeConversations.Key(row.Notice) == NoticeConversations.Key(focus)), filter);
         }
@@ -372,7 +399,7 @@ public sealed partial class NoticesPlugin
             var bell = Glyph(BellPath, 16, 20, 1);
             empty.Children.Add(new Border { Width = 36, Height = 36, HorizontalAlignment = HorizontalAlignment.Center,
                 CornerRadius = new CornerRadius(_ui.Corner(10)), Background = _ui.Brush(_ui.Fill), Child = bell });
-            var title = Words(Loc.T("今天还没有通知", "No notices today"), 19, 26, _ui.Primary, FontWeights.SemiBold);
+            var title = Words(Loc.T("没有通知", "No notices"), 19, 26, _ui.Primary, FontWeights.SemiBold);
             title.HorizontalAlignment = HorizontalAlignment.Center; title.Margin = new Thickness(0, 16, 0, 0); empty.Children.Add(title);
             string where = Settings.Style switch { CompactStyle.Notch => Loc.T("刘海", "the notch"), CompactStyle.Capsule => Loc.T("胶囊", "the capsule"), _ => Loc.T("指示条", "the indicator") };
             var hint = Words(Loc.T($"新通知到达时{where}会闪动，鼠标移上去即可在这里查看", $"When a notice arrives, {where} flashes; rest the pointer on it to see it here"),

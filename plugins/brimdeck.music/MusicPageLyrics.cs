@@ -160,7 +160,7 @@ public sealed partial class MusicPlugin
             currentShift = new TranslateTransform();
             _lyricCurrent = new MusicMarquee
             {
-                PanelFont = _request.PanelFont,
+                PanelFont = _request.PanelFont, HighContrast = _request.HighContrast, HighContrastTertiary = Look.ColorOf("textTertiary"),
                 FontSize = _lyricCurFont,
                 Height = _lyricCurLine,
                 FontWeight = FontWeights.SemiBold,

@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using BrimDeck.Core;
@@ -66,20 +65,13 @@ internal static class AgendaStripView
             grid.Children.Add(mark);
             x += icon;
         }
-        // Words start on a whole device pixel (CompactStacks.Tray tells why) and stand on the row's baseline.
+        // Words start on a whole device pixel and their own ink is centred on the row's midline.
         void Words(string text, string color, bool strong, double gap)
         {
-            var block = new TextBlock
-            {
-                Text = text, FontFamily = UI.PanelFont, FontSize = font, FontWeight = strong ? FontWeights.SemiBold : FontWeights.Normal, Foreground = UI.Brush(color),
-                TextWrapping = TextWrapping.NoWrap, HorizontalAlignment = HorizontalAlignment.Left
-            };
-            Typography.SetNumeralAlignment(block, FontNumeralAlignment.Tabular);
-            block.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            // Taken before the margin is set: measured again with it (CompactLine.Place), the block's size holds the margin too.
-            double start = DevicePixels.Up(x + gap, dpi), width = block.DesiredSize.Width;
+            var block = new CompactWords(text, font, color, UI.PanelFont, strong ? FontWeights.SemiBold : FontWeights.Normal)
+            { Height = height, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+            double start = DevicePixels.Up(x + gap, dpi), width = block.WordsWidth;
             block.Margin = new Thickness(start, 0, 0, 0);
-            AgendaPlugin.Presentation.PlaceCompact(block, AgendaPlugin.Presentation.CompactAbove(middle, font, dpi));
             grid.Children.Add(block);
             x = start + width;
         }
@@ -209,15 +201,14 @@ internal static class AgendaStripView
             y += icon;
             if (figure is not null)
             {
-                var block = new TextBlock
+                var block = new CompactWords(figure, font, color, UI.PanelFont, FontWeights.SemiBold)
                 {
-                    Text = figure, FontFamily = UI.PanelFont, FontSize = font, FontWeight = FontWeights.SemiBold, Foreground = UI.Brush(color), TextWrapping = TextWrapping.NoWrap,
+                    Height = Math.Ceiling(UI.PanelFont.LineSpacing * font),
                     HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top
                 };
-                Typography.SetNumeralAlignment(block, FontNumeralAlignment.Tabular);
                 block.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 // A figure wider than the column is left out rather than cut.
-                if (block.DesiredSize.Width <= column + .5)
+                if (block.WordsWidth <= column + .5)
                 {
                     block.Margin = new Thickness(0, y + CompactGeometry.Whole(1 * s), 0, 0);
                     grid.Children.Add(block);

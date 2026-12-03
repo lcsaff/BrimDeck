@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using System.Windows.Media;
 using BrimDeck.Core;
 using BrimDeck.DesktopContracts;
@@ -30,17 +29,6 @@ internal sealed class ShelfCompactBadge:Grid,IDesktopCompactView
  }
  private static double Snap(double value,double dpi)=>Math.Round(value*dpi,MidpointRounding.AwayFromZero)/dpi;
  private static double Middle(double height,double dpi)=>Snap(height/2,dpi);
- private double Above(double middle,double size,double dpi)
- {
-  const double sample=100;var text=new FormattedText("0123456789",CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface(_request.PanelFont,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal),sample,Brushes.Black,1);
-  var ink=text.BuildGeometry(new Point()).Bounds;double rise=ink.IsEmpty||ink.Height<=0?.35:Math.Clamp((text.Baseline-(ink.Top+ink.Bottom)/2)/sample,.2,.5);
-  return Snap(middle+rise*size,dpi);
- }
- private static void Place(TextBlock text,double baseline)
- {
-  text.Measure(new(double.PositiveInfinity,double.PositiveInfinity));double own=text.BaselineOffset;if(!double.IsFinite(own))own=text.FontFamily.Baseline*text.FontSize;
-  text.VerticalAlignment=VerticalAlignment.Top;text.UseLayoutRounding=false;var margin=text.Margin;text.Margin=new(margin.Left,baseline-own,margin.Right,0);
- }
     private Grid Tray(int count, double scale, double dpi)
     {
         double s = CompactGeometry.SafeScale(scale), icon = CompactGeometry.Whole(14 * s), gap = CompactGeometry.Whole(3 * s);
@@ -48,20 +36,15 @@ internal sealed class ShelfCompactBadge:Grid,IDesktopCompactView
         // pixels onto the next (17 DIPs are 25.5 pixels at 150% and become 26), which took the room from the number: a count of two
         // digits no longer fit and, wrapping as every TextBlock does by default (App.xaml), stood on two lines cut by the badge.
         double start = DevicePixels.Up(icon + gap, dpi);
-        var number = new TextBlock
-        {
-            Text = count.ToString(CultureInfo.InvariantCulture), FontFamily = _request.PanelFont, FontSize = CompactGeometry.Half(11.5 * s), FontWeight = FontWeights.SemiBold,
-            Foreground = ShelfUI.Brush(_request.Palette["textPrimary"].ToString()), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, TextWrapping = TextWrapping.NoWrap
-        };
-        Typography.SetNumeralAlignment(number, FontNumeralAlignment.Tabular);
-        number.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        double digits = number.DesiredSize.Width;
+        double height = CompactGeometry.Whole(16 * s), middle = Middle(height, dpi);
+        var number = new CompactWords(count.ToString(CultureInfo.InvariantCulture), CompactGeometry.Half(11.5 * s),
+            _request.Palette["textPrimary"].ToString(), _request.PanelFont, FontWeights.SemiBold)
+        { Height = height, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        double digits = number.WordsWidth;
         number.Margin = new Thickness(start, 0, 0, 0);
-        // The tray is centred on the part's midline and the number stands on the row's baseline (CompactLine). The number used to be
+        // The tray and the number's own ink are centred on the part's midline. The number used to be
         // centred by its line box and the tray by its box, whose drawing lay half a unit low: both stood a device pixel below the
         // figures and the rings beside them (150 %).
-        double height = CompactGeometry.Whole(16 * s), middle = Middle(height, dpi);
-        Place(number, Above(middle, number.FontSize, dpi));
         var badge = new Grid { Width = DevicePixels.Up(start + digits, dpi), Height = height, Background = Brushes.Transparent };
         // The tray on the 16 unit grid of the row's other marks (PowerIcons), scaled to the icon's size with the same 1.35 DIP line,
         // rather than a larger drawing stretched to fit, which thickened and blurred it. It spans 3 to 13, about the grid's centre.

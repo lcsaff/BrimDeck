@@ -35,7 +35,8 @@ internal sealed class StorageReader
     private int _generation;
     private volatile Task _reading = Task.CompletedTask;
 
-    // Whether any internal drive with a lettered volume was found, how many drives there are, and whether any gave a temperature.
+    // Whether any internal drive with a lettered volume was found, and how many such drives (the page's storage block has a line for
+    // each); whether any drive gave a temperature.
     public SensorState Drives => _drives;
     public int Count => _count;
     public SensorState Temperatures => _temperatures;

@@ -7,6 +7,35 @@ internal static class ShelfTests
     internal static void Run(Action<string, bool> check)
     {
         check("Clipboard classification, retention and layout ship in the shelf package", new[] { typeof(Shelf), typeof(ClipContent), typeof(ShelfRules), typeof(ShelfLayout) }.All(t => t.Assembly.GetName().Name == "BrimDeck.Shelf.Storage"));
+        var failures = new List<string>();
+        foreach (var theme in PanelThemes.BuiltIns)
+        foreach (var look in new[] { DaylightLook.Day, DaylightLook.Dusk, DaylightLook.Night })
+        {
+            if (look == DaylightLook.Dusk && theme.File.Dusk is null || look == DaylightLook.Night && theme.File.Night is null)
+                continue;
+            var palette = PanelThemes.Resolve(theme, look);
+            // Sidebar text sits directly on the theme surface (and its gradient stops composited over surface) at rest,
+            // and over translucent hover / pressed fills when interactive.
+            var surfaces = new List<ThemeColor> { palette.Surface };
+            foreach (var stop in palette.Effects.SurfaceGradient) surfaces.Add(stop.Over(palette.Surface));
+            foreach (var surface in surfaces)
+            {
+                var hover = palette["hover"].Over(surface);
+                var pressed = palette["pressed"].Over(surface);
+                var ratio = new[]
+                {
+                    ThemeColor.Contrast(palette["textSecondary"], surface),
+                    ThemeColor.Contrast(palette["textTertiary"], surface),
+                    ThemeColor.Contrast(palette["textPrimary"], hover),
+                    ThemeColor.Contrast(palette["textSecondary"], hover),
+                    ThemeColor.Contrast(palette["textPrimary"], pressed),
+                    ThemeColor.Contrast(palette["textSecondary"], pressed)
+                }.Min();
+                if (ratio < PanelThemes.TextContrast - .001) failures.Add($"{theme.Id}/{look} {ratio:F2}");
+            }
+        }
+        check("Shelf stacked sidebar text meets theme text contrast at rest and over hover/pressed fills: " + string.Join(", ", failures), failures.Count == 0);
+
         check("Shelf kinds: a single web address is a link, other text is not",
             Shelf.Classify("https://github.com/MoFeng2223/BrimDeck/pull/175") == ClipKind.Link && Shelf.Classify("see https://example.com") == ClipKind.Text
             && Shelf.Classify("ftp://example.com/file") != ClipKind.Link);
@@ -269,6 +298,7 @@ internal static class ShelfTests
             new DeckSettings() is { ShelfClipView: ClipView.Single, ShelfFileView: FileView.Two } && oddViews is { ShelfClipView: ClipView.Single, ShelfFileView: FileView.Two }
             && chosenViews is { ShelfClipView: ClipView.Blocks, ShelfFileView: FileView.Row }
             && System.Text.Json.JsonSerializer.Deserialize<DeckSettings>("{}")! is { ShelfClipView: ClipView.Single, ShelfFileView: FileView.Two });
+        // Stacked, the divider stands Strip - StripOutset + StripGap inside the content box from whichever side holds the sidebar.
         check("Shelf deck: left and right divider positions mirror inside the content width",
             ShelfDeck.Dividers(520, 36, 8, 12) == (40, 479)
             && ShelfDeck.Dividers(412, 32, 6, 10) == (36, 375)

@@ -27,6 +27,7 @@ public static class SettingsMigrations
         saved = VersionOf(root);
         if (PluginSettings.ReadFormat(root))
         {
+            DriveBoxes(root);
             PluginSettings.MigrateClockVisibility(root);
             var current = root.Deserialize<DeckSettings>() ?? new();
             current.PackageValidation = null;
@@ -45,6 +46,7 @@ public static class SettingsMigrations
         AgentNoticeRules(root);
         WeatherWithoutPerCity(root);
         WeatherDefaultSize(root);
+        DriveBoxes(root);
         PluginSettings.Import(root);
         PluginSettings.MigrateClockVisibility(root);
         var settings = root.Deserialize<DeckSettings>() ?? new();
@@ -237,6 +239,29 @@ public static class SettingsMigrations
             if (w == 660 && h == 360 || w == 760 && h == 330) { values[nameof(DeckSettings.WeatherWidth)] = 760.0; values[nameof(DeckSettings.WeatherHeight)] = 350.0; }
         }
         root[nameof(DeckSettings.WeatherLayout)] = 2;
+    }
+
+    // The collapsed row's drives became a box per letter whose outline traces the space in use or the drive's busy share (DriveGauge),
+    // followed by the drive's rates and, if chosen, that share as a figure. Their figures were the rates (Speed), the busy share
+    // (Activity), the space in use (Usage) and the temperature; they start again from the defaults: boxes tracing the space, the rates
+    // alone. The drives always showed their figures, whatever their figure switch said, so it is switched on. Not a step, for the
+    // reason WeatherWithoutPerCity gives: it runs on any drives' entry without a Gauge, which every later version writes.
+    private static void DriveBoxes(JsonObject root)
+    {
+        var profiles = (root[nameof(DeckSettings.Profiles)] as JsonArray ?? []).OfType<JsonObject>().Select(profile => profile[nameof(DeckProfile.Values)]).OfType<JsonObject>();
+        foreach (var scope in profiles.Prepend(root))
+        foreach (var values in new[] { scope, (scope[nameof(DeckSettings.PluginValues)] as JsonObject)?["brimdeck.monitor"] as JsonObject })
+        {
+            if (values?[nameof(DeckSettings.CompactReadings)] is not JsonArray readings) continue;
+            foreach (var drives in readings.OfType<JsonObject>())
+            {
+                if (drives[nameof(CompactReading.Item)] is not NodeValue item || !item.TryGetValue(out int number) || number != (int)CompactMonitorItems.Storage
+                    || drives.ContainsKey(nameof(CompactReading.Gauge))) continue;
+                drives.Remove(nameof(CompactReading.Figures));
+                drives[nameof(CompactReading.Gauge)] = (int)DriveGauge.Space;
+                drives[nameof(CompactReading.ShowValue)] = true;
+            }
+        }
     }
 
     private static bool Flag(JsonObject root, string name) => root[name] is not NodeValue value || !value.TryGetValue(out bool flag) || flag;

@@ -91,6 +91,12 @@ internal sealed class PageHandover
     // not part of it. Its own opacity and render transform are: the brush draws the element as it is drawn.
     public static BitmapSource Snapshot(Visual element, double width, double height, DpiScale dpi)
     {
+        // Layout transforms scale the page beyond the monitor DPI. Capture at that resolution too.
+        double scaleX = 1, scaleY = 1;
+        for (DependencyObject? node = element; node is not null; node = VisualTreeHelper.GetParent(node))
+            if (node is FrameworkElement { LayoutTransform: ScaleTransform scale })
+            { scaleX *= Math.Abs(scale.ScaleX); scaleY *= Math.Abs(scale.ScaleY); }
+        if (scaleX > 0 && scaleY > 0) dpi = new DpiScale(dpi.DpiScaleX * scaleX, dpi.DpiScaleY * scaleY);
         var picture = new RenderTargetBitmap((int)Math.Ceiling(width * dpi.DpiScaleX), (int)Math.Ceiling(height * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
         var drawing = new DrawingVisual();
         using (var context = drawing.RenderOpen()) context.DrawRectangle(Exactly(element, width, height), null, new Rect(0, 0, width, height));

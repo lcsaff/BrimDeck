@@ -18,6 +18,7 @@ internal static class Program
         try
         {
             // "--only power": just the power and battery checks, for a quick look at what this machine reports.
+            if (args is ["--only", "monitor-demand"]) { MonitorDemandChecks.Run(Check); return Finish(); }
             if (args is ["--only", "readings-packages"]) { ReadingsPackageChecks.Run(Check); return Finish(); }
             if (args is ["--only", "power"]) { PowerChecks.Run(Check); return Finish(); }
             if (args is ["--only", "cpu"]) { CpuProviderChecks.Run(Check); return Finish(); }
@@ -25,6 +26,8 @@ internal static class Program
             if (args is ["--only", "capture"]) { CaptureChecks.Run(Check); return Finish(); }
             if (args is ["--only", "frames"]) { FrameRateChecks.Run(Check); return Finish(); }
             if (args is ["--only", "ringletter", ..]) { RingLetterChecks.Run(Check, args.Length > 2 ? args[2] : null); return Finish(); }
+            if (args is ["--only", "audio"]) { AudioMeterChecks.Run(Check); return Finish(); }
+            if (args is ["--only", "appicon"]) { AppIconChecks.Run(Check); return Finish(); }
             if (args is ["--only", "drawn"]) { DrawnAutomationTests.Run(Check); return Finish(); }
             if (args is ["--only", "paste"]) { PasteInputChecks.Run(Check); return Finish(); }
             if (args is ["--only", "notices"]) { NoticePanelTests.Run(Check); NoticeRowBatchTests.Run(Check); return Finish(); }
@@ -46,10 +49,13 @@ internal static class Program
             // says something about the machine, not the code. Without the flag every check runs.
             if (args is ["--only", "rightdrag"]) { RightDragChecks.Run(Check); return Finish(); }
             if (args is ["--only", "droprelay"]) { DropRelayChecks.Run(Check); return Finish(); }
+            if (args is ["--only", "secrets"]) { ProviderSecretsChecks.Run(Check); return Finish(); }
+            if (args is ["--only", "handover"]) { HandoverScaleChecks.Run(Check); return Finish(); }
             // Starts cmd.exe through the shell (hidden) to write a file in the given folder; not part of the full run.
             if (args is ["--only", "shelllaunch", var folder]) { ShellLaunchChecks.Run(Check, folder); return Finish(); }
             bool hosted = args is ["--hosted"];
             Console.WriteLine($"Windows native smoke tests{(hosted ? " (hosted subset)" : "")}: {Environment.OSVersion.Version}");
+            MonitorDemandChecks.Run(Check);
             CheckWindowChrome();
             if (hosted) Console.WriteLine("EXCLUDED on a hosted runner: window capture (not yet known to work on a virtual display).");
             else CaptureChecks.Run(Check);
@@ -57,6 +63,7 @@ internal static class Program
             CheckDockedTopRim();
             CheckPageToolTips();
             NoticeProtectionTests.Run(Check);
+            AppIconChecks.Run(Check);
             NoticeFlashWatchTests.Run(Check);
             NoticeChatRestoreWindowsTests.Run(Check);
             var bannerRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "BrimDeck-WindowsTests-" + Guid.NewGuid().ToString("N"));
@@ -66,10 +73,10 @@ internal static class Program
             InkLabelSettleTests.Run(Check);
             RightDragChecks.Run(Check);
             NoticePanelTests.Run(Check);
-            NoticeRowBatchTests.Run(Check);
             if (hosted) Console.WriteLine("EXCLUDED on a hosted runner: playing a notice sound (it has no audio output device).");
             NoticeSoundChecks.Run(Check, device: !hosted);
             DropRelayChecks.Run(Check);
+            AudioMeterChecks.Run(Check);
             DrawnAutomationTests.Run(Check);
             RingLetterChecks.Run(Check);
             SettingsFocusTests.Run(Check);
@@ -77,11 +84,13 @@ internal static class Program
             ThemeLookChecks.Run(Check);
             HoverOwnerChecks.Run(Check);
             PopupGhostChecks.Run(Check);
+            HandoverScaleChecks.Run(Check);
             TextClarityChecks.Run(Check);
             PanelKeyboardTests.Run(Check);
             // Current page navigation is covered by IslandChecks toolbar-integration on the real host.
             ShadowLifetimeTests.Run(Check);
             DeviceChecks.PushedNames(Check);
+            ProviderSecretsChecks.Run(Check);
             if (hosted) Console.WriteLine("EXCLUDED on a hosted runner: GPU, display, maximized settings window, frame rate, temperature, device battery and power readings, and the application identity the shell resolves (they read this machine or its shell).");
             else
             {
@@ -116,7 +125,6 @@ internal static class Program
         try { NoticeBannerRegistryTests.Run(bannerRoot, Check); }
         finally { if (System.IO.Directory.Exists(bannerRoot)) System.IO.Directory.Delete(bannerRoot, true); }
         NoticePanelTests.Run(Check);
-        NoticeRowBatchTests.Run(Check);
         NoticeFocusChecks.Run(Check);
     }
 

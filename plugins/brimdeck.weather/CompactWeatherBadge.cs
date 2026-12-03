@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using BrimDeck.Core;
 using BrimDeck.DesktopContracts;
 
@@ -8,7 +7,7 @@ namespace BrimDeck.Weather;
 
 // The collapsed weather part: the icon and the temperature (actual or as it feels); the place's last level and the condition when
 // switched on. The place is in the secondary color. Its words stand on the collapsed row's line as the clock's and the other
-// parts' do (CompactLine): the middle of the digits on the row's middle line, the baseline on a whole device pixel; the icon is
+// parts' do (CompactText): the middle of each script's ink on the row's middle line; the icon is
 // centred on the same line.
 internal static class CompactWeatherBadge
 {
@@ -22,28 +21,15 @@ internal static class CompactWeatherBadge
             if (badge.Children.Count > 0) child.Margin = new Thickness(before, 0, 0, 0);
             badge.Children.Add(child);
         }
-        // One baseline for the place and the temperature, the temperature's: two sizes on one line share it.
-        FrameworkElement OnLine(TextBlock text)
-        {
-            host.PlaceCompactLabel(text, height, scale, dpi);
-            var line = new Grid { Height = height };
-            line.Children.Add(text);
-            return line;
-        }
+        CompactWords Words(string text, double size, string color, FontWeight? weight = null) =>
+            new(text, size, color, host.PanelFont, weight) { Height = height };
         if (weather.CompactCity && City.FirstOf(name) is { Length: > 0 } place)
-            Add(OnLine(host.Line(place, 12 * scale, secondary)), 0);
-        Add(new WeatherIcon(WeatherIcons.For(code, day), inks, 15 * scale), gap);
+            Add(Words(place, 12 * scale, secondary), 0);
+        Add(new CompactMark(new WeatherIcon(WeatherIcons.For(code, day), inks, 15 * scale), height), gap);
         double shown = weather.CompactFeelsLike ? feels ?? temperature : temperature;
         string figure = WeatherText.Degree(shown, weather.Temperature) ?? "";
-        var words = host.Line(figure, 12.5 * scale, ink);
-        words.FontWeight = FontWeights.SemiBold;
-        if (weather.CompactCondition && code is { } known)
-        {
-            words.Inlines.Clear();
-            words.Inlines.Add(new Run(WeatherText.Condition(known, day) + " "));
-            words.Inlines.Add(new Run(figure));
-        }
-        Add(OnLine(words), 4 * scale);
+        string text = weather.CompactCondition && code is { } known ? WeatherText.Condition(known, day) + " " + figure : figure;
+        Add(Words(text, 12.5 * scale, ink, FontWeights.SemiBold), 4 * scale);
         return badge;
     }
 }

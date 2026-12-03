@@ -104,10 +104,11 @@ public abstract class MonitorGridOptions
 
     // How many rows a tile may take: only what shows more when taller can be taller. The gauges gain their graphs from two rows,
     // memory puts its bar under its figure, the process list shows more rows; a rate, a drive, power and the frame rate are one line.
+    public const int TallestList = 10, TallestGraph = 8;
     public static (int Min, int Max) RowRange(ExpandedItem item) => item switch
     {
-        ExpandedItem.Processes => (2, 4),
-        ExpandedItem.Cpu or ExpandedItem.Gpu => (1, 4),
+        ExpandedItem.Processes => (2, TallestList),
+        ExpandedItem.Cpu or ExpandedItem.Gpu => (1, TallestGraph),
         ExpandedItem.Memory => (1, 2),
         _ => (1, 1)
     };

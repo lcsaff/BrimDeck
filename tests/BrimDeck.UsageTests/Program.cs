@@ -24,6 +24,7 @@ internal static class Program
         var plugin = new UsagePlugin();
         try
         {
+            if (args is ["--native-trae"]) { NativeTraeChecks.Run(directory.FullName); return 0; }
             var opaqueSource=new DeckSettings();
             var opaqueBag=PluginSettings.Read(opaqueSource,"brimdeck.usage",null);
             var opaqueApps=JsonSerializer.SerializeToNode(opaqueSource.Apps)!.AsArray();opaqueApps[0]!["futureSourceField"]=17;opaqueBag[nameof(DeckSettings.Apps)]=opaqueApps;

@@ -171,7 +171,7 @@ public sealed partial class MonitorPlugin : IOfficialPlugin, IDesktopSettingsVal
         }
         if (items.HasFlag(CompactMonitorItems.Power)) needed |= ExpandedDemand.Power;
         if (items.HasFlag(CompactMonitorItems.Frames)) needed |= ExpandedDemand.Frames;
-        if (settings.CompactReadings.Any(r => items.HasFlag(r.Item) && CompactFigures.Shows(r, CompactFigures.Temperature))) needed |= ExpandedDemand.Temperatures;
+        if (settings.CompactReadings.Any(r => r.ShowValue && r.Item is CompactMonitorItems.Cpu or CompactMonitorItems.Gpu && items.HasFlag(r.Item) && CompactFigures.Shows(r, CompactFigures.Temperature))) needed |= ExpandedDemand.Temperatures;
         return needed;
     }
     private void UpdateDemand()

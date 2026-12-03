@@ -20,13 +20,13 @@ using AgentPlugin = BrimDeck.Agent.AgentPlugin;
 internal static partial class Program
 {
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
         var dispatcher = Dispatcher.CurrentDispatcher;
         Exception? failure = null;
         dispatcher.InvokeAsync(async () =>
         {
-            try { await Check(); }
+            try { if (args is ["--prompts"]) await CheckPromptRun(); else await Check(); }
             catch (Exception error) { failure = error; }
             finally { dispatcher.BeginInvokeShutdown(DispatcherPriority.Background); }
         });
@@ -101,7 +101,7 @@ internal static partial class Program
         var request = new DesktopViewRequest(new(), 1, PanelThemes.Resolve(PanelThemes.BuiltIn(PanelThemes.Dark)!), false, null, (c, _) => c, font, _ => font)
             { ProfileId = Guid.NewGuid().ToString() };
         var compactFactory = runtime.GetProvider<IDesktopViewFactory>(compact)!;
-        Assert(compactFactory.CreateView(compact, request) is TextBlock shown && shown.Text.Contains("Fixture tool"),
+        Assert(compactFactory.CreateView(compact, request) is CompactWords shown && shown.Text.Contains("Fixture tool"),
             "agent package renders its active session");
         var form = (StackPanel)compactFactory.CreateView("brimdeck.agent.settings", request)!;
         var toggle = form.Children.OfType<CheckBox>().First();
@@ -165,7 +165,7 @@ internal static partial class Program
         Assert((await Send(connection, plan.Report!)).Result == NoticeResults.Accepted && Agent().Active.Any(s => s.Harness == "claude" && s.State == AgentState.Approval),
             "existing hook reports without any notification plugin");
         Assert((await Send(connection, plan.Ask!)).Detail == "notices-off", "missing notice plugin cannot grant approval");
-        Assert(runtime.GetProvider<IDesktopViewFactory>(compact)!.CreateView(compact, request) is TextBlock solo && solo.Text.Contains("Fixture tool"),
+        Assert(runtime.GetProvider<IDesktopViewFactory>(compact)!.CreateView(compact, request) is CompactWords solo && solo.Text.Contains("Fixture tool"),
             "collapsed sessions update in an agent-only installation");
         var scoped = Agent();
         history = false; BindAgent();

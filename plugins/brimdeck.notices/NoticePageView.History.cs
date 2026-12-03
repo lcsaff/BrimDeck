@@ -14,7 +14,7 @@ public sealed partial class NoticesPlugin
 {
     private sealed partial class NoticePageView
     {
-        private const int NoticeRowsPerPage = 30;
+        private const int NoticeRowsPerPage = NoticePageFocus.PageRows;
         private TextBlock? _historyTitle;
         private StackPanel? _historyTools;
         private string? _historyToolsKey;
@@ -114,7 +114,7 @@ public sealed partial class NoticesPlugin
                 _shownNoticeRows = NoticeRowsPerPage;
                 _shownRowsFilter = filter;
             }
-            else if (selected is not null)
+            if (selected is not null)
             {
                 int index = items.ToList().IndexOf(selected);
                 if (index >= _shownNoticeRows) _shownNoticeRows = index + 1;

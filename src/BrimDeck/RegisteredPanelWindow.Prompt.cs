@@ -130,6 +130,7 @@ internal sealed partial class RegisteredPanelWindow
     {
         private bool Current => ReferenceEquals(panel._promptSurface, this);
         public Window Owner => panel;
+        public FrameworkElement SurfaceVisual => panel._shell.Surface;
         public DeckSettings Settings => panel.Settings;
         public DesktopPromptGeometry Geometry
         {

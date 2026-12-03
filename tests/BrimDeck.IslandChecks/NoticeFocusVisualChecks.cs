@@ -31,6 +31,7 @@ internal static class NoticeFocusVisualChecks
                 var type=owner.GetType().GetNestedType("NoticePageView",BindingFlags.NonPublic)!;
                 var page=(FrameworkElement)Activator.CreateInstance(type,BindingFlags.Instance|BindingFlags.NonPublic,null,[owner,platform,request],null)!;
                 var window=new Window{Width=500,Height=430,Left=-10000,Top=-10000,ShowActivated=false,ShowInTaskbar=false,Background=platform.Controls(null).Brush(platform.Controls(null).Hex("surface")),Content=page};window.Show();
+                CheckHistory(owner, page, type);
                 var now=DateTimeOffset.Now;var newest=new Notice{Id="focus-main",Origin=NoticeOrigin.Windows,AppKey="wechat",AppName="WeChat",Title="Release Room",Context="Project Orbit",Body="Newest selectable message\nSecond line",ReceivedAt=now,CreatedAt=now,Progress=.42,SourcePresent=true};
                 var conversation=new[]{newest}.Concat(Enumerable.Range(1,24).Select(i=>new Notice{Id="old-"+i,Origin=NoticeOrigin.Windows,AppKey="wechat",AppName="WeChat",Title=newest.Title,Body="Earlier message "+i,ReceivedAt=now.AddMinutes(-i),CreatedAt=now.AddMinutes(-i)})).ToArray();
                 var render=type.GetMethod("Focus",BindingFlags.Instance|BindingFlags.NonPublic)!;
@@ -51,12 +52,88 @@ internal static class NoticeFocusVisualChecks
                 var first=Walk(focus).OfType<TextBox>().First(box=>box.Text==newest.Body);first.Select(0,6);var before=focus;
                 Check(first.SelectedText=="Newest"&&ReferenceEquals(focus,before),"the actual body preserves native selectable text without rebuilding the focus");
                 scroll.ScrollToHome();window.UpdateLayout();Save(focus,Path.Combine(output,"notice-focus-conversation.png"));
-                window.Close();app.ExitApplication();
+                window.Close();await CheckAgentReopen(app, platform, owner, request, type);app.ExitApplication();
             }
             catch(Exception error){Console.Error.WriteLine(error);app.Shutdown(1);}
         },DispatcherPriority.ApplicationIdle);
         int result=app.Run();temp.Delete(true);return result;
     }
+    private static async Task CheckAgentReopen(App app, IDesktopPlatform platform, INoticesDesktop owner, DesktopViewRequest request, Type type)
+    {
+        await app.SetPluginEnabled("brimdeck.agent", true);
+        var agents = app.Plugins!.GetProvider<IAgentDesktop>()!;
+        await agents.HandleAsync(new BrimDeck.Protocol.NoticeMessage
+        {
+            Type = BrimDeck.Protocol.NoticeTypes.Agent, AppId = "claude", AppName = "Lifecycle fixture",
+            Session = "lifecycle-fixture", State = BrimDeck.Protocol.AgentSessionStates.Working, Title = "Keep this selection"
+        }, CancellationToken.None);
+        var session = agents.Active.Single(session => session.Id == "lifecycle-fixture");
+        string key = "agent-session:" + session.Harness + ":" + session.Id;
+        var page = (FrameworkElement)Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.NonPublic, null, [owner, platform, request], null)!;
+        var picked = type.GetField("_picked", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        picked.SetValue(page, key);
+        type.GetField("_family", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(page, NoticeFamily.Agents);
+        ((IDesktopPageInteraction)page).Opened(false);
+        Check(!page.IsLoaded && (string?)picked.GetValue(page) == key, "opening before Loaded keeps a retained agent session until its provider is attached");
+        var window = new Window { Width = 500, Height = 430, Left = -10000, Top = -10000, ShowActivated = false, ShowInTaskbar = false, Content = page };
+        try
+        {
+            window.Show();
+            await Dispatcher.Yield(DispatcherPriority.Loaded);
+            window.UpdateLayout();
+            Check(page.IsLoaded && (string?)picked.GetValue(page) == key, "the actual Loaded route retains the first-page agent selection");
+        }
+        finally { window.Close(); }
+    }
+
+    private static void CheckHistory(INoticesDesktop owner, FrameworkElement page, Type type)
+    {
+        var hub = owner.Hub;
+        hub.GetType().GetProperty("Retention")!.SetValue(hub, TimeSpan.FromDays(3));
+        void Load(Notice[] entries, DateTimeOffset now) => hub.GetType().GetMethod("Load")!.Invoke(hub, [entries, Array.Empty<NoticeKnownApp>(), now]);
+        var now = DateTimeOffset.Now;
+        var notices = Enumerable.Range(0, 65).Select(i => new Notice
+        {
+            Id = "history-" + i, Origin = NoticeOrigin.Cli, AppKey = "cli:history-" + i, AppName = "Fixture",
+            InstanceKey = "history-" + i, Title = "History " + i, Viewed = true,
+            ReceivedAt = i == 64 ? now.AddDays(-1) : now.AddMinutes(-i),
+            CreatedAt = i == 64 ? now.AddDays(-1) : now.AddMinutes(-i)
+        }).ToArray();
+        Load(notices, now);
+        var list = (ListBox)type.GetField("_list", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
+        var picked = type.GetField("_picked", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        void Invoke(string name, params object[] args) => type.GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, args);
+        Invoke("OpenHistory"); Invoke("Refresh");
+        Check(list.Items.Count == NoticePageFocus.PageRows, "notice history starts with thirty rows across all retained days");
+        Invoke("ExtendHistory");
+        Check(list.Items.Count == 60, "scrolling history appends the next thirty rows");
+        picked.SetValue(page, "history-50");
+        Invoke("OpenHistory"); Invoke("Refresh");
+        Check(picked.GetValue(page) is null && list.Items.Count == NoticePageFocus.PageRows,
+            "reopening history leaves a deep selection and returns to its first page");
+        type.GetField("_unread", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(page, true);
+        type.GetField("_query", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(page, "not present");
+        Invoke("Reveal", "history-64");
+        Check((string?)picked.GetValue(page) == "history-64" && list.Items.Count == 65,
+            "opening an older notice explicitly clears hiding filters and reveals its deep history row");
+        var chat = new[]
+        {
+            new Notice { Id = "chat-read", Origin = NoticeOrigin.Windows, AppKey = "wechat", AppName = "WeChat", Title = "Same room", Body = "read message", Viewed = true, CreatedAt = now, ReceivedAt = now },
+            new Notice { Id = "chat-unread", Origin = NoticeOrigin.Windows, AppKey = "wechat", AppName = "WeChat", Title = "Same room", Body = "unread message", Viewed = false, CreatedAt = now.AddSeconds(-1), ReceivedAt = now.AddSeconds(-1) }
+        };
+        Load(chat, now);
+        type.GetField("_query", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(page, "");
+        type.GetField("_unread", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(page, true);
+        picked.SetValue(page, "chat-read");
+        Invoke("OpenHistory");
+        Check(picked.GetValue(page) is null, "an unread message in the same conversation cannot preserve a filtered read selection");
+        hub.MarkViewed("chat-unread");
+        Invoke("OpenHistory"); Invoke("Refresh");
+        var fresh = (HashSet<string>)type.GetField("_fresh", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
+        Check(fresh.Count == 0, "reopening an already loaded history renews the current unread set");
+        ((IDesktopPageInteraction)page).Closed();
+    }
+
     private static void Check(bool condition,string name){if(!condition)throw new InvalidOperationException(name);Console.WriteLine("PASS "+name);}
     private static IEnumerable<DependencyObject> Walk(DependencyObject root){yield return root;foreach(var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())foreach(var nested in Walk(child))yield return nested;}
     private static void Save(FrameworkElement element,string path){var bitmap=new RenderTargetBitmap(Math.Max(1,(int)Math.Ceiling(element.ActualWidth)),Math.Max(1,(int)Math.Ceiling(element.ActualHeight)),96,96,PixelFormats.Pbgra32);bitmap.Render(element);using var stream=File.Create(path);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));png.Save(stream);}

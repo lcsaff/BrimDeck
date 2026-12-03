@@ -20,7 +20,7 @@ public sealed partial class MusicPlugin
         var view = new MusicCompactPanel(settings, scale) { Orientation = Orientation.Horizontal };
         var title = new MusicMarquee
         {
-            PanelFont = request.PanelFont, FontSize = metrics.TextFont, Height = metrics.TextHeight,
+            PanelFont = request.PanelFont, HighContrast = request.HighContrast, HighContrastTertiary = look.ColorOf("textTertiary"), FontSize = metrics.TextFont, Height = metrics.TextHeight,
             EdgeWidth = metrics.TextEdge, Baseline = null, CenterCompactInk = true, Laps = true,
             InkFade = inkFade, Backdrop = inkFade ? null : look.MarqueeBackdrop,
             Foreground = MusicPagePaint.Brush(look.Primary), VerticalAlignment = VerticalAlignment.Center

@@ -32,7 +32,7 @@ internal static partial class Program
             File.WriteAllBytes(encryptedPath, aes.EncryptEcb(plain, PaddingMode.None));
             for (int cycle = 0; cycle < 2; cycle++)
             {
-                var rows = (IReadOnlyList<string?[]>?)query.Invoke(null, [encryptedPath, key, Array.Empty<byte>(), "SELECT value FROM fixture"]);
+                var rows = (IReadOnlyList<string?[]>?)query.Invoke(null, [encryptedPath, key, null, "SELECT value FROM fixture"]);
                 if (rows is not { Count: 1 } || rows[0][0] != "isolated message")
                     throw new InvalidOperationException("The packaged DingTalk VFS did not read its encrypted fixture.");
                 var registered = (bool)vfs.GetField("s_registered", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;

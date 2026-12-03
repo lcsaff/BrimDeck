@@ -26,8 +26,6 @@ internal static class MonitorDraw
         [MonitorGlyph.Down] = Frozen("M8,2.75 V13.25 M3.8,9.05 L8,13.25 L12.2,9.05"),
         [MonitorGlyph.Up] = Frozen("M8,13.25 V2.75 M3.8,6.95 L8,2.75 L12.2,6.95"),
         [MonitorGlyph.Thermometer] = Frozen("M6,9.6 V4.4 A2,2 0 0 1 10,4.4 V9.6 A3.2,3.2 0 1 1 6,9.6 Z M8,7.2 V12"),
-        // A drive seen from its edge, with its activity light.
-        [MonitorGlyph.Drive] = Frozen("M3.5,4.5 H12.5 A1.5,1.5 0 0 1 14,6 V10 A1.5,1.5 0 0 1 12.5,11.5 H3.5 A1.5,1.5 0 0 1 2,10 V6 A1.5,1.5 0 0 1 3.5,4.5 Z M10.6,8 H11.6"),
         // A monitor on its stand, for the frame rate; from 2.25 to 13.75, about the box's centre.
         [MonitorGlyph.Screen] = Frozen("M3.5,2.25 H12.5 A1.5,1.5 0 0 1 14,3.75 V9.75 A1.5,1.5 0 0 1 12.5,11.25 H3.5 A1.5,1.5 0 0 1 2,9.75 V3.75 A1.5,1.5 0 0 1 3.5,2.25 Z M8,11.25 V13.75 M5.5,13.75 H10.5"),
         // Two chevrons down and up (Lucide's chevrons-down and chevrons-up, scaled from 24 to 16), for the traffic over a period: the

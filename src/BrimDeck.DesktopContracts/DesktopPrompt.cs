@@ -25,6 +25,7 @@ public sealed record DesktopPromptGeometry(EdgeFrame Frame, CollapsedShape Shape
 public interface IDesktopPromptSurface
 {
     Window Owner { get; }
+    FrameworkElement? SurfaceVisual => null;
     DeckSettings Settings { get; }
     DesktopPromptGeometry Geometry { get; }
     Rect? CompactBounds(string contributionId);

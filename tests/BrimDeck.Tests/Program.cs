@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using BrimDeck.Core;
 
 ThemeFixtures.Load();
@@ -7,6 +7,12 @@ void Check(string name, bool condition)
 {
     if (!condition) throw new InvalidOperationException("FAIL: " + name);
     Console.WriteLine("PASS: " + name); passed++;
+}
+if (args is ["--only", "storage"])
+{
+    StorageTests.Run(Check);
+    Console.WriteLine($"{passed} storage checks passed.");
+    return;
 }
 if (args is ["--only", "panel-interaction"])
 {
@@ -181,6 +187,7 @@ try
     DeviceProtocolTests.Run(Check);
     DeviceSafetyTests.Run(Check);
     DevicePollingTests.Run(Check);
+    CompactTextRuleTests.Run(Check);
     TextClarityTests.Run(Check);
     OwnerModalTests.Run(Check);
     DeviceReadTests.Run(Check);
@@ -304,6 +311,20 @@ try
         Check("Downloaded catalog survives restart", cached.ModelCount == 4 + builtIn && cached.UpdatedAt == pricing.UpdatedAt);
         await cached.RefreshAsync();
         Check("Restart with a fresh cache sends no request", handler.Calls == 1);
+    }
+    // After the clock was set back the saved catalog lies in the future: it is still used, marked as old, and asked for again at once.
+    var setBackDirectory = Path.Combine(root, "prices-set-back");
+    Directory.CreateDirectory(setBackDirectory);
+    File.Copy(Path.Combine(priceDirectory, "model-prices.json"), Path.Combine(setBackDirectory, "model-prices.json"));
+    using (var setBackHandler = new CatalogHandler(catalogJson) { Fail = true })
+    using (var setBackClient = new HttpClient(setBackHandler))
+    using (var setBack = new Pricing(setBackDirectory, setBackClient, () => priceTime.AddHours(-8)))
+    {
+        Check("A catalog saved before the clock was set back is still used after a restart, marked as old",
+            setBack.ModelCount == 4 + builtIn && setBack.LastError is null && setBack.IsStale);
+        await setBack.RefreshAsync();
+        Check("That catalog is asked for again at once and kept when the request fails",
+            setBackHandler.Calls == 1 && setBack.ModelCount == 4 + builtIn && setBack.LastError is not null);
     }
 
     // The editable layer is independent of downloaded prices and must survive refresh and restart.
@@ -940,6 +961,11 @@ try
     priceTime = priceTime.AddHours(23).AddMinutes(54);
     await pricing.RefreshAsync();
     Check("Next daily catalog refresh recovers", handler.Calls == 4 && pricing.LastError is null);
+    priceTime = priceTime.AddHours(-8);
+    await pricing.RefreshAsync();
+    Check("A clock set back does not hold the daily catalog request until it catches up", handler.Calls == 5 && pricing.LastError is null);
+    await pricing.RefreshAsync();
+    Check("After the clock was set back the daily wait counts from the new time", handler.Calls == 5);
     var cacheBefore = File.ReadAllText(Path.Combine(priceDirectory, "model-prices.json"));
     handler.Json = "{\"data\":[]}";
     await pricing.RefreshAsync(true);

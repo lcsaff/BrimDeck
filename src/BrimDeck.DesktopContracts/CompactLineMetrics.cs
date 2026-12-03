@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media.Imaging;
 using System.Windows.Media;
 using BrimDeck.Core;
 
@@ -77,4 +79,54 @@ public sealed class CompactLineMetrics(Func<Typeface> font, Func<int> fontVersio
         var margin = text.Margin;
         text.Margin = new Thickness(margin.Left, baseline - own, margin.Right, 0);
     }
+
+    private static double OwnBaseline(TextBlock text) => double.IsFinite(text.BaselineOffset) ? text.BaselineOffset : text.FontFamily.Baseline * text.FontSize;
+
+    public void Centre(TextBlock text, double middle, double dpi) => Place(text, Snap(middle + DrawnRise(text, dpi), dpi));
+
+    // How far the middle of a text block's ink lies above its baseline as drawn at this scale, in DIPs: measured on a sample in
+    // each of its runs' fonts, sizes and weights, Chinese characters where the run holds any and digits otherwise. A sample and not
+    // the text itself, so that words that reach below the baseline (Typing) or hold only short letters stand as the others do.
+    public double DrawnRise(TextBlock text, double dpi)
+    {
+        dpi = Scale(dpi);
+        var runs = text.Inlines.OfType<Run>().Where(run => !string.IsNullOrWhiteSpace(run.Text))
+            .Select(run => (run.FontFamily, run.FontSize, run.FontWeight, Wide: Wide(run.Text))).ToList();
+        if (runs.Count == 0) runs.Add((text.FontFamily, text.FontSize, text.FontWeight, Wide(text.Text ?? "")));
+        string key = string.Join("|", runs.Select(run => $"{run.FontFamily.Source}/{run.FontSize:R}/{run.FontWeight}/{run.Wide}"))
+            + $"|{text.FontFamily.Source}/{text.FontSize:R}/{text.FontWeight}|{dpi:R}|{fontVersion()}";
+        lock (Drawn)
+            if (Drawn.TryGetValue(key, out double known)) return known;
+        var sample = new TextBlock { FontFamily = text.FontFamily, FontSize = text.FontSize, FontWeight = text.FontWeight, Foreground = Brushes.Black, TextWrapping = TextWrapping.NoWrap };
+        foreach (var run in runs)
+            sample.Inlines.Add(new Run(run.Wide ? "国中永" : "0123456789") { FontFamily = run.FontFamily, FontSize = run.FontSize, FontWeight = run.FontWeight });
+        double tallest = runs.Max(run => run.FontSize), baseline = Math.Round(2 * tallest * dpi) / dpi, height = 3 * tallest;
+        sample.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        sample.VerticalAlignment = VerticalAlignment.Top; sample.UseLayoutRounding = false;
+        sample.Margin = new Thickness(0, baseline - OwnBaseline(sample), 0, 0);
+        var host = new Canvas { Width = Math.Ceiling(sample.DesiredSize.Width) + 2, Height = height };
+        host.Children.Add(sample);
+        host.Measure(new Size(host.Width, height)); host.Arrange(new Rect(0, 0, host.Width, height));
+        int w = Math.Max(1, (int)Math.Ceiling(host.Width * dpi)), h = Math.Max(1, (int)Math.Ceiling(height * dpi));
+        var picture = new RenderTargetBitmap(w, h, 96 * dpi, 96 * dpi, PixelFormats.Pbgra32);
+        picture.Render(host);
+        var pixels = new byte[w * h * 4];
+        picture.CopyPixels(pixels, w * 4, 0);
+        // Each row's most opaque pixel: a stroke that covers part of a row shows by how much, so the edges come to a fraction.
+        var rows = new double[h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) rows[y] = Math.Max(rows[y], pixels[(y * w + x) * 4 + 3] / 255.0);
+        int first = Array.FindIndex(rows, v => v > 0), last = Array.FindLastIndex(rows, v => v > 0);
+        double rise = first < 0 ? Rise * text.FontSize : baseline - (first + 1 - rows[first] + last + rows[last]) / 2 / dpi;
+        lock (Drawn)
+        {
+            if (Drawn.Count > 64) Drawn.Clear();
+            Drawn[key] = rise;
+        }
+        return rise;
+    }
+    private static readonly Dictionary<string, double> Drawn = [];
+
+    // Whether a text holds Chinese, Japanese or Korean characters, which stand taller than digits and are fitted apart.
+    private static bool Wide(string text) => text.Any(c => c is >= '⺀' and <= '鿿' or >= '가' and <= '힯' or >= '豈' and <= '﫿' or >= '＀' and <= '￯');
 }

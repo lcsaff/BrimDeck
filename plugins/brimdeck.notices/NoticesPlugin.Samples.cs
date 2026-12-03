@@ -41,7 +41,8 @@ public sealed partial class NoticesPlugin
         };
         input = moment switch
         {
-            AgentMoment.Start => input with { Title = Loc.T("会话开始", "Session started"), Category = NoticeCategory.Info },
+            AgentMoment.Start => input with { Title = Loc.T("开始处理指令", "Working on a prompt"), Category = NoticeCategory.Info,
+                Body = Loc.T("修复登录页的表单校验，并补充对应的测试", "Fix the form checks on the sign-in page and add tests for them") },
             AgentMoment.Done => input with
             {
                 Title = Loc.T("已完成", "Done"), Category = NoticeCategory.Success,

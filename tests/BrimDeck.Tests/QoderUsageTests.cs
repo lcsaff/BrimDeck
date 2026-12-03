@@ -275,7 +275,8 @@ static class QoderUsageTests
             },
             QoderIde = (port, _) => { lock (calls) calls.Add("ide:" + port); return Task.FromResult(QoderUsage.Parse(Json("""{"userQuota":{"total":300,"used":45}}"""), "Pro Trial")); }
         };
-        async Task<ProviderSnapshot> Refresh(UsageService service) => (await service.RefreshAsync(settings)).Single(s => s.Id == ProviderId.Qoder);
+        // completion: the round BackgroundReadFinished asks for, which only shows what a read in the background brought.
+        async Task<ProviderSnapshot> Refresh(UsageService service, bool completion = false) => (await service.RefreshAsync(settings, backgroundCompletion: completion)).Single(s => s.Id == ProviderId.Qoder);
         const string Usage = "https://openapi.qoder.sh/sash/api/v2/me/usage", Plan = "https://openapi.qoder.sh/api/v2/user/plan";
         var desktopName = Loc.T("Qoder 桌面版", "Qoder desktop app");
 
@@ -330,6 +331,10 @@ static class QoderUsageTests
             calls.Clear();
             await Refresh(service);
             check("The API is asked again on every read, while a CLI that failed is not started again for a while", calls.SequenceEqual([Usage, "ide:56510"]));
+            now = now.AddHours(-8);
+            calls.Clear();
+            await Refresh(service);
+            check("With the clock set back, Qoder is read again and the CLI that failed is tried again", calls.SequenceEqual([Usage, "cli", "ide:56510"]));
 
             api.Status = HttpStatusCode.OK;
             now = now.AddMinutes(1);
@@ -379,8 +384,45 @@ static class QoderUsageTests
             check("The read that ends later asks for a round, as the first reading", await finished.Task.WaitAsync(TimeSpan.FromSeconds(5)));
             now = now.AddSeconds(5);
             calls.Clear();
-            snapshot = await Refresh(service);
+            snapshot = await Refresh(service, completion: true);
             check("That round shows the reading without starting another read", calls.Count == 0 && snapshot is { LiveQuota: true, Source: "Qoder CLI" });
+        }
+        // With the automatic sync off no round follows a later read that ends in the background; the next sync by hand, once
+        // QoderGap has passed, still starts a new read instead of only showing the one that ended.
+        release = new TaskCompletionSource();
+        using (var service = Service(TimeSpan.FromMilliseconds(200)))
+        {
+            var finished = new TaskCompletionSource<bool>();
+            service.BackgroundReadFinished += first => finished.TrySetResult(first);
+            await Refresh(service);
+            release.SetResult();
+            await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            now = now.AddHours(1);
+            calls.Clear();
+            var snapshot = await Refresh(service);
+            check("A sync by hand after a background read nobody showed reads Qoder again", calls.SequenceEqual(["cli"]) && snapshot is { LiveQuota: true, Source: "Qoder CLI" });
+        }
+        // When the clock steps back while a slow background Qoder read completes, the triggered round still displays that
+        // reading first without immediately starting a second read (which could mark the fresh reading stale if it failed).
+        release = new TaskCompletionSource();
+        gate = () => release.Task;
+        using (var service = Service(TimeSpan.FromMilliseconds(200)))
+        {
+            var finished = new TaskCompletionSource<bool>();
+            service.BackgroundReadFinished += first => finished.TrySetResult(first);
+            calls.Clear();
+            var waiting = await Refresh(service);
+            release.SetResult();
+            await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var beforeBack = now;
+            now = now.AddHours(-8);
+            cliFailure = new QoderUsage.DaemonException("DAEMON_COMMAND_FAILED", "transient error");
+            calls.Clear();
+            var shown = await Refresh(service, completion: true);
+            check("A finished slow Qoder read is shown after a clock step-back without immediately re-reading",
+                !waiting.LiveQuota && calls.Count == 0 && shown is { LiveQuota: true, IsStale: false, Source: "Qoder CLI" });
+            cliFailure = null;
+            now = beforeBack;
         }
         gate = null;
 

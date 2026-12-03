@@ -49,6 +49,7 @@ internal sealed class PanelMarquee : FrameworkElement, BrimDeck.DesktopContracts
     // Where the text's baseline lies below the element's top, on a whole device pixel: the collapsed row's title stands on the
     // row's baseline (CompactLine), level with the figures beside it. Without one the line box is centred in the height.
     public double? Baseline { get; init; }
+    public bool CenterCompactInk { get; init; }
     // Raised once the laps are done, so the window can keep the text resting when the row is built again.
     public event Action? Finished;
     // Raised when the glide's clock starts and when it lets go: while it runs, WPF draws a frame every refresh anyway.
@@ -401,7 +402,9 @@ internal sealed class PanelMarquee : FrameworkElement, BrimDeck.DesktopContracts
         // and below. Other marquees stay vertically centred, or on the row's baseline when one is given.
         double y = Wrap ? Snap(Math.Max(0, (size.Height - text.Height) / 2))
             : (Baseline ?? Snap((size.Height - text.Height) / 2 + text.Baseline)) - text.Baseline;
-        dc.DrawText(text, new Point(x, y));
+        if (CenterCompactInk && !Wrap && Tail.Length == 0)
+            CompactText.Draw(dc, this, Text, _typeface, FontSize, _ink ?? Foreground, x, Math.Round(size.Height * scale / 2, MidpointRounding.AwayFromZero) / scale, scale);
+        else dc.DrawText(text, new Point(x, y));
         dc.Pop();
         if (_glyphs is null) dc.Pop(); else if (_fade is not null) dc.DrawRectangle(_fade, null, new Rect(size));
         UpdateAnimation();

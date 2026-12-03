@@ -8,7 +8,7 @@ namespace BrimDeck.DesktopContracts;
 // What a piece of the collapsed row's text is centred by: Chinese, Japanese and Korean characters by their own ink, figures by the
 // ink of all ten digits (so a figure that changes, a time or a reading, does not move up or down with its digits), and other words
 // by their capitals' (a descender, as in "p", is left out).
-internal enum InkKind { Wide, Digits, Letters }
+public enum InkKind { Wide, Digits, Letters }
 
 // The one way the collapsed row draws text (with CompactWords, the element that draws through it). Every part of the row, the
 // notch's, the capsule's and the line's, the island's notices and the column on a side edge, hands it the words, their font, size
@@ -30,9 +30,30 @@ public static class CompactText
     // How far the middle of a piece's ink may lie from its line, in device pixels.
     public const double Tolerance = .1;
 
+    // What was drawn, for the check of the row's line (tests/BrimDeck.IslandChecks, "line"): the visual that drew it, the piece,
+    // the line it was centred on and its ink's height (of its kind's sample), in the visual's own coordinates. Face is null for
+    // glyphs a part draws itself (the clock's dot, pixel and segment digits). Set only while the check runs.
+    public readonly record struct Piece(Visual Owner, string Text, Typeface? Face, double Size, InkKind Kind, double Middle, double Left, double Width, bool Outline, double Ink);
+    public static Action<Piece>? Drawn;
+    // A part that draws its text itself (the clock) says what it drew, as Draw does.
+    public static void Record(Piece piece) => Drawn?.Invoke(piece);
+
+    // The baseline that puts a piece's ink's middle on middle when it is filled as its outline at the exact place, for a part that
+    // fills its glyphs itself (the clock).
+    public static double Exact(Typeface face, double size, InkKind kind, double middle, string text)
+    {
+        return middle + Rise(face, size, kind, 1, kind == InkKind.Wide ? text.Trim() : "").Outline;
+    }
+
+    // How tall the ink of a piece of this kind is, by its sample's outline (its own for wide characters), in DIPs.
+    public static double InkHeight(Typeface face, double size, InkKind kind, string text)
+    {
+        return Rise(face, size, kind, 1, kind == InkKind.Wide ? text.Trim() : "").Height;
+    }
+
     // The words cut where the script changes: a run of wide characters, then a run of the others. A space belongs to the run before
     // it (to the run after it at the start).
-    private static List<(string Text, InkKind Kind)> Split(string text)
+    public static List<(string Text, InkKind Kind)> Split(string text)
     {
         var pieces = new List<(string, InkKind)>();
         if (string.IsNullOrEmpty(text)) return pieces;
@@ -73,7 +94,12 @@ public static class CompactText
     // Draws the words from x, each piece's middle on the line at middle (both in the coordinates of the visual drawn into, whose
     // top left corner lies on a whole device pixel), and returns their width. runs: brushes of their own for ranges of the words
     // (by index in text; the rest takes brush), as a lyric's sweep colors the characters sung and still to come (MusicMarquee).
+    // Compatibility overload for existing desktop SDK consumers.
     public static double Draw(DrawingContext drawing, string text, Typeface face, double size, Brush brush, double x, double middle, double dpi,
+        IReadOnlyList<(int Start, int Length, Brush Brush)>? runs = null)
+        => Draw(drawing, null, text, face, size, brush, x, middle, dpi, runs);
+
+    public static double Draw(DrawingContext drawing, Visual? owner, string text, Typeface face, double size, Brush brush, double x, double middle, double dpi,
         IReadOnlyList<(int Start, int Length, Brush Brush)>? runs = null)
     {
         dpi = Scale(dpi);
@@ -96,6 +122,7 @@ public static class CompactText
                     drawing.DrawDrawing(made);
                     drawing.Pop();
                 }
+                if (owner is not null && Drawn is { } record) record(new Piece(owner, piece, face, size, kind, middle, x, formatted.WidthIncludingTrailingWhitespace, outline, InkHeight(face, size, kind, piece)));
             }
             x += formatted.WidthIncludingTrailingWhitespace;
             offset += piece.Length;
@@ -148,7 +175,7 @@ public static class CompactText
     // Where a piece of this kind, font and size stands for its ink's middle to lie on middle: its baseline, and whether it is drawn
     // as its outline, as it cannot stand on a whole pixel close enough. For a part that sets its own text (the clock's date). text:
     // the piece, whose own ink places it when it is wide.
-    private static (double Baseline, bool Outline) Place(Typeface face, double size, InkKind kind, double middle, double dpi, string text)
+    public static (double Baseline, bool Outline) Place(Typeface face, double size, InkKind kind, double middle, double dpi, string text)
     {
         dpi = Scale(dpi);
         var (outlineRise, drawnRise, _) = Rise(face, size, kind, dpi, kind == InkKind.Wide ? text.Trim() : "");
@@ -158,7 +185,7 @@ public static class CompactText
     }
 
     // The kind a piece of text is centred by (Split cuts mixed text into pieces of one kind).
-    private static InkKind Kind(string piece) => piece.Any(Wide) ? InkKind.Wide : piece.Any(char.IsAsciiDigit) ? InkKind.Digits : InkKind.Letters;
+    public static InkKind Kind(string piece) => piece.Any(Wide) ? InkKind.Wide : piece.Any(char.IsAsciiDigit) ? InkKind.Digits : InkKind.Letters;
 
     private static double Scale(double dpi) => double.IsFinite(dpi) && dpi > 0 ? dpi : 1;
     private static double Snap(double value, double dpi) => Math.Round(value * dpi, MidpointRounding.AwayFromZero) / dpi;

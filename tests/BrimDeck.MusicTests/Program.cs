@@ -39,6 +39,7 @@ internal static partial class Program
                 if (args is ["--publish", var wav, var title, var alternateFolder]) await Publish(wav, title, Path.Combine(alternateFolder, "stop"));
                 else if (args is ["--qq", var qqWav, var stateFolder]) await PublishQq(qqWav, stateFolder);
                 else if (args is ["--apple", var appleWav, var appleFolder]) await PublishApple(appleWav, appleFolder);
+                else if(args is ["--visuals"]) VisualRegressionChecks();
                 else if(args is ["--demand"]) DemandChecks();
                 else if(args is ["--settings"]) await SettingsChecks();
                 else if(args is ["--routing"]) RoutingChecks();

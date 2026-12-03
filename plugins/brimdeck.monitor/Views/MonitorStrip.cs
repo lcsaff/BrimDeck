@@ -290,7 +290,7 @@ internal sealed class MonitorStrip : FrameworkElement
 
     // The row's words (CompactText): each piece's ink centred on the line at middle, the midline or a line of two stacked ones.
     private double Words(DrawingContext drawing, string text, double size, string color, double x, double middle)
-        => CompactText.Draw(drawing, text, Fonts.Face(UiFontRole.Panel), size, UI.Brush(color), x, middle, _dpi);
+        => CompactText.Draw(drawing, this, text, Fonts.Face(UiFontRole.Panel), size, UI.Brush(color), x, middle, _dpi);
     // The middles of two lines stacked about the midline in the smaller type: the upper line's baseline half the gap above it, the
     // lower line's digits starting half the gap below it.
     private double Upper(double center) => center - 2.25 * _scale - ReadingsPresentation.Compact.DigitHeight * _small / 2;

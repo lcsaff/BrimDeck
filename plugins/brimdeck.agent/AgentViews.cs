@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
@@ -50,8 +50,9 @@ public sealed partial class AgentPlugin
         if (id == SettingsId) return SettingsView(request);
         if (id != CompactId) return null;
         var ink = request.Palette["textPrimary"];
-        var label = new TextBlock { FontFamily = request.PanelFont, FontSize = 12 * request.Scale, VerticalAlignment = VerticalAlignment.Center,
-            Foreground = new SolidColorBrush(request.Readable(Color.FromArgb(ink.A, ink.R, ink.G, ink.B), 4.5)) };
+        var label = new CompactWords("", 12 * request.Scale,
+            request.Readable(Color.FromArgb(ink.A, ink.R, ink.G, ink.B), 4.5).ToString(), request.PanelFont)
+            { Height = CompactGeometry.Whole(16 * request.Scale), VerticalAlignment = VerticalAlignment.Center };
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) => Refresh();
         label.Loaded += (_, _) => { Changed += Refresh; Refresh(); };

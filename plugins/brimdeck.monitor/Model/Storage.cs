@@ -5,16 +5,17 @@ namespace BrimDeck.Core;
 // What Windows says of a physical drive: its model, its bus (STORAGE_BUS_TYPE) and whether its media is removable.
 public sealed record StorageDisk(string Model, int Bus, bool Removable);
 
-// One entry of the page's storage block: a volume with its drive's temperature, or (Others) the volumes that did not fit,
-// together. Drives: the physical drives its volumes lie on.
-public sealed record StorageRow(string Label, ulong Total, ulong Used, double? Celsius, MemoryLevel Level, IReadOnlyList<StorageDrive> Drives, bool Others)
+// One entry of the page's storage block: a physical drive with its letters ("C: D:") and its activity, or (Others) the drives that
+// did not fit, together, the busiest one's share and their rates summed. Drives: the physical drives it stands for; its space is
+// theirs summed. The level follows the share of the space in use.
+public sealed record StorageRow(string Label, DiskActivity? Activity, IReadOnlyList<StorageDrive> Drives, bool Others)
 {
-    public DiskActivity? Activity { get; init; }
+    public ulong Total => Drives.Aggregate(0UL, (sum, drive) => sum + drive.Total);
+    public ulong Used => Drives.Aggregate(0UL, (sum, drive) => sum + drive.Used);
     public double UsedFraction => Total > 0 ? Math.Clamp((double)Used / Total, 0, 1) : 0;
-    public ulong Free => Total - Math.Min(Used, Total);
-    // The space shown and its share: in use, or free (DeckSettings.MonitorShowFree).
-    public ulong Shown(bool free) => free ? Free : Used;
+    // The share shown: of the space in use, or of the space free (DeckSettings.MonitorShowFree).
     public double ShownFraction(bool free) => Total > 0 ? free ? 1 - UsedFraction : UsedFraction : 0;
+    public MemoryLevel Level => Total > 0 ? ReadingLevels.OfShare(UsedFraction) : MemoryLevel.Normal;
 }
 
 // The drives the system monitor shows: fixed volumes with a letter on internal drives, grouped by physical drive. Removable media
@@ -78,60 +79,26 @@ public static class Storage
         static string Letter(StorageVolume volume) => volume.Letter.ToUpperInvariant();
     }
 
-    // The volumes on all drives.
-    public static int VolumeCount(IReadOnlyList<StorageDrive> drives) => drives.Sum(drive => drive.Volumes.Count);
-
-    public static List<StorageRow> PhysicalRows(IReadOnlyList<StorageDrive> drives, int room)
+    // The entries for room places: each physical drive in the order of its first letter, named by its letters ("C: D:"), with its
+    // activity, or, with more drives than places, the first room − 1 and a last entry for the others ("+2"), their activity
+    // combined (DiskActivities.Combined).
+    public static List<StorageRow> Rows(IReadOnlyList<StorageDrive> drives, int room)
     {
         room = Math.Max(1, room);
         var rows = new List<StorageRow>();
         bool fold = drives.Count > room;
-        foreach (var drive in fold ? drives.Take(room - 1) : drives)
-            rows.Add(DiskRow(drive.Letters, [drive], drive.Activity, false));
+        foreach (var drive in fold ? drives.Take(room - 1) : drives) rows.Add(new StorageRow(drive.Letters, drive.Activity, [drive], false));
         if (fold)
         {
+            // With a single place it names the first drive and counts the rest: "C: +1".
             string others = "+" + (drives.Count - room + (room == 1 ? 0 : 1)).ToString(CultureInfo.InvariantCulture);
-            var rest = drives.Skip(room - 1).ToArray();
-            rows.Add(DiskRow(room == 1 ? drives[0].Letters + " " + others : others, rest, DiskActivities.Combined(rest), true));
-        }
-        return rows;
-
-        static StorageRow DiskRow(string label, IReadOnlyList<StorageDrive> group, DiskActivity? activity, bool others)
-        {
-            ulong total = group.Aggregate(0UL, (sum, drive) => sum + drive.Total);
-            ulong used = group.Aggregate(0UL, (sum, drive) => sum + drive.Used);
-            var level = total > 0 ? ReadingLevels.OfShare((double)used / total) : MemoryLevel.Normal;
-            return new StorageRow(label, total, used, others ? null : group[0].Temperature?.Celsius, level, group, others) { Activity = activity };
-        }
-    }
-
-    // The entries for room places: each volume in letter order, with the temperature of the drive it lies on (so C: and D: on one
-    // drive show the same), or, with more volumes than places, the first room − 1 and a last entry for the others ("+2"), their
-    // sizes summed and their drives' hottest temperature. temperatures: whether the entries carry temperatures.
-    public static List<StorageRow> Rows(IReadOnlyList<StorageDrive> drives, int room, bool temperatures = true)
-    {
-        room = Math.Max(1, room);
-        var volumes = drives.SelectMany(drive => drive.Volumes.Select(volume => (Volume: volume, Drive: drive)))
-            .OrderBy(item => item.Volume.Letter.ToUpperInvariant(), StringComparer.Ordinal).ToList();
-        var rows = new List<StorageRow>();
-        bool fold = volumes.Count > room;
-        foreach (var (volume, drive) in fold ? volumes.Take(room - 1) : volumes) rows.Add(Row(volume.Letter, [volume], [drive], temperatures, false));
-        // With a single place it names the first volume and counts the rest: "C: +1".
-        string others = "+" + (volumes.Count - room + (room == 1 ? 0 : 1)).ToString(CultureInfo.InvariantCulture);
-        if (fold)
-        {
-            var rest = volumes.Skip(room - 1).ToList();
-            rows.Add(Row(room == 1 ? volumes[0].Volume.Letter + " " + others : others, [.. rest.Select(item => item.Volume)], [.. rest.Select(item => item.Drive).Distinct()], temperatures, true));
+            var rest = drives.Skip(room - 1).ToList();
+            rows.Add(new StorageRow(room == 1 ? drives[0].Letters + " " + others : others, DiskActivities.Combined(rest), rest, true));
         }
         return rows;
     }
 
-    private static StorageRow Row(string label, IReadOnlyList<StorageVolume> volumes, IReadOnlyList<StorageDrive> drives, bool temperatures, bool others)
-    {
-        ulong total = volumes.Aggregate(0UL, (sum, volume) => sum + volume.Total), used = volumes.Aggregate(0UL, (sum, volume) => sum + volume.Used);
-        var hottest = temperatures ? drives.Select(drive => drive.Temperature).OfType<DiskTemperature>().OrderByDescending(heat => (int)Temperatures.OfDisk(heat)).ThenByDescending(heat => heat.Celsius).FirstOrDefault() : null;
-        return new StorageRow(label, total, used, hottest?.Celsius, hottest is null ? MemoryLevel.Normal : Temperatures.OfDisk(hottest), drives, others);
-    }
+    public static List<StorageRow> PhysicalRows(IReadOnlyList<StorageDrive> drives, int room) => Rows(drives, room);
 
     // The drive holding the Windows folder (its letter, "C:"), for the collapsed row's reading: its used share. Null without one.
     public static StorageDrive? System(IReadOnlyList<StorageDrive> drives, string? windowsLetter) =>

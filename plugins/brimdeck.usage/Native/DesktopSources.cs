@@ -12,6 +12,7 @@ namespace BrimDeck.Native;
 
 internal sealed class DesktopSources(MiMoAccount? mimo = null, DoubaoQuotaAccount? doubaoQuota = null, Action<Task>? track = null) : IDesktopSources
 {
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Database, string Sql), (byte[] Version, IReadOnlyList<string?[]> Rows)> _trae = new();
     private readonly object _discoveryLock = new();
     private Task<List<(int Id, string Command)>>? _discovery;
     public string? ReadMiMoSession() => mimo?.Read();
@@ -125,30 +126,23 @@ internal sealed class DesktopSources(MiMoAccount? mimo = null, DoubaoQuotaAccoun
         }
     }
 
-    // Decrypts Trae's SQLCipher 4 database (plus committed WAL frames) into a sqlite3_malloc64 buffer and queries it
-    // read-only in memory via sqlite3_deserialize; no plaintext database is ever written to disk.
+    // Queries Trae's SQLCipher 4 database (plus committed WAL frames) through TraeSqliteFiles, which decrypts only the pages
+    // SQLite reads, one at a time; no plaintext database is held whole or written to disk. While the files stay as they were,
+    // the last result is returned without reading them again.
     public IReadOnlyList<string?[]>? QueryTraeDatabase(string database, string sql)
     {
-        byte[]? image = TraeUsage.DecryptDatabase(database);
-        if (image is null || image.Length == 0) return null;
-        IntPtr db = IntPtr.Zero, buffer = IntPtr.Zero;
-        bool ownedBySqlite = false;
-        try
+        for (int attempt = 0; attempt < 3; attempt++)
         {
-            buffer = sqlite3_malloc64((ulong)image.Length);
-            if (buffer == IntPtr.Zero) return null;
-            Marshal.Copy(image, 0, buffer, image.Length);
-            if (sqlite3_open_v2(":memory:", out db, 6, IntPtr.Zero) != 0) return null; // SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE
-            if (sqlite3_deserialize(db, "main", buffer, image.Length, image.Length, 5) != 0) return null; // FREEONCLOSE | READONLY
-            ownedBySqlite = true;
-            return ExecuteQuery(db, sql);
+            using var data = TraeUsage.Database.Open(database);
+            if (data is null) return null;
+            if (_trae.TryGetValue((database, sql), out var kept) && kept.Version.AsSpan().SequenceEqual(data.Version)) return kept.Rows;
+            var rows = TraeSqliteFiles.Query(data, sql, ExecuteQuery);
+            // Trae writing meanwhile can leave pages from two moments in what was read; read it again.
+            if (!data.Unchanged()) continue;
+            if (rows is not null) _trae[(database, sql)] = (data.Version, rows);
+            return rows;
         }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(image);
-            if (!ownedBySqlite && buffer != IntPtr.Zero) sqlite3_free(buffer);
-            if (db != IntPtr.Zero) sqlite3_close(db);
-        }
+        return null;
     }
 
     private static List<string?[]>? ExecuteQuery(IntPtr db, string sql)

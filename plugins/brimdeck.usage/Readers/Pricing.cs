@@ -51,6 +51,7 @@ public sealed class Pricing : IDisposable
     }
     internal static IReadOnlyList<ModelPrice> BuiltInModels => BuiltIn;
     public static string PeakHours => Loc.T("高峰时段：北京时间工作日 9:00–12:00、14:00–18:00", "Peak: 9:00–12:00 and 14:00–18:00 Beijing time on weekdays");
+    // The catalog is asked for once per RefreshInterval; a last attempt later than now (the clock set back since) does not hold it back.
     public static readonly TimeSpan RefreshInterval = TimeSpan.FromDays(1);
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
@@ -92,7 +93,8 @@ public sealed class Pricing : IDisposable
     public bool IsManual(string model) { lock (_sync) return _manual.ContainsKey(Normalize(model)); }
     // The prices added by hand, for a settings backup (ConfigBackup).
     public IReadOnlyList<ModelPrice> ManualModels { get { lock (_sync) return [.. _manual.Values.OrderBy(m => m.Model, StringComparer.OrdinalIgnoreCase)]; } }
-    public bool IsStale => UpdatedAt is null || _now() - UpdatedAt >= RefreshInterval;
+    // A time later than now (the clock set back since) does not tell how old the prices are: they count as old until read again.
+    public bool IsStale => UpdatedAt is not { } at || _now() is var now && (at > now || now - at >= RefreshInterval);
 
     public Pricing(string directory, HttpClient? http = null, Func<DateTimeOffset>? now = null)
     {
@@ -109,7 +111,8 @@ public sealed class Pricing : IDisposable
                 using var cache = JsonDocument.Parse(File.ReadAllText(_cacheFile));
                 var timestamp = cache.RootElement.Get("updatedAt").Date();
                 stamped = cache.RootElement.Get("stamp").Text() == CacheStamp;
-                if (timestamp is null || timestamp > _now().AddMinutes(5)) throw new InvalidDataException();
+                // A cache saved later than now is kept: the clock was set back since. It is asked for again at once (below).
+                if (timestamp is null) throw new InvalidDataException();
                 var stored = cache.RootElement.Get("models");
                 var models = stored.ValueKind == JsonValueKind.Array
                     ? stored.Deserialize<List<ModelPrice>>()?.Where(ValidModel).ToArray() ?? []
@@ -171,7 +174,7 @@ public sealed class Pricing : IDisposable
         {
             var before = Volatile.Read(ref _version);
             var now = _now();
-            if (force || _lastAttempt is not { } previous || now - previous >= RefreshInterval) await RefreshCatalogAsync(now, cancellation).ConfigureAwait(false);
+            if (force || _lastAttempt is not { } previous || now - previous >= RefreshInterval || now < previous) await RefreshCatalogAsync(now, cancellation).ConfigureAwait(false);
             await RefreshOfficialAsync(force, cancellation).ConfigureAwait(false);
             return Volatile.Read(ref _version) != before;
         }

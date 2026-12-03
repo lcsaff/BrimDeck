@@ -314,6 +314,6 @@ internal sealed class AttentionWords(string text, double fontSize, string ink, F
     protected override void OnRender(DrawingContext drawing)
     {
         double x = 0, middle = NoticeCompactStacks.Middle(RenderSize.Height, Dpi);
-        foreach (var (words, color) in _runs) x += CompactText.Draw(drawing, words, Face, fontSize, color, x, middle, Dpi);
+        foreach (var (words, color) in _runs) x += CompactText.Draw(drawing, this, words, Face, fontSize, color, x, middle, Dpi);
     }
 }

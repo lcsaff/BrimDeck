@@ -495,7 +495,18 @@ internal sealed class MusicMarquee : FrameworkElement, BrimDeck.DesktopContracts
     // The left edge of each character of Text as the line is laid out, and the line's end (Edges).
     private double[]? _edges;
     // The share of the line's color the words still to come are drawn in.
-    private const double FadedShare = .35;
+    public bool HighContrast { get; init; }
+    public Color HighContrastTertiary { get; init; } = SystemColors.GrayTextColor;
+    private Color FadedColor
+    {
+        get
+        {
+            var ink = InkColor;
+            var other = HighContrastTertiary;
+            var color = KaraokeColors.Faded(new(ink.A, ink.R, ink.G, ink.B), HighContrast, new(other.A, other.R, other.G, other.B));
+            return Color.FromArgb(color.A, color.R, color.G, color.B);
+        }
+    }
     // The sweep's edge (SweepBrush): a gradient from the line's color to the faded color, one SoftEdge wide, that pads both ways,
     // so it lights everything behind it and fades everything ahead. It is drawn on the characters from the first one the edge
     // touches to the line's end, and moved along the line by _sweepShift. Moving a brush the drawing already holds is passed
@@ -662,7 +673,7 @@ internal sealed class MusicMarquee : FrameworkElement, BrimDeck.DesktopContracts
             Color color = InkColor;
             double soft = SweepSoft;
             if (_sweepBrush is not null && _sweepColor == color && _sweepSoft == soft) return _sweepBrush;
-            _sweepBrush = new LinearGradientBrush(new GradientStopCollection { new(color, 0), new(Color.FromArgb((byte)(255 * FadedShare), color.R, color.G, color.B), 1) },
+            _sweepBrush = new LinearGradientBrush(new GradientStopCollection { new(color, 0), new(FadedColor, 1) },
                 new Point(0, 0), new Point(soft, 0)) { MappingMode = BrushMappingMode.Absolute, Transform = _sweepShift };
             _sweepColor = color; _sweepSoft = soft;
             return _sweepBrush;
@@ -672,7 +683,7 @@ internal sealed class MusicMarquee : FrameworkElement, BrimDeck.DesktopContracts
     private Brush SweepEdge(double from, double to)
     {
         var color = InkColor;
-        var brush = new LinearGradientBrush(new GradientStopCollection { new(color, 0), new(Color.FromArgb((byte)(255 * FadedShare), color.R, color.G, color.B), 1) },
+        var brush = new LinearGradientBrush(new GradientStopCollection { new(color, 0), new(FadedColor, 1) },
             new Point(from, 0), new Point(to, 0)) { MappingMode = BrushMappingMode.Absolute };
         brush.Freeze();
         return brush;
@@ -685,7 +696,7 @@ internal sealed class MusicMarquee : FrameworkElement, BrimDeck.DesktopContracts
         {
             Color color = InkColor;
             if (_karaokeColor == color && _karaokeFaded is not null) return _karaokeFaded;
-            var faded = new SolidColorBrush(Color.FromArgb((byte)(255 * FadedShare), color.R, color.G, color.B)); faded.Freeze();
+            var faded = new SolidColorBrush(FadedColor); faded.Freeze();
             _karaokeFaded = faded; _karaokeColor = color;
             return faded;
         }
@@ -906,8 +917,8 @@ internal sealed class MusicMarquee : FrameworkElement, BrimDeck.DesktopContracts
         double y = Wrap ? Snap(Math.Max(0, (size.Height - text.Height) / 2))
             : (Baseline ?? Snap((size.Height - text.Height) / 2 + text.Baseline)) - text.Baseline;
         if (CenterCompactInk && !Wrap && Tail.Length == 0)
-            BrimDeck.DesktopContracts.CompactText.Draw(dc, Text, _typeface, FontSize, _ink ?? Foreground,
-                x, Snap(size.Height / 2), scale, KaraokeRuns());
+            BrimDeck.DesktopContracts.CompactText.Draw(dc, this, Text, _typeface, FontSize, _ink ?? Foreground,
+                x, Math.Round(size.Height * scale / 2, MidpointRounding.AwayFromZero) / scale, scale, KaraokeRuns());
         else dc.DrawText(text, new Point(x, y));
         dc.Pop();
         if (_glyphs is null) dc.Pop(); else if (_fade is not null) dc.DrawRectangle(_fade, null, new Rect(size));

@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows.Threading;
 using BrimDeck.Core;
@@ -35,6 +35,7 @@ public sealed partial class AgentPlugin : IOfficialPlugin, IDesktopSettingsValid
     private readonly DispatcherTimer _watch = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly DispatcherTimer _save = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly Dictionary<string, TranscriptTail> _tails = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _starting = new(StringComparer.Ordinal);
     private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
     private IPluginContext _context = null!;
     private AgentEnvironment? _environment;
@@ -67,7 +68,13 @@ public sealed partial class AgentPlugin : IOfficialPlugin, IDesktopSettingsValid
         _noticeSettings = () => desktop.Provider<IDesktopNoticeSettingsData>();
         _compactAttention = () => desktop.Provider<IDesktopCompactAttention>();
         Bind(new(desktop.DataDirectory, () => desktop.Settings.NoticeHistoryHours, () => desktop.Settings.NoticeHistory,
-            notice => { if (desktop.Provider<INoticesDesktop>() is { Enabled: true } notices) notices.Post(notice); },
+            notice =>
+            {
+                if (desktop.Provider<INoticesDesktop>() is not { Enabled: true } notices) return;
+                foreach (var previous in notices.Hub.Notices.Where(item => item.AppKey == notice.AppKey && item.ReplaceKey == notice.ReplaceKey).ToArray())
+                    notices.Delete(previous);
+                notices.Post(notice);
+            },
             key => desktop.Provider<INoticesDesktop>()?.CloseAsk(key)));
         _context.Own(desktop.RegisterPipe(Routes, HandleAsync));
     }
@@ -157,8 +164,14 @@ public sealed partial class AgentPlugin : IOfficialPlugin, IDesktopSettingsValid
         if (_sessions.Apply(message, DateTimeOffset.UtcNow)) Updated();
         var session = _sessions.Find(harness, id);
         if (id.Length > 0 && AgentSessions.Parse(message.State) is not null) Seen(harness);
-        // A session not known before says it started: its start shows when the tool's style shows it.
-        if (before is null && session is { State: AgentState.Started }) PresentStart(session);
+        // A terminal can start long before its first instruction. Show the first prompt, then each new turn once.
+        bool prompted = message.Title is { Length: > 0 } && session?.State == AgentState.Working
+            && !(Busy(before) && before!.Prompt == session.Prompt);
+        if (session is null) _starting.Remove(harness + "\u0001" + id);
+        else if (before is null && session.State == AgentState.Started) _starting.Add(session.Key);
+        else if (prompted || Busy(session) && _starting.Contains(session.Key))
+            PresentPrompt(session, prompted ? session.Prompt : "", _starting.Remove(session.Key));
+        else if (session.State == AgentState.Done) _starting.Remove(session.Key);
         // The session no longer waits for the user (it ran the tool, took a new prompt, finished, ended): the notice of its
         // approval or question leaves the island, and a hook that still waits for an answer here is let go.
         if (!Waits(session)) _environment?.CloseAsk(AgentKeys.For(harness, id));
@@ -174,14 +187,14 @@ public sealed partial class AgentPlugin : IOfficialPlugin, IDesktopSettingsValid
         return NoticeProtocol.Reply(NoticeResults.Accepted, null, message.EventId);
     }
 
-    private void PresentStart(AgentSession session)
+    private void PresentPrompt(AgentSession session, string prompt, bool first)
     {
         var settings = Read(null).Deserialize<DeckSettings>() ?? new();
         if (settings.AgentStyleFor(session.Harness).Start.Show == AgentShow.None) return;
         string key = AgentKeys.Start(session.Harness, session.Id);
         _environment?.SessionStarted(new NoticeInput { Origin = NoticeOrigin.Cli, AppKey = NoticeKeys.Cli(null, session.Name),
             AppName = session.Name, InstanceKey = "cli::" + session.Name + ":" + key, ReplaceKey = key,
-            IconRef = "agent:" + session.Harness, Title = Loc.T("会话开始", "Session started"), Context = session.Project,
+            IconRef = "agent:" + session.Harness, Title = first ? Loc.T("会话开始", "Session started") : Loc.T("开始处理指令", "Working on a prompt"), Body = prompt, Context = session.Project,
             Category = NoticeCategory.Info });
     }
 
@@ -289,6 +302,7 @@ public sealed partial class AgentPlugin : IOfficialPlugin, IDesktopSettingsValid
         var all = _sessions.All;
         if (all.Count > 0 && !_age.IsEnabled) _age.Start(); else if (all.Count == 0) _age.Stop();
         foreach (var key in _tails.Keys.Where(key => all.All(session => session.Key != key)).ToList()) _tails.Remove(key);
+        _starting.RemoveWhere(key => all.All(session => session.Key != key));
         bool watch = all.Any(session => Busy(session) && _tails.ContainsKey(session.Key));
         if (watch && !_watch.IsEnabled) _watch.Start(); else if (!watch) _watch.Stop();
     }
@@ -297,7 +311,7 @@ public sealed partial class AgentPlugin : IOfficialPlugin, IDesktopSettingsValid
     public void Clear()
     {
         if (!_active) return;
-        _sessions.Clear(); _tails.Clear(); UpdateTimers(); Updated(); Flush();
+        _sessions.Clear(); _tails.Clear(); _starting.Clear(); UpdateTimers(); Updated(); Flush();
     }
 
     public void Dispose()
@@ -306,7 +320,7 @@ public sealed partial class AgentPlugin : IOfficialPlugin, IDesktopSettingsValid
         if (!_active) return;
         _active = false;
         _age.Stop(); _watch.Stop(); Flush();
-        _tails.Clear();
+        _tails.Clear(); _starting.Clear();
         _environment = null;
         Changed = null;
     }

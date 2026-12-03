@@ -319,8 +319,8 @@ public sealed partial class UsagePlugin : IOfficialPlugin, IThemePreferencesProv
                 StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, Data = progress });
         }
         if (Option(nameof(DeckSettings.QuotaRingLetters), settings.QuotaRingLetters))
-            dial.Children.Add(new TextBlock { Text = CompactGeometry.RingLetterFor(true, column.Entry.Name), FontFamily = request.PanelFont,
-                FontSize = CompactGeometry.Half(7 * ringScale), Foreground = stroke, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+            dial.Children.Add(new CompactWords(CompactGeometry.RingLetterFor(true, column.Entry.Name), CompactGeometry.Half(7 * ringScale),
+                color.ToString(), request.PanelFont) { Height = diameter, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top });
         if (column.Quota.LastSeenAt is not null) dial.Opacity = UsageLastSeen.Dimmed;
         return dial;
     }

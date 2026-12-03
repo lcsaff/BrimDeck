@@ -250,8 +250,14 @@ internal sealed partial class RegisteredPanelWindow
         var host=_shell.SurfaceBackdropHost;
         if (owner is not IDesktopSurfaceBackdrop source) { host.Children.Clear(); return; }
         var visual=source.SurfaceBackdrop;
-        if(host.Children.Count!=1 || !ReferenceEquals(host.Children[0],visual))
-        { Detach(visual);host.Children.Clear();host.Children.Add(visual); }
+        Border wash;
+        if (host.Children.Count == 1 && host.Children[0] is Border existing && ReferenceEquals(existing.Child, visual)) wash = existing;
+        else
+        {
+            Detach(visual); host.Children.Clear();
+            wash = new Border { Child = visual }; host.Children.Add(wash);
+        }
+        wash.Opacity = Math.Clamp(1 - Settings.SurfaceTransparency / 100d, 0, 1);
         BindingOperations.SetBinding(host,OpacityProperty,new Binding(nameof(Opacity)) {Source=Expanded?_shell.ExpandedHost:_shell.CompactHost});
     }
 

@@ -30,6 +30,6 @@ internal sealed class PanelPresentation : IPanelPresentation
     {
         Text = options.Text, Width = options.Width, Height = options.Height, FontSize = options.Font, EdgeWidth = options.Edge,
         ScrollAllowed = options.Scroll, CenterWhenFits = false, Backdrop = options.Backdrop, InkFade = options.InkFade,
-        Baseline = options.Baseline, Laps = true, Rested = options.Rested
+        Baseline = options.Baseline, CenterCompactInk = true, Laps = true, Rested = options.Rested
     };
 }

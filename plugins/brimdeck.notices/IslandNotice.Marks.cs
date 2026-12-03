@@ -76,7 +76,7 @@ public sealed partial class NoticesPlugin
             if (available - width - gap < 64 * scale) return 0;
             words.Width = width;
             words.Measure(new Size(width, double.PositiveInfinity));
-            Canvas.SetLeft(words, left + available - width); Canvas.SetTop(words, (_island.Height - words.DesiredSize.Height) / 2);
+            Canvas.SetLeft(words, left + available - width); LineMetrics.Centre(words, _island.Height / 2, _dpi);
             _content.Children.Add(words);
             if (notice.Call && notice.SourcePresent)
             {

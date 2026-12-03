@@ -191,7 +191,8 @@ internal sealed class SystemSampler : IMonitorSampler
     // with temperatures on, or the collapsed row's temperature); storage, the drives (the page with storage on, or the collapsed
     // row's drive); driveTemperatures, the drives' temperatures (the page with both on). The drives are first read at once, so the
     // page knows early how many lines it needs for them. frames: a collapsed row or an open page shows the frame rate. gpu: the graphics
-    // adapters (the page, the row's GPU reading, the power).
+    // adapters (the page, the row's GPU reading, the power). driveActivity: the drives' activity, their busy share and their rates
+    // (the page with storage on, or the collapsed row's drives showing either).
     // Turning the network off is noted here, not only seen as the flag: off and on again between two collections still starts over.
     // The processor likewise: its counters and times kept their baseline while it was off, so the first reading after would cover the whole time off.
     // A processor that was off for no longer than CpuGapSeconds goes on with the baseline it had: the page was just closed and opened again
@@ -230,6 +231,8 @@ internal sealed class SystemSampler : IMonitorSampler
     public SensorState StorageState => _storage.Drives;
     public SensorState DiskActivitySensor => _disks?.State ?? SensorState.Unknown;
     public int StorageCount => _storage.Count;
+    // Whether the drives' activity can be read; Unknown until first asked for.
+
     // Whether the machine gives a power reading and has a battery of its own; Unknown until read.
     public SensorState PowerSensor => _power?.State ?? SensorState.Unknown;
     public SensorState BatterySensor => _battery?.State ?? SensorState.Unknown;
