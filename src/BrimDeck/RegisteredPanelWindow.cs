@@ -364,6 +364,20 @@ internal sealed partial class RegisteredPanelWindow : Window
         }
     }
 
+    internal void OpenExternalPage(string id, string? focus)
+    {
+        SelectPage(id); TakeHotkeyKeyboard();
+        if (focus is null) return;
+        Dispatcher.InvokeAsync(() => Find(_surface)?.Focus(), System.Windows.Threading.DispatcherPriority.Loaded);
+        FrameworkElement? Find(DependencyObject node)
+        {
+            if (node is FrameworkElement element && System.Windows.Automation.AutomationProperties.GetAutomationId(element) == focus) return element;
+            for (int index = 0; index < VisualTreeHelper.GetChildrenCount(node); index++)
+                if (Find(VisualTreeHelper.GetChild(node, index)) is { } match) return match;
+            return null;
+        }
+    }
+
     private List<RegisteredContribution> Entries(ContributionKind kind) => Entries(kind, out _);
 
     private List<RegisteredContribution> Entries(ContributionKind kind, out List<string> order)

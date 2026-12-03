@@ -93,7 +93,7 @@ public partial class App
 
     private void ReplayPluginCollections(string id, IPluginBackupCollections backup)
     {
-        foreach (var spec in OfficialCatalog[id].Plugin?.BackupCollections ?? [])
+        foreach (var spec in OfficialCatalog.GetValueOrDefault(id)?.Plugin?.BackupCollections ?? [])
             ImportPending(backup, spec, CollectionFile(spec) + ".restore");
     }
 

@@ -15,8 +15,8 @@ internal sealed partial class SettingsWindow
             var query = _search.Text.Trim();
             foreach (var (id, row) in _packageRows)
             {
-                var manifest = _app.OfficialCatalog[id].Plugin;
-                bool match = new[] { id, manifest?.Name, manifest?.NameEn }.Any(term =>
+                var manifest = _app.OfficialCatalog.GetValueOrDefault(id)?.Plugin;
+                bool match = new[] { id, manifest?.Name, manifest?.NameEn, _app.ExternalManifest(id)?.Name }.Any(term =>
                         term?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true) ||
                     row.Children.OfType<Button>().Any(button =>
                         button.Content?.ToString()?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true);

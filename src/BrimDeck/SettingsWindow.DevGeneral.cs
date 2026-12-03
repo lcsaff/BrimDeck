@@ -16,6 +16,8 @@ internal sealed partial class SettingsWindow
     public static string BehaviorName(WindowBehavior behavior) => behavior switch { WindowBehavior.Normal => Loc.T("保持原有样式", "Keep style"), WindowBehavior.PassThrough => Loc.T("开启鼠标穿透", "Pass-through"), WindowBehavior.Line => Loc.T("显示为指示条", "Indicator"), _ => Loc.T("隐藏", "Hide") };
     private void General()
     {
+        var exit = ActionButton(Loc.T("退出", "Exit"), _app.ExitApplication);
+        AutomationProperties.SetAutomationId(exit, "settings.exit");
         SectionTitle(Loc.T("启动与资源占用", "Startup and resources")); Group(Toggle(Loc.T("开机自启动", "Start with Windows"),S.LaunchAtStartup,value =>
         {
             try { _app.SetLaunchAtStartup(value); }
@@ -28,7 +30,7 @@ internal sealed partial class SettingsWindow
             Row(Loc.T("资源占用", "Resource use"), SegmentBorder(MemoryModes()), help: () => Loc.T(
                 "省资源：收起后很快回收暂时不用的内存，并在空闲期间持续回收，占用最少；再次使用时需要重新读取，部分操作可能稍有卡顿。\n平衡：几分钟没有使用后回收不用的内存，兼顾占用与流畅。\n流畅：收起后不回收内存，常用的数据保留更久，展开和切换页面更流畅，占用较多。\n在设置中关闭的页面，其占用的资源会在一段时间后释放。",
                 "Saver: frees memory not in use soon after the panel closes and keeps freeing it while idle, using the least. It is read again when needed, so some actions may stutter slightly.\nBalanced: frees unused memory after a few minutes without use, balancing resource use and smoothness.\nSmooth: frees no memory after the panel closes and keeps frequently used data longer, so opening the panel and switching pages feel smoother, using more resources.\nThe resources of a page switched off in the settings are released a while later.")),
-            Row(Loc.T("退出 BrimDeck", "Exit BrimDeck"), ActionButton(Loc.T("退出", "Exit"), _app.ExitApplication)));
+            Row(Loc.T("退出 BrimDeck", "Exit BrimDeck"), exit));
         SectionTitle(Loc.T("外观与语言", "Appearance and language"));
         var themes = new UniformGrid { Columns=3,Width=292 };
         AutomationProperties.SetAutomationId(themes, nameof(S.Theme));

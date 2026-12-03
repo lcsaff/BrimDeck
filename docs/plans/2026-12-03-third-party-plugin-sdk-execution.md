@@ -1,0 +1,70 @@
+# Third-party SDK execution evidence
+
+Baseline: `b766ac0ab7e35ddad6cd5671ba46a7d266622043`, Windows x64
+10.0.19045, SDK 10.0.404 from `%LOCALAPPDATA%/BrimDeckToolchains`.
+The initial PATH selected SDK 8.0.403: build and both console suites returned
+NETSDK1045/exit 1. Selecting the existing SDK 10 corrected the environment.
+
+Task 1 build and both baseline suites subsequently returned exit 0. PluginHostTests
+reported 27 checks. Machine-readable commands, exit codes and summaries are in
+`.artifacts/third-party-baseline/baseline.json`; original logs are beside it.
+The standalone UI driver builds without references to host projects. Its old-host
+desktop probe remains pending a dedicated interactive profile. Source inspection
+confirms the existing import requires a selected official ID; this is not recorded
+as a completed black-box UI assertion.
+
+Task 2 SDK tests first failed because the public SDK project/API did not exist.
+The initial implemented SDK suite passed 13 checks. Task 3 store tests first
+failed because ExternalPackageStore did not exist, then passed 21 checks,
+including three interrupted-install recovery points. These are development
+checks; they do not establish the final frozen-host or real-service acceptance.
+
+Remaining task completion and release evidence will be appended after verification.
+
+Tasks 2–6 development verification now passes **71** console checks (SDK 13,
+store 21, runtime 12, update 25). Update checks restart real stores and worker
+processes, persist settings through a file-backed store, execute both versions,
+roll back initialization failures and verify staged credential writes. Four
+transaction interruption points, recovery persistence failure, and partial
+old-version deletion are covered. Credential transaction tests use encoded test
+values; the desktop implementation uses Windows DPAPI CurrentUser encryption.
+
+`third-party-page` passes six checks on the interactive Windows desktop, including
+installation registration, two independent WPF pages, focus/selection retention,
+hide/reopen and disabling. The generic driver is separately compiled and has no
+host assembly references. This integration suite does not replace the final
+separate-process installed-host acceptance.
+
+The read-only code review identified five defects. Regressions first reproduced
+them, then verified fixes: one-use prepared sessions, durable recovery before
+journal cleanup, retryable post-commit garbage collection, dropping expired
+responses, and atomic SDK-owned page snapshots/sequence numbers. Windows also
+requires candidate directories to be placed before launching a child process;
+version publication now switches only the index.
+
+SDK draft publishing was tested in new output directories. It uncovered both a
+stale same-version global NuGet cache and repeated CLI source-argument handling;
+the independent template now restores with an explicit NuGet.Config and its own
+packages directory, then publishes without restoring again. Draft 3 succeeds and
+contains a self-contained packer, precompiled UI driver, documentation, local
+NuGet package, offline DLL reference and an archived Counter binary. Formal
+freeze and independent Hy-MT2 experiments remain pending at this checkpoint.
+
+Broader regression passed: core **7,767**, media **91**, Windows hosted **294**,
+original plugin runtime **27**, and the official package suite (all exit 0).
+The final full solution build passed with only two existing CS0649 warnings in
+WindowsHost.RelayWindow, compiled by the Windows fixture. The exact planned
+`third-party-page` command including `-p:Platform=x64` passes all six checks.
+
+The separate-process UI attempt used a new explicit profile. Startup and navigation
+were observed, but the native file dialog could not be driven. Computer Use also
+reported screenshot FrameArrived timeout and GetCursorPos access denied. A desktop
+availability clarification is pending; the test is not marked passed. Its process
+was terminated and the profile retained for evidence. Avoid rebuilding a binary
+directory while its test host is running; that attempt correctly failed with
+MSB3021/MSB3027 file locks and was rerun after stopping the owned test process.
+
+Release selection deviates from the plan's stable-version lookup: the current
+official manifests require host **1.4.0**, so publishing the latest stable 1.3.3
+would disable existing plugins. The experiment uses the already present
+**1.4.0-alpha.2** release notes/version instead; no release notes are modified.

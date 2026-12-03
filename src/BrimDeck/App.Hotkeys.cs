@@ -32,7 +32,7 @@ public partial class App
     {
         if (entry.Contribution.GestureSetting is not { } field) return entry.Contribution.Gesture;
         return PluginSettings.ReadField(Settings, entry.PluginId, null, field) is System.Text.Json.Nodes.JsonValue value
-            && value.TryGetValue<string>(out var gesture) ? gesture : null;
+            && value.TryGetValue<string>(out var gesture) ? gesture : entry.Contribution.Gesture;
     }
 
     // Creates the registrar and registers the saved hotkeys. Call once the main panel exists.

@@ -3,6 +3,7 @@ internal static class Checks
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["third-party-page"]) return ThirdPartyPageChecks.Run();
         if(args is ["music-idle-demand",var idleHost,var idleOutput])return MusicIdleDemandChecks.Run(idleHost,idleOutput);
         if(args is ["interactive-preview",var previewHost,var previewOutput])return InteractivePreviewChecks.Run(previewHost,previewOutput);
         if(args is ["notice-questions",var questionHost])return NoticeQuestionChecks.Run(questionHost);

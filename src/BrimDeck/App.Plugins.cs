@@ -30,7 +30,8 @@ public partial class App
         var packages = InitializePackageStore();
         Plugins = new PluginRuntime(ApplicationVersion.Parse(DesktopVersion),
             new DesktopPluginSettings(this), new System.Windows.Threading.DispatcherSynchronizationContext(Dispatcher), AttachDesktopPlugin);
-        await Plugins.LoadAsync(packages.Plugins, Settings.DisabledPlugins.ToHashSet(StringComparer.Ordinal));
+        _externalUpdater = new(_externalPackages, Plugins, new DesktopPluginSettings(this), new DesktopExternalServices(this), PersistSettingsAsync);
+        await Plugins.LoadAsync(packages.Plugins, Settings.DisabledPlugins.Concat(_externalPackages.Packages.Where(p => !p.Enabled).Select(p => p.Manifest.Id)).ToHashSet(StringComparer.Ordinal));
         _activeContributions = ActiveRegistrations();
         Plugins.Changed += PluginContributionsChanged;
         Step(BindThemeResources);
@@ -271,7 +272,8 @@ public partial class App
             Settings.SetPluginEnabled(id, previous);
             throw;
         }
-        await Plugins!.SetEnabledAsync(id, enabled);
+        if (OfficialCatalog.ContainsKey(id)) await Plugins!.SetEnabledAsync(id, enabled);
+        else await _externalUpdater.EnableAsync(id, enabled);
     });
 
     private sealed class DesktopPluginSettings(App app) : IPluginSettingsStore

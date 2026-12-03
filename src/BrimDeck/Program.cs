@@ -20,7 +20,18 @@ internal static class Program
         // the shell's rights to take files dragged in while BrimDeck runs as administrator (DropHelper); each runs until BrimDeck ends.
         if (args is [Native.PasteHelper.Switch, var pastePipe, var pasteParent]) { Environment.ExitCode = Native.PasteHelper.Run(pastePipe, pasteParent); return; }
         if (args is [Native.DropHelper.Switch, var dropPipe, var dropParent]) { Environment.ExitCode = Native.DropHelper.Run(dropPipe, dropParent); return; }
-        var app = new App();
+        // Explicit profiles let acceptance and local development use a new directory
+        // without touching personal settings or machine startup registration.
+        var profile = Array.IndexOf(args, "--data-directory");
+        App app;
+        if (profile >= 0)
+        {
+            if (profile + 1 >= args.Length || !System.IO.Path.IsPathFullyQualified(args[profile + 1])) throw new ArgumentException("--data-directory requires an absolute path.");
+            var data = System.IO.Path.GetFullPath(args[profile + 1]);
+            var suffix = "profile." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(data.ToUpperInvariant())))[..24];
+            app = new App(data, AppContext.BaseDirectory, suffix);
+        }
+        else app = new App();
         app.InitializeComponent();
         app.Run();
     }
