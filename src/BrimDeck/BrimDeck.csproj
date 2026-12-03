@@ -44,7 +44,7 @@
   <!-- Retired desktop presenters remain available to source-linked regression fixtures. -->
   <ItemGroup>
     <Compile Remove="AgendaCenter.cs;AppleMusicControlWindow.cs;ChatReadWindow.cs;CompactStylePreview.cs;ControlDialog.cs;DropMerge.cs;
-                     KugouControlWindow.cs;MonitorDraw.cs;MonitorThemeColors.cs;MusicControls.cs;MusicLyricsPreview.cs;
+                     KugouControlWindow.cs;MonitorThemeColors.cs;MusicControls.cs;MusicLyricsPreview.cs;
                      NeteaseControlWindow.cs;NeteaseFileControlWindow.cs;NoticeBadges.cs;NoticeCodeClipboard.cs;NoticeLetter.cs;
                      NoticePanels.cs;NoticeVisuals.cs;RingLetter.cs;StepLine.cs;SyncCodeBox.cs;TrackNoticeContent.cs;
                      Native/NoticeSenderIds.cs;Native/RecycleBin.cs;Native/ShareSheet.cs;Native/TaskbarMirror.cs;Native/TcpListeners.cs" />

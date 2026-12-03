@@ -3,7 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="../../plugins/brimdeck.notices/Engine/BrimDeck.Notices.Engine.csproj" />
     <Compile Include="../../src/BrimDeck/RingLetter.cs;../../src/BrimDeck/NoticeBadges.cs;../../src/BrimDeck/NoticeLetter.cs" />
-    <Compile Include="../../src/BrimDeck/MonitorDraw.cs;../../plugins/readings/MonitorThemeColors.cs" />
+    <Compile Include="../../plugins/readings/MonitorDraw.cs;../../plugins/readings/MonitorThemeColors.cs" />
     <ProjectReference Include="../../plugins/brimdeck.usage/Readers/BrimDeck.Usage.Readers.csproj" />
     <ProjectReference Include="../../plugins/brimdeck.shelf/Storage/BrimDeck.Shelf.Storage.csproj" />
     <ProjectReference Include="../../plugins/brimdeck.monitor/Model/BrimDeck.Monitor.Model.csproj" />

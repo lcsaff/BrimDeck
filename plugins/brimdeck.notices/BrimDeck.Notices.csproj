@@ -22,6 +22,5 @@
     <Compile Include="../../src/BrimDeck.RestoreBanners/NoticeBannerRegistry.cs" Link="Native/NoticeBannerRegistry.cs" />
     <Compile Include="../../src/BrimDeck/IslandBorder.cs" Link="Presentation/IslandBorder.cs" />
     <Compile Include="../../src/BrimDeck/IslandDecor.cs" Link="Presentation/IslandDecor.cs" />
-    <Compile Include="../../src/BrimDeck/PromptTimer.cs" Link="Presentation/PromptTimer.cs" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using BrimDeck.Core;
+using BrimDeck.DesktopContracts;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;

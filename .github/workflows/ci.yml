@@ -42,6 +42,15 @@ jobs:
         run: |
           dotnet build BrimDeck.sln -c Release
           if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
+      - name: Build a plugin with the public assemblies
+        run: |
+          $target = dotnet msbuild src/BrimDeck.DesktopContracts/BrimDeck.DesktopContracts.csproj -nologo -p:Configuration=Release -getProperty:TargetPath
+          $api = Split-Path -Parent (Resolve-Path -LiteralPath $target)
+          $consumer = [IO.Directory]::CreateTempSubdirectory('brimdeck-public-plugin-').FullName
+          $fixture = 'tests/OfficialBusinessFixture/brimdeck.counter'
+          Copy-Item -LiteralPath "$fixture/BrimDeck.Counter.csproj", "$fixture/Counter.cs" -Destination $consumer
+          dotnet build "$consumer/BrimDeck.Counter.csproj" -c Release "-p:PublicApiDirectory=$api"
+          if ($LASTEXITCODE -ne 0) { throw 'The plugin fixture must build outside the repository using the public assemblies.' }
       - name: Core tests
         run: |
           dotnet run --project tests/BrimDeck.Tests -c Release --no-build

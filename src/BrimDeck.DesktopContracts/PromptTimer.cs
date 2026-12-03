@@ -1,12 +1,13 @@
 using System.Windows.Threading;
 
-namespace BrimDeck;
+namespace BrimDeck.DesktopContracts;
 
 // A repeating timer for anything the user watches or waits on, used like DispatcherTimer. DispatcherTimer rides on
 // WM_TIMER, which Windows generates only when the message queue is otherwise empty; while the cursor moved, its ticks
 // here arrived up to 3.5 s late. This timer counts on the thread pool and delivers each tick as an ordinary posted
 // dispatcher operation. Low-frequency work that can run a little late stays on DispatcherTimer.
-internal sealed class PromptTimer
+/// <summary>Posts recurring ticks to the owning WPF dispatcher. Call Stop when the view releases the timer.</summary>
+public sealed class PromptTimer
 {
     private readonly Dispatcher _dispatcher;
     private readonly Action _tick;

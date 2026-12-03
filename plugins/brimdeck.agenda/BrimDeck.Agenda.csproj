@@ -13,7 +13,6 @@
     <Compile Include="../../src/BrimDeck/Native/PointerPressObserver.cs" Link="Native/PointerPressObserver.cs" />
     <Compile Include="../../src/BrimDeck/AgendaFields.cs" Link="AgendaFields.cs" />
     <Compile Include="../../src/BrimDeck/InkCentredText.cs" Link="InkCentredText.cs" />
-    <Compile Include="../../src/BrimDeck/PromptTimer.cs" Link="PromptTimer.cs" />
     <ProjectReference Include="../../src/BrimDeck.DesktopContracts/BrimDeck.DesktopContracts.csproj" />
     <ProjectReference Include="../../src/BrimDeck.PluginContracts/BrimDeck.PluginContracts.csproj" />
   </ItemGroup>

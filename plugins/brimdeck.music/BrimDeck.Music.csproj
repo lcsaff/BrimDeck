@@ -15,7 +15,6 @@
     <PackageReference Include="System.Management" Version="10.0.0" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <Compile Include="../../src/BrimDeck/Native/AppIdentity.cs" Link="Native/AppIdentity.cs" />
-    <Compile Include="../../src/BrimDeck/PromptTimer.cs" Link="Presentation/PromptTimer.cs" />
     <Compile Include="../../src/BrimDeck/DrawnAutomation.cs" Link="Presentation/DrawnAutomation.cs" />
   </ItemGroup>
 </Project>

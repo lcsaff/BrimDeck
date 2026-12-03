@@ -1,5 +1,6 @@
 using System.Windows.Input;
 using BrimDeck.Core;
+using BrimDeck.DesktopContracts;
 using BrimDeck.Native;
 
 namespace BrimDeck;

@@ -1,10 +1,10 @@
 using System.Windows;
 using System.Windows.Automation.Peers;
 
-namespace BrimDeck;
+namespace BrimDeck.DesktopContracts;
 
-// What a screen reader gets from a drawn element: one text with the name, since the element draws its readings instead of holding controls.
-internal sealed class SpokenPeer : FrameworkElementAutomationPeer
+/// <summary>Exposes a custom-drawn WPF element as text with a name supplied by its owner.</summary>
+public sealed class SpokenPeer : FrameworkElementAutomationPeer
 {
     private readonly Func<string> _name;
     public SpokenPeer(FrameworkElement owner, Func<string> name) : base(owner) => _name = name;
