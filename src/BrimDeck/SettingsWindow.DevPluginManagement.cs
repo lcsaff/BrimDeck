@@ -59,6 +59,7 @@ internal sealed partial class SettingsWindow
             import.SetResourceReference(StyleProperty, "SettingsOutlineButton");
             AutomationProperties.SetAutomationId(import, "settings.plugins.import");
             var importStatus = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            AutomationProperties.SetAutomationId(importStatus, "settings.plugins.importStatus");
             import.Click += async (_, _) =>
             {
                 var choose = new Microsoft.Win32.OpenFileDialog { Filter = "BrimDeck plugin (*.brimplugin;*.zip)|*.brimplugin;*.zip" };

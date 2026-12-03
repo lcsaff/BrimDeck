@@ -7,7 +7,8 @@ param(
     [Parameter(Mandatory)][string]$BrokenUpdate,
     [Parameter(Mandatory)][string]$EvidenceDirectory,
     [string]$Driver = (Join-Path $PSScriptRoot 'driver/BrimDeck.AcceptanceDriver.exe'),
-    [string]$RealServiceEndpoint
+    [string]$RealServiceEndpoint,
+    [switch]$KeepFailedHost
 )
 $ErrorActionPreference = 'Stop'
 $hostFile = (Resolve-Path -LiteralPath $HostPath).Path
@@ -40,20 +41,35 @@ function Steps([string]$label, [object[]]$actions) {
     if ($LASTEXITCODE -ne 0) { throw "Desktop assertions failed: $label. See $evidence" }
     $report.checks += $label
 }
-function Import-Package([string]$label, [string]$path, [string]$version) {
-    Steps $label @(
-        @{ action='click'; id='settings.plugins' }, @{ action='click'; id='settings.plugins.import' },
-        @{ action='file'; value=(Resolve-Path -LiteralPath $path).Path }, @{ action='click'; id='dialog.confirm' },
+function Import-Package([string]$label, [string]$path, [string]$version, [string]$candidateVersion = $version, [switch]$ExpectFailure) {
+    $actions = @(
+        @{ action='click'; id='settings.plugins'; timeoutMs=90000 }, @{ action='click'; id='settings.plugins.import' },
+        @{ action='file'; value=(Resolve-Path -LiteralPath $path).Path },
+        @{ action='wait-text'; contains="hymt2.translator`n$candidateVersion`n" }, @{ action='click'; id='dialog.confirm' },
+        @{ action='wait-absent'; id='dialog.confirm' }
+    )
+    $actions += if ($ExpectFailure) { @{ action='wait'; id='settings.plugins.importStatus'; contains='Plugin exited before connecting.'; timeoutMs=60000 } }
+        else { @{ action='wait'; id='settings.plugins.importStatus'; value='安装完成'; timeoutMs=60000 } }
+    $actions += @(
+        @{ action='wait-enabled'; id='settings.plugins.import' },
+        @{ action='wait-enabled'; id='hymt2.translator'; timeoutMs=60000 },
         @{ action='wait'; id='hymt2.translator.package'; contains=$version; timeoutMs=30000 }, @{ action='screenshot' }
     )
+    Steps $label $actions
 }
 function Translate([string]$label) {
-    Steps $label @(
+    $actions = @(
         @{ action='click'; id='settings.plugins' }, @{ action='click'; id='hymt2.translator.open' },
-        @{ action='set'; id='input'; value='公开验收示例' }, @{ action='click'; id='translate' },
-        @{ action='wait'; id='output'; contains='Hello '; timeoutMs=15000 },
-        @{ action='wait'; id='output'; contains='Hello world.' }, @{ action='screenshot' }
+        @{ action='wait'; id='serviceStatus'; contains='已' }
     )
+    if ($label -eq 'v1-stream') { $actions += @{ action='select'; id='target'; value='日语' } }
+    $actions += @(
+        @{ action='wait'; id='target'; value='日语' },
+        @{ action='set'; id='input'; value='公开验收示例' }, @{ action='click'; id='translate' },
+        @{ action='wait'; id='output'; value='Hello '; timeoutMs=15000 },
+        @{ action='wait'; id='output'; value='Hello world.' }, @{ action='wait'; id='status'; contains='完成' }, @{ action='screenshot' }
+    )
+    Steps $label $actions
 }
 function Compare-FrozenHost {
     $portable = Test-Path -LiteralPath (Join-Path $install 'BrimDeck.portable')
@@ -62,6 +78,12 @@ function Compare-FrozenHost {
         if (!$portable -and $file.path -in @('BrimDeck.portable', 'BrimDeck.full-only', 'brim.exe', 'BrimDeck.Notify.exe')) { continue }
         $path = Join-Path $install $file.path
         if (!(Test-Path -LiteralPath $path) -or (Get-Item -LiteralPath $path).Length -ne $file.length -or (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant() -ne $file.sha256) { $differences += $file.path }
+    }
+    $expected = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($file in $frozen.installedFiles) { [void]$expected.Add($file.path.Replace('\','/')) }
+    foreach ($file in Get-ChildItem -LiteralPath $install -File -Recurse) {
+        $relative = [IO.Path]::GetRelativePath($install, $file.FullName).Replace('\','/')
+        if (!$relative.StartsWith('plugin-store/', [StringComparison]::OrdinalIgnoreCase) -and !$expected.Contains($relative)) { $differences += "extra:$relative" }
     }
     $report.fileDifferences = $differences
     $report.distribution = if ($portable) { 'portable' } else { 'installed' }
@@ -76,7 +98,7 @@ try {
     Start-TestHost
     Import-Package 'install-v1' $PluginV1 '1.0.0'
     Steps 'configure' @(
-        @{ action='click'; id='hymt2.translator.settings' }, @{ action='set'; id='endpoint'; value="http://127.0.0.1:$port" },
+        @{ action='click'; id='hymt2.translator.settings' }, @{ action='wait'; id='endpoint'; contains='http' }, @{ action='set'; id='endpoint'; value="http://127.0.0.1:$port" },
         @{ action='click'; id='connect' }, @{ action='wait'; id='connection'; contains='已连接' }
     )
     Translate 'v1-stream'
@@ -86,14 +108,14 @@ try {
     Translate 'v1-after-restart'
     Import-Package 'update-v2' $PluginV2 '1.1.0'
     Translate 'v2-stream'
-    Steps 'v2-copy-feedback' @(@{ action='click'; id='copy' }, @{ action='wait'; id='status'; contains='已复制' }, @{ action='screenshot' })
-    Import-Package 'broken-update-rollback' $BrokenUpdate '1.1.0'
+    Steps 'v2-copy-feedback' @(@{ action='click'; id='copy' }, @{ action='wait'; id='status'; contains='已复制' }, @{ action='wait-clipboard'; value='Hello world.' }, @{ action='screenshot' })
+    Import-Package 'broken-update-rollback' $BrokenUpdate '1.1.0' '1.2.0' -ExpectFailure
     Translate 'v2-after-broken-update'
-    Steps 'disable-reenable' @(@{ action='click'; id='settings.plugins' }, @{ action='click'; id='hymt2.translator' }, @{ action='click'; id='hymt2.translator' })
+    Steps 'disable-reenable' @(@{ action='click'; id='settings.plugins' }, @{ action='click'; id='hymt2.translator' }, @{ action='wait'; id='hymt2.translator.package'; contains='已停用' }, @{ action='wait-toggle'; id='hymt2.translator'; value='off' }, @{ action='click'; id='hymt2.translator' }, @{ action='wait-toggle'; id='hymt2.translator'; value='on' })
     Translate 'v2-after-reenable'
-    Steps 'disable-before-update' @(@{ action='click'; id='settings.plugins' }, @{ action='click'; id='hymt2.translator' })
+    Steps 'disable-before-update' @(@{ action='click'; id='settings.plugins' }, @{ action='click'; id='hymt2.translator' }, @{ action='wait-toggle'; id='hymt2.translator'; value='off' }, @{ action='wait'; id='hymt2.translator.package'; contains='已停用' })
     Import-Package 'disabled-broken-update' $BrokenUpdate '1.2.0'
-    Steps 'first-activation-rollback' @(@{ action='click'; id='hymt2.translator' }, @{ action='wait'; id='hymt2.translator.package'; contains='1.1.0'; timeoutMs=30000 })
+    Steps 'first-activation-rollback' @(@{ action='wait-toggle'; id='hymt2.translator'; value='off' }, @{ action='click'; id='hymt2.translator' }, @{ action='wait'; id='hymt2.translator.package'; contains='Plugin exited before connecting.'; timeoutMs=30000 }, @{ action='wait'; id='hymt2.translator.package'; contains='1.1.0'; timeoutMs=30000 })
     Translate 'v2-after-disabled-update-rollback'
     if ($RealServiceEndpoint) {
         Steps 'real-service' @(
@@ -113,15 +135,19 @@ try {
         @{ action='click'; id='hymt2.translator' }, @{ action='wait'; id='hymt2.translator.package'; contains='已停用' },
         @{ action='click'; id='hymt2.translator' }
     )
-    Steps 'uninstall-during-ocr' @(
-        @{ action='click'; id='hymt2.translator.ocr' }, @{ action='click'; id='hymt2.translator.remove' },
+    Steps 'uninstall' @(
+        @{ action='click'; id='hymt2.translator.remove' },
         @{ action='wait-absent'; id='hymt2.translator.package' }, @{ action='screenshot' }
     )
     Compare-FrozenHost
     $report.outcome = 'automated-passed-with-unverified-desktop-items'
 } finally {
-    if ($script:hostProcess -and !$script:hostProcess.HasExited) { $script:hostProcess.Kill($true); $script:hostProcess.WaitForExit() }
-    if ($server -and !$server.HasExited) { $server.Kill($true); $server.WaitForExit() }
+    $report.hostPid = $script:hostProcess.Id
+    $report.servicePid = $server.Id
+    if (!($KeepFailedHost -and $report.outcome -eq 'failed')) {
+        if ($script:hostProcess -and !$script:hostProcess.HasExited) { $script:hostProcess.Kill($true); $script:hostProcess.WaitForExit() }
+        if ($server -and !$server.HasExited) { $server.Kill($true); $server.WaitForExit() }
+    }
     $report | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $evidence 'report.json') -Encoding utf8
 }
 if ($report.outcome -eq 'failed') { throw 'Installed-host acceptance failed.' }

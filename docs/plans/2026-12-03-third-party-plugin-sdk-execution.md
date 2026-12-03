@@ -79,3 +79,17 @@ showed its host had already compiled before the last optional page-toggle contra
 landed, while the later SDK attachment contained the new API. That output is not
 the frozen baseline. The final release is rebuilt from a fixed, clean tracked
 source commit before starting the independent author experiment.
+
+The first frozen build used commit `0b1484ce`. Its SDK-only Hy-MT2 author
+experiment passed 66 checks and produced independently archived v1, v2 and an
+intentional handshake failure package. Real UI import succeeded after correcting
+the driver to distinguish a shell item from the native Open button sharing ID 1.
+The live settings screenshot showed a successful connection, but the host exposed
+the status control ID as its accessibility name. The new WPF regression reproduced
+this failure, then passed all nine checks after binding status accessibility names
+to their visible text. This is a host change: the previous frozen distribution is
+retained as a failed experiment, and final acceptance restarts from a new full
+release and fresh profile. The driver now requires explicit import completion and
+candidate failure evidence, tests actual clipboard content, and rejects unexpected
+files outside the declared mutable package store. OCR teardown is not claimed
+without observing a real selection window.

@@ -103,7 +103,9 @@ internal sealed class ExternalPluginPage : Border
         }
         element.Margin = new Thickness(4);
         AutomationProperties.SetAutomationId(element, control.Id);
-        AutomationProperties.SetName(element, control.Label ?? control.Id);
+        if (element is TextBlock status)
+            status.SetBinding(AutomationProperties.NameProperty, new System.Windows.Data.Binding(nameof(TextBlock.Text)) { Source = status });
+        else AutomationProperties.SetName(element, control.Label ?? control.Id);
         _controls.Add(control.Id, element);
         if (control.Label is not { } label || control.Kind is "group" or "columns" or "button" or "status") return element;
         var wrapper = new StackPanel(); wrapper.Children.Add(new TextBlock { Text = label, Margin = new Thickness(4, 0, 4, 0) }); wrapper.Children.Add(element); return wrapper;

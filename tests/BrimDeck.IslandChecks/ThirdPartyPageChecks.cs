@@ -42,6 +42,13 @@ internal static class ThirdPartyPageChecks
                 second = new Window { Title = "Third party output", Width = 620, Height = 360, Content = page2 };
                 first.Show(); second.Show();
                 await Wait(() => page1.Ready && page2.Ready, timeout.Token);
+                var status = (TextBlock)typeof(ExternalPluginPage).GetMethod("Create", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .Invoke(page1, [new BrimDeck.PluginSdk.PluginControl { Id = "accessible-status", Kind = "status", Value = "Ready" }])!;
+                var statusPeer = new System.Windows.Automation.Peers.TextBlockAutomationPeer(status);
+                Check(statusPeer.GetName() == "Ready", "status accessibility exposes initial visible text");
+                typeof(ExternalPluginPage).GetMethod("SetValue", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance, [typeof(FrameworkElement), typeof(string), typeof(bool)])!
+                    .Invoke(page1, [status, "Connected", false]);
+                Check(statusPeer.GetName() == "Connected", "status accessibility follows streamed visible text");
                 var input = Walk(page1).OfType<TextBox>().Single(box => AutomationProperties.GetAutomationId(box) == "input");
                 input.Text = "retained input";
                 await Task.Delay(100, timeout.Token);

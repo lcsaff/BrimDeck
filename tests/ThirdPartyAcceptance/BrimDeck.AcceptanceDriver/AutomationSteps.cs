@@ -14,6 +14,20 @@ internal static partial class Program
         new PropertyCondition(AutomationElement.ProcessIdProperty, pid)).Cast<AutomationElement>().ToArray();
     private static AutomationElement? Find(int pid, DriverStep step)
     {
+        if (step.Id is { } row && row.EndsWith(".package", StringComparison.Ordinal))
+        {
+            // WPF layout panels do not necessarily expose automation peers. The owned
+            // checkbox and adjacent version/status text are the actual accessible UI.
+            var owner = Find(pid, new("", Id: row[..^".package".Length]));
+            if (owner is null || step.Contains is null) return owner;
+            var next = TreeWalker.ControlViewWalker.GetNextSibling(owner);
+            for (int index = 0; next is not null && index < 12; index++, next = TreeWalker.ControlViewWalker.GetNextSibling(next))
+            {
+                if (next.Current.ControlType == ControlType.Text && next.Current.Name.Contains(step.Contains, StringComparison.Ordinal)) return next;
+                if (next.Current.ControlType == ControlType.CheckBox && !next.Current.AutomationId.EndsWith(".clearData", StringComparison.Ordinal)) break;
+            }
+            return null;
+        }
         Condition condition = step.Id is { } id ? new PropertyCondition(AutomationElement.AutomationIdProperty, id)
             : new PropertyCondition(AutomationElement.NameProperty, step.Name ?? "");
         foreach (var window in Windows(pid))
@@ -23,12 +37,20 @@ internal static partial class Program
     private static T Wait<T>(Func<T?> read, int timeout) where T : class
     {
         var deadline = DateTime.UtcNow.AddMilliseconds(timeout);
-        do { var result = read(); if (result is not null) return result; Thread.Sleep(40); } while (DateTime.UtcNow < deadline);
+        do
+        {
+            try { var result = read(); if (result is not null) return result; }
+            catch (ElementNotAvailableException) { }
+            Thread.Sleep(40);
+        } while (DateTime.UtcNow < deadline);
         throw new TimeoutException("Desktop assertion timed out.");
     }
     private static string Text(AutomationElement element)
     {
+        if (element.TryGetCurrentPattern(SelectionPattern.Pattern, out var selection))
+            return string.Join(",", ((SelectionPattern)selection).Current.GetSelection().Select(item => item.Current.Name));
         if (element.TryGetCurrentPattern(ValuePattern.Pattern, out var value)) return ((ValuePattern)value).Current.Value;
+        if (element.TryGetCurrentPattern(TextPattern.Pattern, out var text)) return ((TextPattern)text).DocumentRange.GetText(-1);
         return string.Join("\n", new[] { element.Current.Name }.Concat(element.FindAll(TreeScope.Descendants, Condition.TrueCondition).Cast<AutomationElement>().Select(child => child.Current.Name)));
     }
     private static int RunSteps(int pid, string path, string evidence)
@@ -43,7 +65,7 @@ internal static partial class Program
             switch (step.Action)
             {
                 case "click":
-                    var button = Wait(() => Find(pid, step), step.TimeoutMs);
+                    var button = Wait(() => { var element = Find(pid, step); return element?.Current.IsEnabled == true ? element : null; }, step.TimeoutMs);
                     if (button.TryGetCurrentPattern(InvokePattern.Pattern, out var invoke)) ((InvokePattern)invoke).Invoke();
                     else if (button.TryGetCurrentPattern(TogglePattern.Pattern, out var toggle)) ((TogglePattern)toggle).Toggle();
                     else throw new InvalidOperationException("Control has no invoke or toggle pattern: " + step.Id);
@@ -54,19 +76,49 @@ internal static partial class Program
                 case "select":
                     var combo = Wait(() => Find(pid, step), step.TimeoutMs);
                     ((ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern)).Expand();
-                    var choice = Wait(() => Find(pid, new("", Name: step.Value)), step.TimeoutMs);
+                    var choice = Wait(() => combo.FindFirst(TreeScope.Descendants, new AndCondition(
+                        new PropertyCondition(AutomationElement.NameProperty, step.Value ?? ""),
+                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))), step.TimeoutMs);
                     ((SelectionItemPattern)choice.GetCurrentPattern(SelectionItemPattern.Pattern)).Select(); break;
                 case "focus": Wait(() => Find(pid, step), step.TimeoutMs).SetFocus(); break;
                 case "wait":
-                    Wait(() => { var element = Find(pid, step); return element is not null && (step.Contains is null || Text(element).Contains(step.Contains, StringComparison.Ordinal)) ? element : null; }, step.TimeoutMs); break;
+                    var observed = Wait(() => { var element = Find(pid, step); return element is not null && (step.Contains is null || Text(element).Contains(step.Contains, StringComparison.Ordinal)) && (step.Value is null || Text(element) == step.Value) ? element : null; }, step.TimeoutMs);
+                    Console.WriteLine(JsonSerializer.Serialize(new { ordinal, observedLength = Text(observed).Length, observedAtUtc = DateTime.UtcNow.ToString("O") })); break;
+                case "wait-enabled": Wait(() => { var element = Find(pid, step); return element?.Current.IsEnabled == true ? element : null; }, step.TimeoutMs); break;
+                case "wait-text":
+                    Wait(() => Windows(pid).SelectMany(window => window.FindAll(TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text)).Cast<AutomationElement>())
+                        .FirstOrDefault(element => element.Current.Name.Contains(step.Contains ?? "", StringComparison.Ordinal)), step.TimeoutMs); break;
+                case "wait-toggle":
+                    Wait(() => { var element = Find(pid, step); return element is not null &&
+                        ((TogglePattern)element.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState.ToString().Equals(step.Value, StringComparison.OrdinalIgnoreCase) ? element : null; }, step.TimeoutMs); break;
+                case "wait-clipboard":
+                    Wait(() => System.Windows.Clipboard.ContainsText() && System.Windows.Clipboard.GetText() == step.Value ? "matched" : null, step.TimeoutMs); break;
                 case "wait-absent": Wait(() => Find(pid, step) is null ? "absent" : null, step.TimeoutMs); break;
                 case "file":
-                    var dialog = Wait(() => Windows(pid).FirstOrDefault(window => window.Current.ClassName == "#32770"), step.TimeoutMs);
+                    var dialog = Wait(() =>
+                    {
+                        foreach (var root in Windows(pid))
+                        {
+                            if (root.Current.ClassName == "#32770") return root;
+                            var owned = root.FindFirst(TreeScope.Descendants, new AndCondition(
+                                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window),
+                                new PropertyCondition(AutomationElement.ClassNameProperty, "#32770")));
+                            if (owned is not null) return owned;
+                        }
+                        return null;
+                    }, step.TimeoutMs);
                     var fileName = dialog.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit))
                         .Cast<AutomationElement>().FirstOrDefault(element => element.Current.AutomationId == "1148")
                         ?? dialog.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit)).Cast<AutomationElement>().First();
-                    ((ValuePattern)fileName.GetCurrentPattern(ValuePattern.Pattern)).SetValue(step.Value ?? "");
-                    var open = dialog.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "1"));
+                    string selectedFile = Path.GetFullPath(step.Value ?? "");
+                    if (!File.Exists(selectedFile)) throw new FileNotFoundException("The selected plugin archive does not exist.", selectedFile);
+                    fileName.SetFocus();
+                    ((ValuePattern)fileName.GetCurrentPattern(ValuePattern.Pattern)).SetValue(selectedFile);
+                    var open = dialog.FindFirst(TreeScope.Descendants, new AndCondition(
+                        new PropertyCondition(AutomationElement.AutomationIdProperty, "1"),
+                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)));
+                    open.SetFocus();
                     ((InvokePattern)open.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); break;
                 case "screenshot":
                     foreach (var window in Windows(pid).Where(window => !window.Current.IsOffscreen))
@@ -106,7 +158,7 @@ internal static partial class Program
                     {
                         string data = JsonSerializer.Serialize(new { choices = new[] { new { delta = new { content = token } } } });
                         await request.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes("data: " + data + "\n\n"));
-                        await request.Response.OutputStream.FlushAsync(); await Task.Delay(400);
+                        await request.Response.OutputStream.FlushAsync(); await Task.Delay(1200);
                     }
                     await request.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes("data: [DONE]\n\n"));
                 }
