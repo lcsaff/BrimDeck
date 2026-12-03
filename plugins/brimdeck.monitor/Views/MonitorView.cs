@@ -382,7 +382,7 @@ internal sealed partial class MonitorView : Grid
         // While the page is being resized the foot holds, and follows the list once the size settles (FootAlignment).
         _foot.Resize(rows > 0 ? ActualHeight - MonitorLayout.ListHead - rows * _layout.RowHeight : 0, now);
         PlaceFoot(now);
-        Motion.Start(this, frame => { bool moving = _foot.Step(frame, _motion); PlaceFoot(frame); return moving; });
+        ReadingsPresentation.Motion.Start(this, frame => { bool moving = _foot.Step(frame, _motion); PlaceFoot(frame); return moving; });
     }
     private void PlaceFoot(double now) => _readings.Margin = new Thickness(0, 0, 0, Math.Round(_foot.At(now)));
 
@@ -554,7 +554,7 @@ internal static class MonitorCrossfade
         host.Children.Add(next);
         var fade = new Eased(0, Seconds);
         fade.Set(1, true);
-        Motion.Start(host, now =>
+        ReadingsPresentation.Motion.Start(host, now =>
         {
             double t = Math.Clamp(fade.At(now), 0, 1);
             next.Opacity = t;

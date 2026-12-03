@@ -1,5 +1,20 @@
 # 基线功能归属
 
+## 当前入口索引 · 2026-12-03 清理分支
+
+以下原版主表和阶段记录保留历史语境，不作为当前编译消费者清单。当前逐文件证据及待核实项见[核心与插件清理台账](../2026-12-03-core-plugin-cleanup-inventory.md)，执行约束见[实施计划](../2026-12-03-core-plugin-cleanup.md)。
+
+| 责任 | 当前维护入口 |
+| --- | --- |
+| 宿主注册、生命周期与窗口 | `src/BrimDeck/App.Plugins.cs`、`RegisteredPanelWindow*.cs`、`RegisteredPanelShell.cs`；实际宿主不构造退役 MainWindow。 |
+| 业务与数据 | `plugins/official.txt` 声明的包及其模型、服务、视图工程；MonitorDraw 位于 `plugins/readings/`，MonitorLog 位于监控包。 |
+| 可复用 WPF 与原生组件 | `src/BrimDeck.DesktopContracts/`；程序集归属以工程为准，保留 BrimDeck/BrimDeck.Native 命名空间不代表宿主源码链接。 |
+| 通知能力 | 共享 `INoticesDesktop`，普通投递用 `desktop.Post`；缺席和激活生命周期语义沿用实施计划。 |
+| 设置与资源 | 宿主 SettingsWindow.Modular、Dev 系列与各包设置视图；本轮等待设置工作合流，日程两条源码例外继续保留。 |
+| 当前测试入口 | IslandChecks 经已校验包工厂取得时钟、音乐及文件数视图，真实 shell 的导航/组合在 `hosted-navigation`；WindowsTests 的阴影生命周期直接验证 RegisteredPanelShell。 |
+
+## 原版及历史迁移记录
+
 对应 `upstream/dev@30900738`。表中标识取自旧配置的 `DeckPage` 和 `CompactPart`。展开页的顺序、可见性、尺寸及回退入口在 `src/BrimDeck.Core/DeckPages.cs`。收起顺序、两种样式的开关及方案设置在同项目的 `Settings.cs` 和 `Profiles.cs`。下表中的桌面文件相对于 `src/BrimDeck/`。回归列给出既有测试或需要在交互桌面执行的操作。
 
 | 目标插件 | 展开页 / 收起类型 | 界面、设置和后台入口 | 基线行为与回归用例 |

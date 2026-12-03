@@ -5,10 +5,16 @@
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <RepoRoot>$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', 'BrimDeck.sln'))</RepoRoot>
+    <RepoRoot Condition="'$(PublicApiDirectory)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', 'BrimDeck.sln'))</RepoRoot>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(PublicApiDirectory)' == ''">
     <ProjectReference Include="$(RepoRoot)/src/BrimDeck.DesktopContracts/BrimDeck.DesktopContracts.csproj" />
     <ProjectReference Include="$(RepoRoot)/src/BrimDeck.PluginContracts/BrimDeck.PluginContracts.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(PublicApiDirectory)' != ''">
+    <Reference Include="BrimDeck.PluginContracts" HintPath="$(PublicApiDirectory)/BrimDeck.PluginContracts.dll" Private="false" />
+    <Reference Include="BrimDeck.DesktopContracts" HintPath="$(PublicApiDirectory)/BrimDeck.DesktopContracts.dll" Private="false" />
+    <Reference Include="BrimDeck.Core" HintPath="$(PublicApiDirectory)/BrimDeck.Core.dll" Private="false" />
+    <Reference Include="BrimDeck.Protocol" HintPath="$(PublicApiDirectory)/BrimDeck.Protocol.dll" Private="false" />
   </ItemGroup>
 </Project>

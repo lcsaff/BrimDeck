@@ -6,7 +6,7 @@ namespace BrimDeck.Native;
 
 // Observe presses only while a popup is open. Always pass input through to its
 // destination, including windows owned by another process.
-internal sealed class PointerPressObserver : IDisposable
+public sealed class PointerPressObserver : IDisposable
 {
     private readonly HookProc _callback;
     private nint _hook;

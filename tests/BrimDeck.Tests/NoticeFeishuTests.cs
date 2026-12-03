@@ -90,8 +90,9 @@ internal static class NoticeFeishuTests
         {
             string owner = name switch
             {
-                "FeishuWatch.cs" or "AppWindowSystem.cs" => "plugins/brimdeck.notices",
+                "FeishuWatch.cs" or "AppWindowSystem.cs" or "NoticeSenderIds.cs" => "plugins/brimdeck.notices",
                 "MediaAppWindows.cs" => "plugins/brimdeck.music",
+                "ProcessWindows.cs" => "src/BrimDeck.DesktopContracts",
                 _ => "src/BrimDeck"
             };
             return string.Join('\n', File.ReadAllText(Path.Combine(dir.FullName, owner, "Native", name))

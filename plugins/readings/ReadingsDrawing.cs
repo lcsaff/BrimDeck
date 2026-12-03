@@ -83,3 +83,11 @@ internal static class UI
     }
     public static double PixelsPerDip(Visual value) => VisualTreeHelper.GetDpi(value).PixelsPerDip;
 }
+
+// Each package owns its frame callbacks and font cache across its visible views.
+internal static class ReadingsPresentation
+{
+    internal static readonly FrameMotion Motion = new();
+    internal static readonly CompactLineMetrics Compact = new(
+        () => Fonts.Face(UiFontRole.Panel), () => Fonts.Version);
+}

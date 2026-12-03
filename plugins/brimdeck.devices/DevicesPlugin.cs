@@ -248,7 +248,7 @@ public sealed partial class DevicesPlugin : IOfficialPlugin, IDesktopSettingsVal
     public void Dispose()
     {
         if (_disposed) return;
-        _disposed = true; Motion.StopAll(); _views.Clear();
+        _disposed = true; ReadingsPresentation.Motion.StopAll(); _views.Clear();
         if (_batteries is { } batteries) { batteries.Changed -= Observe; batteries.Dispose(); _batteries = null; }
         if (_environment is not null) { DeviceReadStore.Finish(); DeviceBatteryPaceStore.Finish(Pace); }
         Updated = null; _environment = null; _context = null;

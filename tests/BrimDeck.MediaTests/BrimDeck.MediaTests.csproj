@@ -23,6 +23,6 @@
     <Compile Include="..\..\plugins\brimdeck.music\Native\QqMediaConnection.cs" Link="QqMediaConnection.cs" />
     <Compile Include="..\..\plugins\brimdeck.music\Native\KugouCdpConnection.cs" Link="KugouCdpConnection.cs" />
     <Compile Include="..\..\plugins\brimdeck.music\Native\KugouInstall.cs" Link="KugouInstall.cs" />
-    <Compile Include="..\..\plugins\brimdeck.music\Native\ProcessSnapshot.cs" Link="ProcessSnapshot.cs" />
+    <Compile Include="..\..\src\BrimDeck.DesktopContracts\Native\ProcessSnapshot.cs" Link="ProcessSnapshot.cs" />
   </ItemGroup>
 </Project>

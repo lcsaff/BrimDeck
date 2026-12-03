@@ -28,7 +28,7 @@ internal static class Program
             if (args is ["--only", "drawn"]) { DrawnAutomationTests.Run(Check); return Finish(); }
             if (args is ["--only", "paste"]) { PasteInputChecks.Run(Check); return Finish(); }
             if (args is ["--only", "notices"]) { NoticePanelTests.Run(Check); NoticeRowBatchTests.Run(Check); return Finish(); }
-            if (args is ["--only", "settings"]) { SettingsFocusTests.Run(Check); BrimDeck.MainWindow.CheckPageCapsuleFit(Check); return Finish(); }
+            if (args is ["--only", "settings"]) { SettingsFocusTests.Run(Check); return Finish(); }
             if (args is ["--only", "maximize"]) { SettingsMaximizeChecks.Run(Check); return Finish(); }
             if (args is ["--only", "popup"]) { PopupGhostChecks.Run(Check); return Finish(); }
             if (args is ["--only", "clarity"]) { TextClarityChecks.Run(Check); return Finish(); }
@@ -79,10 +79,8 @@ internal static class Program
             PopupGhostChecks.Run(Check);
             TextClarityChecks.Run(Check);
             PanelKeyboardTests.Run(Check);
-            BrimDeck.MainWindow.CheckPageCapsule(Check);
-            BrimDeck.MainWindow.CheckPageCapsuleFit(Check);
-            BrimDeck.MainWindow.CheckPageCapsuleStretch(Check);
-            BrimDeck.MainWindow.CheckShadowLifetime();
+            // Current page navigation is covered by IslandChecks toolbar-integration on the real host.
+            ShadowLifetimeTests.Run(Check);
             DeviceChecks.PushedNames(Check);
             if (hosted) Console.WriteLine("EXCLUDED on a hosted runner: GPU, display, maximized settings window, frame rate, temperature, device battery and power readings, and the application identity the shell resolves (they read this machine or its shell).");
             else

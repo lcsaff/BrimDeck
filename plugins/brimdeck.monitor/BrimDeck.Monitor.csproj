@@ -14,19 +14,9 @@
     <ProjectReference Include="../../src/BrimDeck.DesktopContracts/BrimDeck.DesktopContracts.csproj" />
     <ProjectReference Include="../../src/BrimDeck.PluginContracts/BrimDeck.PluginContracts.csproj" />
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
-    <Compile Include="../../src/BrimDeck/Native/MonitorLog.cs" Link="Native/MonitorLog.cs" />
-    <Compile Include="../../src/BrimDeck/Native/ProcessSnapshot.cs" Link="Native/ProcessSnapshot.cs" />
-    <Compile Include="../../src/BrimDeck/Native/AppIdentity.cs" Link="Native/AppIdentity.cs" />
-    <Compile Include="../../src/BrimDeck/Native/Displays.cs" Link="Native/Displays.cs" />
     <Compile Include="../readings/ReadingsDrawing.cs" Link="ReadingsDrawing.cs" />
-    <Compile Include="../../src/BrimDeck/Native/ProcessWindows.cs" Link="Native/ProcessWindows.cs" />
-    <Compile Include="../../src/BrimDeck/Motion.cs" Link="Motion.cs" />
-    <Compile Include="../../src/BrimDeck/MonitorDraw.cs" Link="MonitorDraw.cs" />
+    <Compile Include="../readings/MonitorDraw.cs" Link="MonitorDraw.cs" />
     <Compile Include="../../plugins/readings/MonitorThemeColors.cs" Link="MonitorThemeColors.cs" />
-    <Compile Include="../../src/BrimDeck/CompactLine.cs" Link="CompactLine.cs" />
-    <Compile Include="../../src/BrimDeck/DrawnAutomation.cs" Link="DrawnAutomation.cs" />
-    <Compile Include="../../src/BrimDeck/SpokenPeer.cs" Link="SpokenPeer.cs" />
-    <Compile Include="../../src/BrimDeck/PromptTimer.cs" Link="PromptTimer.cs" />
     <Compile Include="Setup/FramePermission.cs" Link="Native/FramePermission.cs" />
   </ItemGroup>
 </Project>

@@ -16,12 +16,7 @@
     <ProjectReference Include="../../src/BrimDeck.DesktopContracts/BrimDeck.DesktopContracts.csproj" />
     <ProjectReference Include="../../src/BrimDeck.PluginContracts/BrimDeck.PluginContracts.csproj" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
-    <Compile Include="../../src/BrimDeck/Native/AppIdentity.cs" Link="Native/AppIdentity.cs" />
-    <Compile Include="../../src/BrimDeck/Native/NoticeSenderIds.cs" Link="Native/NoticeSenderIds.cs" />
     <Compile Include="../../src/BrimDeck.RestoreBanners/NoticeBanners.cs" Link="Native/NoticeBanners.cs" />
     <Compile Include="../../src/BrimDeck.RestoreBanners/NoticeBannerRegistry.cs" Link="Native/NoticeBannerRegistry.cs" />
-    <Compile Include="../../src/BrimDeck/IslandBorder.cs" Link="Presentation/IslandBorder.cs" />
-    <Compile Include="../../src/BrimDeck/IslandDecor.cs" Link="Presentation/IslandDecor.cs" />
-    <Compile Include="../../src/BrimDeck/PromptTimer.cs" Link="Presentation/PromptTimer.cs" />
   </ItemGroup>
 </Project>

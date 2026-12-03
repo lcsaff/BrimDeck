@@ -293,9 +293,9 @@ internal sealed class MonitorStrip : FrameworkElement
         => CompactText.Draw(drawing, text, Fonts.Face(UiFontRole.Panel), size, UI.Brush(color), x, middle, _dpi);
     // The middles of two lines stacked about the midline in the smaller type: the upper line's baseline half the gap above it, the
     // lower line's digits starting half the gap below it.
-    private double Upper(double center) => center - 2.25 * _scale - CompactLine.DigitHeight * _small / 2;
-    private double Lower(double center) => center + 2.25 * _scale + CompactLine.DigitHeight * _small / 2;
-    private double Pixel(double value) => CompactLine.Snap(value, _dpi);
+    private double Upper(double center) => center - 2.25 * _scale - ReadingsPresentation.Compact.DigitHeight * _small / 2;
+    private double Lower(double center) => center + 2.25 * _scale + ReadingsPresentation.Compact.DigitHeight * _small / 2;
+    private double Pixel(double value) => ReadingsPresentation.Compact.Snap(value, _dpi);
     // A size on an even number of device pixels: a mark with straight edges (the core columns, a program's icon) centred on the
     // midline then has its edges on whole pixels and is drawn sharp.
     private double Even(double size) { double dpi = _dpi > 0 ? _dpi : 1; return Math.Max(2, 2 * Math.Round(size * dpi / 2, MidpointRounding.AwayFromZero)) / dpi; }
@@ -326,7 +326,7 @@ internal sealed class MonitorStrip : FrameworkElement
     // carries it on, as the old row no longer draws.
     protected override Size ArrangeOverride(Size finalSize)
     {
-        if (_presence.Set(Shown, CompactMonitor.Fit(Shown, _width, _gap, finalSize.Width), Motion.Enabled) | _presence.Moving(Eased.Now)) Motion.Start(this, Step);
+        if (_presence.Set(Shown, CompactMonitor.Fit(Shown, _width, _gap, finalSize.Width), ReadingsPresentation.Motion.Enabled) | _presence.Moving(Eased.Now)) ReadingsPresentation.Motion.Start(this, Step);
         return finalSize;
     }
     private bool Step(double now) { InvalidateVisual(); return _presence.Moving(now); }
@@ -362,7 +362,7 @@ internal sealed class MonitorStrip : FrameworkElement
     private void Draw(DrawingContext drawing, Layer layer, double now)
     {
         // The row's midline (CompactLine): every mark and every piece of text is centred on it (CompactText).
-        double ppd = MonitorDraw.PixelsPerDip(this), center = CompactLine.Middle(_row, _dpi);
+        double ppd = MonitorDraw.PixelsPerDip(this), center = ReadingsPresentation.Compact.Middle(_row, _dpi);
         var s = _snapshot;
         var dial = layer switch { Layer.Steady => DialParts.Face, Layer.Moving => DialParts.Share, _ => DialParts.All };
         foreach (var (item, at, width, presence) in _arranged)

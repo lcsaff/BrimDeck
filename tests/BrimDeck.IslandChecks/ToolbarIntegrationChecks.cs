@@ -18,7 +18,7 @@ internal static class ToolbarIntegrationChecks
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     private static int _passed;
-    internal static int Run(string builtHost)
+    internal static int Run(string builtHost, bool navigationOnly = false)
     {
         var temporary = Directory.CreateTempSubdirectory("BrimDeck-toolbar-");
         string data = Path.Combine(temporary.FullName,"data"), install = Path.Combine(temporary.FullName,"install");
@@ -51,6 +51,9 @@ internal static class ToolbarIntegrationChecks
                 Console.WriteLine("Package discovery: "+JsonSerializer.Serialize(app.PackageErrors));
                 Console.WriteLine("Package activations: "+JsonSerializer.Serialize(app.Plugins?.Plugins.Select(item=>new {item.Id,item.Status,item.Error})));
                 Check("matching isolated runtime activates usage without package errors",app.PackageErrors.Count==0&&app.Plugins!.GetPackageProvider<IDesktopViewFactory>("brimdeck.usage") is not null);
+                OpenPinned(panel);panel.RefreshContributions();panel.UpdateLayout();await NextLayout();
+                await CheckRegisteredNavigation(panel,app);
+                if(navigationOnly){Console.WriteLine($"{_passed} registered navigation and compact checks passed.");app.ExitApplication();return;}
                 OpenPinned(panel);panel.RefreshContributions();panel.UpdateLayout();await NextLayout();
                 var views=(Dictionary<string,FrameworkElement>)Field(panel,"_viewElements")!;
                 var page=views["brimdeck.usage.page"];
@@ -124,6 +127,47 @@ internal static class ToolbarIntegrationChecks
         if(temporary.FullName.StartsWith(Path.GetTempPath(),StringComparison.OrdinalIgnoreCase)&&temporary.Name.StartsWith("BrimDeck-toolbar-",StringComparison.Ordinal))temporary.Delete(true);
         return failed?1:result;
     }
+    private static async Task CheckRegisteredNavigation(RegisteredPanelWindow panel,App app)
+    {
+        var original=app.Settings.Copy();
+        try
+        {
+            async Task Select(string id)
+            {
+                Invoke(panel,"SelectPage",id);panel.UpdateLayout();await NextLayout();
+                var shell=Field(panel,"_shell")!;
+                var toolbar=(Panel)shell.GetType().GetProperty("ToolbarHost",Private)!.GetValue(shell)!;
+                var selected=Walk(toolbar).OfType<Button>().Single(button=>AutomationProperties.GetAutomationId(button)=="panel.page."+id);
+                var capsule=(Border)Field(panel,"_pageCapsule")!;
+                var shift=(TranslateTransform)Field(panel,"_capsuleShift")!;
+                var at=selected.TranslatePoint(new Point(),(UIElement)capsule.Parent).X;
+                Check("registered capsule follows selected page width and header height: "+id,Math.Abs(capsule.Width-selected.Width)<.01&&Math.Abs(capsule.Height-selected.Height)<.01);
+                Check("registered capsule uses the current page position without animating layout: "+id,Math.Abs((double)shift.GetAnimationBaseValue(TranslateTransform.XProperty)-at)<.5&&!capsule.HasAnimatedProperties);
+            }
+            await Select("brimdeck.shelf.page");
+            var reordered=app.Settings.Copy();
+            reordered.ContributionLayout[nameof(DeckSettings.PageOrder)]=new System.Text.Json.Nodes.JsonArray("brimdeck.shelf.page","brimdeck.usage.page");
+            app.UpdateSettings(reordered);await NextLayout();
+            Check("registered page order follows contribution IDs",panel.VisiblePageIds.SequenceEqual(new[]{"brimdeck.shelf.page","brimdeck.usage.page"}));
+            await Select("brimdeck.usage.page");
+            int loaded=0;
+            DispatcherHookEventHandler count=(_,e)=>{if(e.Operation.Priority==DispatcherPriority.Loaded&&++loaded>32)throw new InvalidOperationException("Registered navigation repeatedly posts Loaded work.");};
+            panel.Dispatcher.Hooks.OperationPosted+=count;
+            try
+            {
+                panel.Hide();for(int i=0;i<20;i++)panel.RefreshContributions();await NextLayout();
+                Check("hidden registered navigation yields with a bounded Loaded queue",loaded<=32);
+            }
+            finally{panel.Dispatcher.Hooks.OperationPosted-=count;panel.Show();}
+            Invoke(panel,"SetExpanded",false);panel.RefreshContributions();panel.UpdateLayout();await NextLayout();
+            var shell=Field(panel,"_shell")!;
+            var compact=(Panel)shell.GetType().GetProperty("CompactHost",Private)!.GetValue(shell)!;
+            Check("collapsed registered panel runs its production row compositor",compact.Children.Cast<FrameworkElement>().Any(child=>child.GetType().Name=="CompactRowPanel"&&double.IsFinite(child.ActualWidth)&&child.ActualWidth>0));
+            Check("production compact compositor mounts the actual clock package view",Walk(compact).OfType<FrameworkElement>().Any(view=>view.GetType().Name=="ClockFace"&&view.GetType().Assembly!=typeof(App).Assembly));
+        }
+        finally{app.UpdateSettings(original);await NextLayout();}
+    }
+
     // Actual WPF/native geometry with supplied pointer samples; this does not inject OS input.
     private static async Task CheckShellInteraction(RegisteredPanelWindow panel,App app)
     {

@@ -3,7 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="../../plugins/brimdeck.notices/Engine/BrimDeck.Notices.Engine.csproj" />
     <Compile Include="../../src/BrimDeck/RingLetter.cs;../../src/BrimDeck/NoticeBadges.cs;../../src/BrimDeck/NoticeLetter.cs" />
-    <Compile Include="../../src/BrimDeck/MonitorDraw.cs;../../plugins/readings/MonitorThemeColors.cs" />
+    <Compile Include="../../plugins/readings/MonitorDraw.cs;../../plugins/readings/MonitorThemeColors.cs" />
     <ProjectReference Include="../../plugins/brimdeck.usage/Readers/BrimDeck.Usage.Readers.csproj" />
     <ProjectReference Include="../../plugins/brimdeck.shelf/Storage/BrimDeck.Shelf.Storage.csproj" />
     <ProjectReference Include="../../plugins/brimdeck.monitor/Model/BrimDeck.Monitor.Model.csproj" />
@@ -20,9 +20,6 @@
     <Compile Include="..\..\plugins\brimdeck.monitor\Views\PowerIcons.cs" Link="VisualFixtures\PowerIcons.cs" />
     <Compile Include="..\..\plugins\brimdeck.devices\Views\DeviceStrip.cs" Link="VisualFixtures\DeviceStrip.cs" />
     <Compile Include="..\..\plugins\brimdeck.devices\Views\DevicesView.cs" Link="VisualFixtures\DevicesView.cs" />
-    <Compile Include="..\..\src\BrimDeck\CompactStacks.cs" Link="VisualFixtures\CompactStacks.cs" />
-    <Compile Include="..\..\src\BrimDeck\ClockFace.cs" Link="VisualFixtures\ClockFace.cs" />
-    <Compile Include="..\..\src\BrimDeck\MusicVisuals.cs" Link="VisualFixtures\MusicVisuals.cs" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -367,7 +367,7 @@ public sealed partial class MonitorPlugin : IOfficialPlugin, IDesktopSettingsVal
     private Task StopAsync()
     {
         if (_stopping is not null) return _stopping;
-        _disposed = true; Motion.StopAll(); _views.Clear();
+        _disposed = true; ReadingsPresentation.Motion.StopAll(); _views.Clear();
         var closing = _sampler?.StopAsync() ?? Task.CompletedTask;
         _stopping = FinishAsync(closing, _environment is not null);
         _sampler = null;

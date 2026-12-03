@@ -21,19 +21,21 @@ internal static class RoundMarkChecks
     public static int Run(string? folder)
     {
         int failures = 0, checks = 0;
+        _ = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        using var visuals = new PackageVisuals();
         var look = PanelTheme.Main;
         foreach (double scale in new[] { .875, 1, 1.125, 1.25, 1.5 })
         {
-            double s = CompactGeometry.SafeScale(scale), diameter = CompactStacks.Diameter(s);
+            double s = CompactGeometry.SafeScale(scale), diameter = visuals.Mark<double>("Diameter", s);
             var marks = new List<(string Name, FrameworkElement Mark)>
             {
-                ("letter", CompactStacks.Icon(null, diameter, s, look, "Q", Colors.Orange)),
-                ("plate", CompactStacks.Plate(diameter, s, look, new Ellipse { Width = Math.Round(diameter * .5), Height = Math.Round(diameter * .5), Fill = Brushes.Red })),
-                ("call ringing", CompactStacks.Call(diameter, s, look, true, false)),
-                ("call stopped", CompactStacks.Call(diameter, s, look, false, false)),
+                ("letter", visuals.Icon(diameter, s, "Q", Colors.Orange)),
+                ("plate", visuals.Mark<FrameworkElement>("Plate", diameter, s, look, new Ellipse { Width = Math.Round(diameter * .5), Height = Math.Round(diameter * .5), Fill = Brushes.Red })),
+                ("call ringing", visuals.Mark<FrameworkElement>("Call", diameter, s, look, true, false)),
+                ("call stopped", visuals.Mark<FrameworkElement>("Call", diameter, s, look, false, false)),
             };
             foreach (var state in Enum.GetValues<AgentState>())
-                marks.Add(($"agent {state}", CompactStacks.State(CompactStacks.Icon(null, diameter, s, look, "C", Colors.DodgerBlue), state, s, look, false)));
+                marks.Add(($"agent {state}", visuals.Mark<FrameworkElement>("State", visuals.Icon(diameter, s, "C", Colors.DodgerBlue), state, s, look, false)));
             foreach (var (name, mark) in marks)
             {
                 var host = new Canvas { Width = 80, Height = 80, UseLayoutRounding = true };

@@ -10,7 +10,7 @@ namespace BrimDeck;
 // name ("CPU 占用 47% · 62 °C"), what kind of thing it is (a button, a progress bar, a list), a share as a read-only value from
 // 0 to 100, and, for one that takes clicks, the click. Its tooltip stays its help text. Parts drawn inside one element (a list's
 // rows, a graph's columns) are its children (DrawnPart); each is read in turn and placed where it is drawn.
-internal sealed class DrawnPeer : FrameworkElementAutomationPeer, IInvokeProvider, IRangeValueProvider
+public sealed class DrawnPeer : FrameworkElementAutomationPeer, IInvokeProvider, IRangeValueProvider
 {
     private readonly AutomationControlType _type;
     private readonly Func<string> _name;
@@ -103,7 +103,7 @@ internal sealed class DrawnPeer : FrameworkElementAutomationPeer, IInvokeProvide
 
 // One part drawn inside an element: its key (stable while it stays), its name, its box in the element's coordinates, its kind,
 // and what a click on it does.
-internal sealed record DrawnPart(string Key, string Name, Rect Box, AutomationControlType Type = AutomationControlType.ListItem, Action? Invoke = null);
+public sealed record DrawnPart(string Key, string Name, Rect Box, AutomationControlType Type = AutomationControlType.ListItem, Action? Invoke = null);
 
 internal sealed class DrawnPartPeer(DrawnPeer owner) : AutomationPeer, IInvokeProvider
 {

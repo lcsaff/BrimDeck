@@ -11,7 +11,7 @@ namespace BrimDeck;
 // The island animates its size every frame while it opens and closes, so the picture is made once, the first time it is
 // drawn (the caustics' tile is shared by every island of a color), and a new size only moves its parts: the rectangles, the
 // transforms and the fade are changed in place, nothing is allocated.
-internal sealed class IslandDecor
+public sealed class IslandDecor
 {
     // The open panel shows the sea and the palm; on the small collapsed island the horizon would cross the clock like a
     // strikethrough, so it keeps the plain surface. Between the two heights they fade in, so an opening island grows into

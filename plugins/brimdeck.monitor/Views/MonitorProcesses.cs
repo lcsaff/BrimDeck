@@ -98,7 +98,7 @@ internal sealed class ProcessListView : FrameworkElement
         _chosen.Set((int)Shown, motion);
         HoverPill(_hoverSort);
         Set(_reading, _cores, motion);
-        Motion.Start(this, Step);
+        ReadingsPresentation.Motion.Start(this, Step);
     }
 
     public void Set(Reading<ProcessList> reading, int cores, bool motion)
@@ -106,7 +106,7 @@ internal sealed class ProcessListView : FrameworkElement
         var shownBefore = Shown;
         _reading = reading;
         // Found unreadable, a GPU sort turns to CPU: the pill moves there.
-        if (Shown != shownBefore) { _chosen.Set((int)Shown, motion); Motion.Start(this, Step); }
+        if (Shown != shownBefore) { _chosen.Set((int)Shown, motion); ReadingsPresentation.Motion.Start(this, Step); }
         _cores = Math.Max(1, cores);
         var (rows, columns) = Grid;
         int capacity = Math.Max(rows * columns, MonitorLayout.MaximumRows * MonitorLayout.MaximumColumns);
@@ -137,7 +137,7 @@ internal sealed class ProcessListView : FrameworkElement
         foreach (var gone in _motion.Keys.Where(id => !seen.Contains(id)).ToList()) { _motion.Remove(gone); _rowDrawings.Remove(gone); }
         _rows = ranked;
         if (_hover is not null) moving |= Highlight(_hover, motion);
-        if (moving) Motion.Start(this, Step); else InvalidateVisual();
+        if (moving) ReadingsPresentation.Motion.Start(this, Step); else InvalidateVisual();
         // Once per reading, not per frame: the rows a screen reader lists are these.
         DrawnPeer.Refresh(this);
     }
@@ -351,12 +351,12 @@ internal sealed class ProcessListView : FrameworkElement
         if (_hover is null && _pressed is null && _hoverSort < 0) return;
         _hover = _pressed = null; Cursor = null;
         HoverPill(-1);
-        _highlight.Fade(false, Motion.Enabled); _press.Set(0, Motion.Enabled);
-        Motion.Start(this, Step);
+        _highlight.Fade(false, ReadingsPresentation.Motion.Enabled); _press.Set(0, ReadingsPresentation.Motion.Enabled);
+        ReadingsPresentation.Motion.Start(this, Step);
     }
     private void HoverPill(int sort)
     {
-        for (int i = 0; i < _pillHover.Length; i++) _pillHover[i].Fade(i == sort && i != (int)Shown, Motion.Enabled);
+        for (int i = 0; i < _pillHover.Length; i++) _pillHover[i].Fade(i == sort && i != (int)Shown, ReadingsPresentation.Motion.Enabled);
         _hoverSort = sort;
     }
     protected override void OnMouseMove(MouseEventArgs e)
@@ -369,15 +369,15 @@ internal sealed class ProcessListView : FrameworkElement
         if (hover == _hover && sort == _hoverSort) return;
         _hover = hover;
         HoverPill(sort);
-        Highlight(hover, Motion.Enabled);
-        Motion.Start(this, Step);
+        Highlight(hover, ReadingsPresentation.Motion.Enabled);
+        ReadingsPresentation.Motion.Start(this, Step);
     }
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
         var point = e.GetPosition(this);
         if (Array.FindIndex(_sortRects, r => r.Contains(point)) is var sort and >= 0) { e.Handled = true; if (sort != (int)_sort) _sortChanged((ProcessSort)sort); return; }
-        if (At(point, out _) is { } sample) { _pressed = _pressedShown = sample.Id; _press.Set(1, Motion.Enabled); Motion.Start(this, Step); e.Handled = true; }
+        if (At(point, out _) is { } sample) { _pressed = _pressedShown = sample.Id; _press.Set(1, ReadingsPresentation.Motion.Enabled); ReadingsPresentation.Motion.Start(this, Step); e.Handled = true; }
     }
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
@@ -385,7 +385,7 @@ internal sealed class ProcessListView : FrameworkElement
         if (_pressed is null) return;
         var sample = At(e.GetPosition(this), out var box);
         bool same = sample?.Id == _pressed;
-        _pressed = null; _press.Set(0, Motion.Enabled); Motion.Start(this, Step); e.Handled = true;
+        _pressed = null; _press.Set(0, ReadingsPresentation.Motion.Enabled); ReadingsPresentation.Motion.Start(this, Step); e.Handled = true;
         if (same && sample is not null) _open(sample, box);
     }
 }

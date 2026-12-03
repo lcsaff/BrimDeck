@@ -7,7 +7,7 @@ using BrimDeck.Core;
 
 namespace BrimDeck;
 
-// Drawing shared by the system monitor's page and its collapsed strip. The page draws itself in a few elements that render
+// Drawing shared by the monitor and devices packages. The monitor page draws itself in a few elements that render
 // directly instead of a tree of text blocks and borders: a new reading changes what they draw, never the layout, so it costs
 // one redraw of the panel and no measuring. The look follows ftop by Nongfsq (https://github.com/Nongfsq/ftop, MIT License;
 // see ThirdPartyNotices.txt). The page and the collapsed strip lead their figures alike: CPU, memory and GPU with a dial

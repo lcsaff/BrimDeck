@@ -11,7 +11,7 @@ namespace BrimDeck.Native;
 // What Windows knows processes and applications by. A media session names its application by an AppUserModelID the
 // application may choose freely, so a process is matched by the id Windows resolves for it (MediaAppTarget.Plays) and the
 // application is named by the name Windows lists it under, not by anything guessed from the id.
-internal static partial class AppIdentity
+public static class AppIdentity
 {
     private static readonly ConcurrentDictionary<string, string?> Names = new(StringComparer.OrdinalIgnoreCase);
     // The shell's resolver, the one the taskbar groups windows with. It is not a documented interface, so every failure

@@ -9,7 +9,7 @@ namespace BrimDeck.Native;
 // foreground. Background processes and apps left with only a tray icon have none, nor do windows cloaked for other reasons.
 // Activate must run inside the click handler: the non-activating island may only hand the foreground to another window while
 // it holds that click.
-internal static class ProcessWindows
+public static class ProcessWindows
 {
     private static IVirtualDesktopManager? _desktops;
 
