@@ -54,7 +54,7 @@
     <Compile Remove="AgentHookPresence.cs;AgentIcons.cs;AppBrandIcons.cs;Native\BrimCommand.cs;Native\ProtocolLaunch.cs;Native\TimeSourceDetection.cs;Native\ChatAppIcons.cs" />
     <Compile Remove="AgendaFields.cs;AgendaStripView.cs;ClockFace.cs;CompactStacks.cs;CompactStylePreview.cs;DeviceNotices.cs;DevicesPanel.cs;DragHint.cs;
                      IslandNotice*.cs;ModelDatePicker.cs;ModelDateWindow.cs;ModelDetails.cs;MonitorGridRuntime.cs;MonitorPanel.cs;MusicVisuals.cs;MoveOverlay.cs;
-                     NoticeCenter*.cs;NoticeIcons.cs;OffPeakBar.cs;PageWarm.cs;QuotaBar.cs;QuotaNotices.cs;ResizeGripLayer.cs;
+                     NoticeCenter*.cs;NoticeIcons.cs;OffPeakBar.cs;QuotaBar.cs;QuotaNotices.cs;ResizeGripLayer.cs;
                      RowsInView.cs;ScriptEditor.cs;Tracks.cs;UsagePanel.cs;UsageSynchronization.cs;UsageTrendGraph.cs;WeatherData.cs;WeatherPanel.cs;WheelGlide.cs" />
     <Compile Remove="Native\AppleMusic*.cs;Native\ChatReadWindow.cs;Native\ChromiumSecrets.cs;Native\ClaudeDesktopReader.cs;
                      Native\DesktopSources.cs;Native\DingTalk*.cs;Native\GrokBotDesktopReader.cs;Native\IMediaPlayerConnection.cs;
