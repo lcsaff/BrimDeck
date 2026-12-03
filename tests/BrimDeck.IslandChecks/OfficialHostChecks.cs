@@ -673,14 +673,22 @@ internal static class OfficialHostChecks
                             .Single(button => AutomationProperties.GetAutomationId(button) == "settings.appearance");
                         appearance.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                         settingsWindow.UpdateLayout();
-                        var ids = Descendants(settingsWindow).OfType<FrameworkElement>().Select(AutomationProperties.GetAutomationId).ToHashSet();
-                        Check("both collapsed groups exist before any plugins are installed",
-                            ids.Contains("settings.appearance.notch") && ids.Contains("settings.appearance.capsule"));
-                        Check("the clock settings are absent in an empty host", !ids.Contains("brimdeck.clock.settings"));
+                        foreach (var style in new[] { "notch", "capsule" })
+                        {
+                            Descendants(settingsWindow).OfType<RadioButton>().Single(button =>
+                                AutomationProperties.GetAutomationId(button) == "settings.style." + style).IsChecked = true;
+                            settingsWindow.UpdateLayout();
+                            var ids = Descendants(settingsWindow).OfType<FrameworkElement>().Select(AutomationProperties.GetAutomationId).ToHashSet();
+                            Check($"the {style} group exists before any plugins are installed", ids.Contains("settings.appearance." + style));
+                            Check($"clock settings are absent from the empty {style} group", !ids.Contains("brimdeck.clock.settings"));
+                        }
                         Descendants(settingsWindow).OfType<Button>()
                             .Single(button => AutomationProperties.GetAutomationId(button) == "settings.plugins")
                             .RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                        Check("settings opens the independent package manager", app.Windows.OfType<PluginManagerWindow>().Single().IsVisible);
+                        settingsWindow.UpdateLayout();
+                        Check("the sidebar mounts the official package list in the existing settings window",
+                            Descendants(settingsWindow).OfType<TextBox>().Any(box => AutomationProperties.GetAutomationId(box) == "settings.plugins.filter") &&
+                            Descendants(settingsWindow).OfType<Button>().Any(button => AutomationProperties.GetAutomationId(button) == "brimdeck.clock.import"));
                         var backup = App.OpenPackage(Path.Combine(Path.GetDirectoryName(baseline)!, "profiles.brimbackup"));
                         backup.Settings.LaunchAtStartup = BrimDeck.Native.StartupRegistration.IsEnabled();
                         var imported = app.Import(backup, new Dictionary<string, BackupDisplay?>());
@@ -688,8 +696,15 @@ internal static class OfficialHostChecks
                             File.Exists(imported.BackupPath) && app.Settings.Profiles.Any(profile => profile.Id == side)
                             && app.Settings.WeatherCities.Count == backup.Settings.WeatherCities.Count);
                     }
-                    app.ShowPluginManager();
-                    Check("plugin manager is reachable", app.Windows.OfType<PluginManagerWindow>().Any(w => w.IsVisible));
+                    app.OpenSettings();
+                    var existingWindow = app.Windows.OfType<SettingsWindow>().Single();
+                    existingWindow.WindowState = WindowState.Minimized;
+                    panel.ContextMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Header, Loc.T("管理插件", "Manage plugins")))
+                        .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    existingWindow.UpdateLayout();
+                    Check("the island opens plugin management in the existing settings window",
+                        app.Windows.OfType<SettingsWindow>().Single() == existingWindow && existingWindow.WindowState != WindowState.Minimized &&
+                        Descendants(existingWindow).OfType<Button>().Any(button => AutomationProperties.GetAutomationId(button) == "settings.plugins" && Equals(button.Tag, "Selected")));
                     app.SelectManagedProfile(side);
                     Check("profile switch retained its page order", app.Settings.CurrentProfile == side && app.Settings.PageOrder[0] == DeckPage.Music);
                     if (mode == "clock")

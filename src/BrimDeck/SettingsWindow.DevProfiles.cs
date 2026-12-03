@@ -61,6 +61,7 @@ internal sealed partial class SettingsWindow
                 pair.Children.Add(rule);
             }
             var button = new Button { Content = label, Style = (Style)FindResource("SettingsJoinedButton"), Tag = corners };
+            AutomationProperties.SetAutomationId(button, blank ? "settings.profile.newDefault" : "settings.profile.newCurrent");
             button.Click += (_, _) => { var id = Guid.NewGuid(); _renamingProfile = id; _app.CreateProfile(id, blank); };
             pair.Children.Add(button);
         }
@@ -286,6 +287,7 @@ internal sealed partial class SettingsWindow
         var count = TextLine(n == 0 ? Loc.T("未添加", "None") : Loc.T($"{n} 条", n == 1 ? "1 rule" : $"{n} rules"), 12, TextTertiary);
         count.VerticalAlignment = VerticalAlignment.Center; count.Margin = new Thickness(0, 0, 12, 0);
         var add = AddAppButton(Loc.T("添加自动切换规则", "Add an automatic switch rule"), RuleMenu);
+        AutomationProperties.SetAutomationId(add, "settings.profiles.autoSwitch");
         add.IsEnabled = n < Profiles.MaximumRules;
         var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         controls.Children.Add(count); controls.Children.Add(add);

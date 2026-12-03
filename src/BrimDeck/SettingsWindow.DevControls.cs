@@ -38,13 +38,11 @@ internal sealed partial class SettingsWindow
     private IDisposable? OwnFonts() => S.SettingsFollowsFont ? null : Fonts.Plain();
     private Border SegmentBorder(FrameworkElement content, bool onCard = false) => DevSegmentBorder(content, onCard);
     private static Path Stroke(string data, double width, double height, string color) => DevStroke(data, width, height, color);
-    private int _page => _settingsPage switch { "settings.general" => 0, "settings.appearance" => 1, "settings.expanded" => 2,
-        "settings.about" => 7, "settings.theme" => 8, "settings.hotkeys" => 11, "settings.profiles" => ProfilesPage, _ => -1 };
+    private int _page => CoreNavigation.FirstOrDefault(entry => entry.Id == _settingsPage)?.LegacyPage ?? -1;
     private void ShowPage(int page)
     {
-        var route=page switch { 0 => "settings.general", 1 => "settings.appearance", 2 => "settings.expanded", 7 => "settings.about",
-            8 => "settings.theme", 11 => "settings.hotkeys", ProfilesPage => "settings.profiles", _ => null };
-        if(route is not null) OpenSettingsRoute(route, null);
+        if (CoreNavigation.FirstOrDefault(entry => entry.LegacyPage == page) is { } entry)
+            OpenSettingsRoute(entry.Id, null);
     }
     private StackPanel CollectDev(Action build)
     {
@@ -151,6 +149,7 @@ internal sealed partial class SettingsWindow
     private FrameworkElement MusicChoice<T>(string title, T selected, (T Value, string Label)[] options, Action<T> change, bool enabled = true, bool keepPreview = false, string? help = null, double width = 292, string? group = null, bool onCard = false) where T : notnull
     {
         var strip = new UniformGrid { Columns = options.Length, Width = width, IsEnabled = enabled };
+        if (group is not null) AutomationProperties.SetAutomationId(strip, group);
         if (keepPreview) KeepPreview(strip);
         foreach (var option in options)
         {
@@ -242,10 +241,11 @@ internal sealed partial class SettingsWindow
     }
 
     // keepPreview marks the switch alone as a preview control, so a press on the rest of the row still ends the preview.
-    private FrameworkElement Toggle(string title, bool value, Action<bool> changed, bool enabled = true, string? help = null, bool keepPreview = false)
+    private FrameworkElement Toggle(string title, bool value, Action<bool> changed, bool enabled = true, string? help = null, bool keepPreview = false, string? automationId = null)
     {
         var toggle = new CheckBox { Content = TextLine(title, 13, TextPrimary, FontWeights.SemiBold), Style = (Style)FindResource("SettingsToggle"), IsChecked = value, IsEnabled = enabled, VerticalAlignment = VerticalAlignment.Center };
 
+        if (automationId is not null) AutomationProperties.SetAutomationId(toggle, automationId);
         AutomationProperties.SetName(toggle, title); toggle.Checked += (_, _) => changed(true); toggle.Unchecked += (_, _) => changed(false);
         if (help is not null)
         {

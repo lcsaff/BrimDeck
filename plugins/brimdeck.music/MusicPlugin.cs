@@ -13,7 +13,7 @@ using Session = Windows.Media.Control.GlobalSystemMediaTransportControlsSession;
 namespace BrimDeck.Music;
 
 public sealed partial class MusicPlugin : IOfficialPlugin, IDesktopSettingsValidator, ICompactVisibility, IDesktopBinding, IMusicDesktop,
-    IDesktopViewFactory, IDesktopSettingsPlacement, IDesktopSettingsPages, IDesktopIndicatorVisibility, IPluginViews, IDisposable
+    IDesktopViewFactory, IDesktopSettingsPlacement, IDesktopSettingsPages, IDesktopSettingsSearch, IDesktopIndicatorVisibility, IPluginViews, IDisposable
 {
     void IDesktopSettingsValidator.Validate(BrimDeck.Core.DeckSettings settings)
     {
@@ -49,6 +49,14 @@ public sealed partial class MusicPlugin : IOfficialPlugin, IDesktopSettingsValid
             new(SettingsId + ".style", "样式", "Style", "style", ["legacy:5"]),
             new(SettingsId + ".players", "播放器", "Players", "players", ["legacy:6"]),
             new(SettingsId + ".gestures", "快捷操作", "Quick actions", "gestures", ["legacy:15"])
+        ] : [];
+
+    IReadOnlyList<DesktopSettingsSearchItem> IDesktopSettingsSearch.SettingsSearchItems(string contributionId) =>
+        contributionId == SettingsId ?
+        [
+            new(SettingsId + ".style", "显示歌词", "Show lyrics", nameof(DeckSettings.LyricsEnabled), "歌词 歌词显示 lyrics"),
+            new(SettingsId + ".style", "律动方式", "Equalizer mode", nameof(DeckSettings.EqualizerMode), "频谱 spectrum"),
+            new(SettingsId + ".style", "背景", "Backdrop", nameof(DeckSettings.MusicBackdrop), "封面 cover")
         ] : [];
 
     bool IDesktopIndicatorVisibility.IsIndicatorVisible(string contributionId, DeckSettings settings) =>

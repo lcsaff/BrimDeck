@@ -31,6 +31,8 @@ internal static class Checks
         if (args is ["settings-parity"]) return SettingsParityChecks.Run();
         if (args is ["settings-render", var renderSettings]) return SettingsParityChecks.Run(renderSettings);
         if (args is ["full-settings-render", var settingsHost, var settingsOutput]) return SettingsParityChecks.Run(settingsOutput, settingsHost);
+        if (args is ["settings-navigation-search", var searchSettingsHost, var searchSettingsOutput])
+            return SettingsParityChecks.Run(searchSettingsOutput, searchSettingsHost, navigationSearch: true);
         if (args is ["panel-render", var panelHost, var renderPanel]) return PanelVisualChecks.Run(panelHost, renderPanel);
         if (args is ["prompt-render", var promptHost, var renderPrompt]) return PanelVisualChecks.Run(promptHost, renderPrompt, promptsOnly: true);
         if (args is ["prompt-motion-render", var motionHost, var renderMotion]) return PanelVisualChecks.Run(motionHost, renderMotion, promptsOnly: true, promptMotion: true);

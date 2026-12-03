@@ -4,6 +4,7 @@ using System.Runtime.Loader;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 using BrimDeck;
@@ -42,7 +43,7 @@ internal static class StandaloneReleaseChecks
                     {
                         timeout.CancelAfter(Timeout.InfiniteTimeSpan);
                         app.ShowPluginManager();
-                        app.Windows.OfType<PluginManagerWindow>().Single().Title += " · 官方插件安装验证";
+                        app.Windows.OfType<SettingsWindow>().Single().Title += " · 官方插件安装验证";
                         Console.WriteLine($"Preview ready, PID {process.Id}");
                     }
                     else app.ExitApplication();
@@ -56,6 +57,64 @@ internal static class StandaloneReleaseChecks
                 foreach (var source in settings.Apps) source.Enabled = false;
                 settings.ClipboardRecord = false;
                 app.UpdateSettings(settings);
+                app.ShowPluginManager();
+                var window = app.Windows.OfType<SettingsWindow>().Single();
+                window.UpdateLayout();
+                SettingsParityChecks.CheckNavigationOrder(window, full: false);
+                T Find<T>(string id) where T : FrameworkElement
+                {
+                    window.UpdateLayout();
+                    return Descendants(window).OfType<T>().Single(control => AutomationProperties.GetAutomationId(control) == id);
+                }
+                void Click(string id) => Find<Button>(id).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                void TogglePackage(string id, bool enabled)
+                {
+                    var toggle = Find<CheckBox>(id);
+                    toggle.IsChecked = enabled;
+                    toggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                }
+                async Task WaitForOperation()
+                {
+                    while (app.PackageOperationRunning) await Task.Delay(10, timeout.Token);
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                }
+                Task Answer(string title, string choice, string expectedDetail) => window.Dispatcher.InvokeAsync(() =>
+                {
+                    var dialog = app.Windows.OfType<Window>().Single(candidate => candidate.Owner == window && candidate.Title == title);
+                    try
+                    {
+                        Check(Descendants(dialog).OfType<TextBlock>().Any(text => text.Text.Contains(expectedDetail, StringComparison.Ordinal)),
+                            $"the owned confirmation identifies the affected scope: {expectedDetail}");
+                        Descendants(dialog).OfType<Button>().Single(button => Equals(button.Content, choice))
+                            .RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    }
+                    finally { if (dialog.IsVisible) dialog.Close(); }
+                }, DispatcherPriority.ApplicationIdle).Task;
+
+                var filter = Find<TextBox>("settings.plugins.filter");
+                filter.Text = "brimdeck.clock";
+                const string missing = "brimdeck.music";
+                app.ShowPluginSettings(missing + ".settings.players");
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                var viewport = Find<ScrollViewer>("settings.contentScroll");
+                var target = Find<StackPanel>(missing + ".package");
+                var y = target.TranslatePoint(new Point(), viewport).Y;
+                Check(filter.Text.Length == 0 && target.IsVisible && y < viewport.ViewportHeight && y + target.ActualHeight > 0,
+                    "a missing official subpage clears the filter and scrolls to its package");
+                app.ShowPluginSettings("unknown.settings");
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                Check(viewport.VerticalOffset == 0 && Find<StackPanel>("settings.plugins.list").Children.Count == catalog.Count,
+                    "unknown routes return to the full package list");
+                Click(missing + ".install");
+                app.ShowPluginSettings("settings.general");
+                app.ShowPluginManager();
+                Check(app.PackageOperationRunning && !Find<Button>(missing + ".install").IsEnabled &&
+                    Descendants(Find<StackPanel>(missing + ".package")).OfType<TextBlock>().Any(text => text.Text == Loc.T("正在安装…", "Installing…")),
+                    "returning to plugin management shows the pending installation");
+                await WaitForOperation();
+                string? failure = app.PackageOperationError(missing);
+                Check(failure is not null && Descendants(Find<StackPanel>(missing + ".package")).OfType<TextBlock>().Any(text => text.Text == failure),
+                    "the manager shows the installation error after leaving and returning");
 
                 // Install dependency-free packages first. Every archive is installed through the manager's normal operation.
                 var pending = catalog.Keys.ToHashSet();
@@ -80,23 +139,54 @@ internal static class StandaloneReleaseChecks
                         Check(form is not TextBlock && afterOpen is { Status: PluginStatus.Active, Error: null },
                             $"settings opened: {preferences.Contribution.Id}", afterOpen?.Error ?? (form as TextBlock)?.Text);
                     }
-                    await app.SetPluginEnabled(id, false);
+                    app.ShowPluginManager();
+                    TogglePackage(id, false);
+                    await WaitForOperation();
                     Check(runtime.Contributions.All(c => c.PluginId != id), $"disabled and withdrew contributions: {id}");
-                    await app.SetPluginEnabled(id, true);
-                    await app.RemovePluginPackageAsync(id, clearData: false);
+                    TogglePackage(id, true);
+                    await WaitForOperation();
+                    const string marker = "fixture.keep-on-uninstall";
+                    var data = PluginSettings.Read(app.Settings, id, null);
+                    data[marker] = true;
+                    PluginSettings.Write(app.Settings, id, null, data);
+                    Click(id + ".remove");
+                    await WaitForOperation();
                     Check(runtime.Plugins.All(p => p.Id != id) && runtime.Contributions.All(c => c.PluginId != id),
                         $"uninstalled: {id}", app.PackageOperationError(id));
+                    Check((bool?)PluginSettings.Read(app.Settings, id, null)[marker] == true, $"keep-data uninstall retained settings: {id}");
                     await app.InstallPluginPackageAsync(id, zip);
                     Check(runtime.Plugins.Any(p => p.Id == id && p.Status == PluginStatus.Active)
                         && runtime.Contributions.Count(c => c.PluginId == id) == entries.Length,
                         $"reinstalled from its ZIP: {id}", app.PackageOperationError(id));
-                    await app.RemovePluginPackageAsync(id, clearData: true);
-                    Check(runtime.Plugins.All(p => p.Id != id), $"uninstalled and cleared package data: {id}", app.PackageOperationError(id));
+                    Find<CheckBox>(id + ".clearData").IsChecked = true;
+                    var clearData = Answer(Loc.T("删除插件数据", "Delete plugin data"), Loc.T("卸载", "Uninstall"), app.PackageDataScope(id)[0]);
+                    Click(id + ".remove");
+                    await clearData;
+                    await WaitForOperation();
+                    Check(runtime.Plugins.All(p => p.Id != id) && PluginSettings.Read(app.Settings, id, null)[marker] is null,
+                        $"uninstalled and cleared package data: {id}", app.PackageOperationError(id));
                     await app.InstallPluginPackageAsync(id, zip);
                     Check(runtime.Plugins.Any(p => p.Id == id && p.Status == PluginStatus.Active),
                         $"clean reinstall from its ZIP: {id}", app.PackageOperationError(id));
                     pending.Remove(id);
                 }
+                const string shelf = "brimdeck.shelf", sync = "brimdeck.sync";
+                app.ShowPluginManager();
+                string dependentName = Loc.T(catalog[sync].Plugin!.Name!, catalog[sync].Plugin!.NameEn!);
+                string dependentTitle = Loc.T("停用依赖方", "Stop dependent plugins");
+                var cancel = Answer(dependentTitle, Loc.T("取消", "Cancel"), dependentName);
+                TogglePackage(shelf, false);
+                await cancel;
+                Check(Find<CheckBox>(shelf).IsChecked == true && runtime.Plugins.Single(p => p.Id == sync).Status == PluginStatus.Active,
+                    "canceling the dependency confirmation leaves both packages active");
+                var proceed = Answer(dependentTitle, Loc.T("继续", "Continue"), dependentName);
+                TogglePackage(shelf, false);
+                await proceed;
+                await WaitForOperation();
+                Check(runtime.Plugins.Single(p => p.Id == sync).Status == PluginStatus.Unavailable && app.Settings.IsPluginEnabled(sync),
+                    "confirmed dependency withdrawal keeps the dependent's enable preference");
+                TogglePackage(shelf, true);
+                await WaitForOperation();
                 var pages = runtime.Contributions.Count(c => c.Contribution.Kind == ContributionKind.Page);
                 var compact = runtime.Contributions.Count(c => c.Contribution.Kind == ContributionKind.Compact);
                 Check(pages == 8 && compact == 11 && runtime.Plugins.Count == 13 && runtime.Plugins.All(p => p.Status == PluginStatus.Active),

@@ -14,10 +14,10 @@ internal sealed partial class SettingsWindow
     {
         var clickable = Toggle(Loc.T("展开后的面板可以点击", "Expanded panel takes clicks"), S.ClickThroughPanel, value => ChangeDev(s => s.ClickThroughPanel = value),
             help: Loc.T("开启后，展开的面板可以正常点击，鼠标进入再离开后收起。关闭时，面板不接收鼠标，一直保持展开，直到再按展开快捷键收起。",
-                "When on, the expanded panel takes clicks as usual and collapses once the pointer has entered and left it. When off, it takes no mouse input and stays open until the expand shortcut collapses it."));
+                "When on, the expanded panel takes clicks as usual and collapses once the pointer has entered and left it. When off, it takes no mouse input and stays open until the expand shortcut collapses it."), automationId: nameof(S.ClickThroughPanel));
         var keyboard = Toggle(Loc.T("面板接收键盘", "Panel takes keyboard input"), S.ClickThroughKeyboard, value => ChangeDev(s => s.ClickThroughKeyboard = value),
             help: Loc.T("辅助操作，与 Windows 中的键盘操作相同。开启后，用快捷键展开的面板可以用 Tab、方向键、空格、回车操作，按 Esc 收起，这期间游戏收不到这些按键。",
-                "An assistive option that works like Windows keyboard navigation. When on, a panel expanded by a shortcut takes Tab, the arrow keys, Space and Enter, and Esc collapses it. Your game does not get these keys meanwhile."));
+                "An assistive option that works like Windows keyboard navigation. When on, a panel expanded by a shortcut takes Tab, the arrow keys, Space and Enter, and Esc collapses it. Your game does not get these keys meanwhile."), automationId: nameof(S.ClickThroughKeyboard));
         var more = new StackPanel { Visibility = S.ClickThrough ? Visibility.Visible : Visibility.Collapsed };
         more.Children.Add(new Border { Height = 1, Background = UI.Brush(_palette.RowDivider) });
         more.Children.Add(clickable);
@@ -29,7 +29,7 @@ internal sealed partial class SettingsWindow
             if (S.ClickThrough != value) ChangeDev(s => { s.ClickThrough = value; s.ClickThroughByRule = false; });
             more.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
         }, help: Loc.T("开启后，鼠标经过不会展开面板，点击会直接落到下方窗口，适合玩游戏时使用。快捷键在“设置 › 快捷键”中设置。",
-            "When on, the pointer passing over does not expand the panel and clicks go to the window beneath, which suits games. Set shortcuts in Settings › Shortcuts."));
+            "When on, the pointer passing over does not expand the panel and clicks go to the window beneath, which suits games. Set shortcuts in Settings › Shortcuts."), automationId: nameof(S.ClickThrough));
         _clickThroughBox = ((Panel)main).Children.OfType<CheckBox>().FirstOrDefault();
         var group = new StackPanel();
         group.Children.Add(main); group.Children.Add(more);

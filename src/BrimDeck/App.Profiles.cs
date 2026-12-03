@@ -165,7 +165,6 @@ public partial class App
         settings = Profiles.RuleClickThrough(Settings, settings, next);
         if (settings is not null) UpdateSettings(settings);
         else ArrangePanels();
-        _manager?.Refresh(true);
     }
 
     // The displays and their profiles again, after a rule changed them; every panel takes its settings.

@@ -14,9 +14,9 @@ using System.Windows.Media.Imaging;
 using BrimDeck;
 using BrimDeck.Core;
 
-internal static class SettingsParityChecks
+internal static partial class SettingsParityChecks
 {
-    internal static int Run(string? renderDirectory = null, string? builtHost = null, bool lifecycle = false, bool usageDetails = false)
+    internal static int Run(string? renderDirectory = null, string? builtHost = null, bool lifecycle = false, bool usageDetails = false, bool navigationSearch = false)
     {
         var temp = Directory.CreateTempSubdirectory("BrimDeck-settings-parity-");
         string data = Path.Combine(temp.FullName, "data"), install = Path.Combine(temp.FullName, "install"), suffix = Guid.NewGuid().ToString("N");
@@ -47,12 +47,15 @@ internal static class SettingsParityChecks
         {
             try
             {
+                if (navigationSearch) app.Updates = new AppUpdates(new PendingUpdate(), data);
                 app.OpenSettings();
                 var window = app.Windows.OfType<SettingsWindow>().Single();
                 window.UpdateLayout();
+                CheckNavigationOrder(window, builtHost is not null);
                 if (builtHost is not null)
                 {
-                    if(usageDetails)await CaptureUsageDetails(app,window,renderDirectory!,builtHost);
+                    if(navigationSearch)await CheckNavigationSearch(app,window,renderDirectory!);
+                    else if(usageDetails)await CaptureUsageDetails(app,window,renderDirectory!,builtHost);
                     else if(lifecycle)await SettingsLifecycleChecks.Check(app,window);
                     else await CaptureFullSettings(app, window, renderDirectory!, builtHost);
                     app.Shutdown(); return;
@@ -124,13 +127,13 @@ internal static class SettingsParityChecks
                 var search = Find<TextBox>(window, "settings.search");
                 search.Text = "开机";
                 window.UpdateLayout();
-                Check(Find<Button>(window, "settings.general").IsVisible, "legacy Chinese startup search reaches General");
+                Check(Find<Button>(window, "settings.search.result.settings.general.LaunchAtStartup").IsVisible, "Chinese startup search finds the General setting");
                 Check(window.OpenSettingsRoute("settings.expanded", nameof(DeckSettings.MouseWheel)), "core deep link accepts the expanded group");
                 window.UpdateLayout();
                 Check(search.Text.Length == 0 && Find<Button>(window, "settings.expanded").Tag?.ToString() == "Selected",
                     "deep linking clears the search and restores target navigation");
                 app.ShowPluginSettings("settings.expanded", nameof(DeckSettings.MouseWheel));
-                Check(!app.Windows.OfType<PluginManagerWindow>().Any() && Find<Button>(window, "settings.expanded").Tag?.ToString() == "Selected",
+                Check(app.Windows.OfType<SettingsWindow>().Single() == window && Find<Button>(window, "settings.expanded").Tag?.ToString() == "Selected",
                     "stable core routes open the matching main settings group");
 
                 var edited = app.Settings.Copy();
@@ -187,18 +190,12 @@ internal static class SettingsParityChecks
                 SendSettingsHotkey(app);
                 Check(window.WindowState != WindowState.Minimized, "WM_HOTKEY restores minimized main settings");
                 app.ShowPluginManager();
-                var manager = app.Windows.OfType<PluginManagerWindow>().Single();
-                manager.Activate();
-                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-                Check(manager.IsActive, "the independent manager receives focus before the settings gesture");
-                SendSettingsHotkey(app);
-                Check(app.Windows.OfType<SettingsWindow>().Single() == window && window.IsVisible,
-                    "the settings gesture from plugin management reuses the main window");
-                manager.Close();
                 window.Activate();
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                Check(app.Windows.OfType<SettingsWindow>().Single() == window && Find<TextBox>(window, "settings.plugins.filter").IsVisible
+                    && Equals(Find<Button>(window, "settings.plugins").Tag, "Selected"), "opening plugin management reuses the main settings window");
                 SendSettingsHotkey(app);
-                Check(!app.Windows.OfType<SettingsWindow>().Any(), "repeating the gesture closes main settings");
+                Check(!app.Windows.OfType<SettingsWindow>().Any(), "the settings gesture closes the active management page with its window");
 
                 var tray = GetField(app, "_tray") ?? throw new InvalidOperationException("The isolated host did not create its tray callback.");
                 var source = (HwndSource)GetField(tray, "_source")!;
@@ -241,6 +238,29 @@ internal static class SettingsParityChecks
         return app.Run();
     }
 
+    internal static void CheckNavigationOrder(SettingsWindow window, bool full)
+    {
+        string[] core = ["settings.general", "settings.appearance", "settings.expanded", "settings.theme", "settings.hotkeys", "settings.profiles", "settings.plugins"];
+        string[] plugins = ["brimdeck.usage.settings", "brimdeck.usage.prices", "brimdeck.music.settings.style", "brimdeck.music.settings.players",
+            "brimdeck.music.settings.gestures", "brimdeck.monitor.settings.display", "brimdeck.monitor.settings.sensors",
+            "brimdeck.shelf.settings.layout", "brimdeck.shelf.settings.clipboard", "brimdeck.shelf.settings.transfer", "brimdeck.sync.settings",
+            "brimdeck.devices.settings", "brimdeck.notices.settings.general", "brimdeck.notices.settings.apps", "brimdeck.agent.settings",
+            "brimdeck.mail.settings", "brimdeck.agenda.settings", "brimdeck.weather.settings"];
+        var actual = Descendants(window).OfType<Button>().Where(button => button.Style == window.FindResource("SettingsNav"))
+            .Select(AutomationProperties.GetAutomationId).ToArray();
+        Check(actual.SequenceEqual(core.Concat(full ? plugins : []).Append("settings.about")),
+            $"The {(full ? "full" : "empty")} sidebar starts with the seven ordered host pages, then registered plugin pages, then About. Actual: {string.Join(", ", actual)}");
+        var nav = (Panel)Find<ScrollViewer>(window, "settings.navigationScroll").Content;
+        var headings = nav.Children.OfType<TextBlock>().Select(text => text.Text).ToArray();
+        string[] expectedHeadings = full
+            ? [Loc.T("宿主核心", "Host core"), Loc.T("插件设置", "Plugin settings"), Loc.T("AI 用量", "AI usage"),
+                Loc.T("音乐", "Music"), Loc.T("系统监控", "System monitor"), Loc.T("中转站", "Shelf"),
+                Loc.T("设备电量", "Device batteries"), Loc.T("通知", "Notices"), Loc.T("计划", "Planner")]
+            : [Loc.T("宿主核心", "Host core")];
+        Check(headings.SequenceEqual(expectedHeadings),
+            $"The middle list retains the registered sections in order and hides the plugin group on an empty host. Actual: {string.Join(", ", headings)}");
+    }
+
     private static object? GetField(object owner, string name) => owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner);
 
     private static async Task CaptureFullSettings(App app, SettingsWindow window, string output, string builtHost)
@@ -259,13 +279,13 @@ internal static class SettingsParityChecks
                 app.ShowPluginSettings("legacy:" + index);
                 await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                 await Task.Delay(80); window.UpdateLayout();
-                if (app.Windows.OfType<PluginManagerWindow>().Any()) throw new InvalidOperationException("Legacy route opened plugin manager");
+                if (app.Windows.OfType<SettingsWindow>().Single() != window || Equals(Find<Button>(window, "settings.plugins").Tag, "Selected"))
+                    throw new InvalidOperationException("Legacy route missed its page in the original settings window");
                 Render(window, Path.Combine(output, $"settings-{index:00}-{pages[index]}.png"));
             }
             catch (Exception error)
             {
                 failures.Add($"legacy:{index} {pages[index]}: {error}"); Console.Error.WriteLine(failures[^1]);
-                foreach (var manager in app.Windows.OfType<PluginManagerWindow>().ToArray()) manager.Close();
             }
         }
         File.WriteAllText(Path.Combine(output, "candidate-render-metadata.json"), System.Text.Json.JsonSerializer.Serialize(new

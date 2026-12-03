@@ -28,6 +28,7 @@ internal static class ThemeParityChecks
         foreach (string id in File.ReadAllLines(Path.Combine(Repository(), "plugins", "official.txt")).Where(line => line.StartsWith("brimdeck.")))
             settings.SetPluginEnabled(id.Trim(), id.Trim() == "brimdeck.themes");
         settings.PanelTheme = "parity";
+        settings.Language = Loc.Chinese;
         store.Save(settings);
         var app = new App(data, install, Guid.NewGuid().ToString("N")) { Offline = true };
         app.InitializeComponent();
@@ -42,10 +43,12 @@ internal static class ThemeParityChecks
                 window.UpdateLayout();
                 var search = Find<TextBox>(window, "settings.search");
                 search.Text = "colors";
-                Check(All(window).OfType<Button>().Any(button => AutomationProperties.GetAutomationId(button) == "settings.theme"), "English theme search works in Chinese navigation");
+                window.UpdateLayout();
+                Check(All(window).OfType<Button>().Any(button => AutomationProperties.GetAutomationId(button) == "settings.search.result.settings.theme"), "English theme search works in Chinese navigation");
                 search.Text = "配色";
-                Check(All(window).OfType<Button>().Any(button => AutomationProperties.GetAutomationId(button) == "settings.theme")
-                    && !All(window).OfType<Button>().Any(button => AutomationProperties.GetAutomationId(button) == "brimdeck.themes.settings"),
+                window.UpdateLayout();
+                Check(All(window).OfType<Button>().Any(button => AutomationProperties.GetAutomationId(button) == "settings.search.result.settings.theme")
+                    && !All(window).OfType<Button>().Any(button => AutomationProperties.GetAutomationId(button) == "settings.search.result.brimdeck.themes.settings"),
                     "legacy theme terms reach the original mixed page without a duplicate package page");
                 app.ShowPluginSettings("brimdeck.themes.settings");
                 Check(All(window).OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "settings.theme").Tag?.ToString() == "Selected",
@@ -75,6 +78,11 @@ internal static class ThemeParityChecks
                 Check(All(previewToggle).OfType<IslandBorder>().Any(border => border.Gradient is LinearGradientBrush), "theme preview renders its surface gradient on the original island scene");
                 var appColor = Find<TextBox>(window, "theme.app.codex");
                 appColor.Text = "#AABBCC";
+                search.Text = "startup";
+                window.UpdateLayout();
+                Check(Find<TextBox>(window, "theme.app.codex") == appColor && appColor.Text == "#AABBCC",
+                    "Global search preserves the open theme editor and its unsaved color draft");
+                search.Clear();
                 var foreground = Find<TextBox>(window, "theme.color.textPrimary");
                 string previousForeground = foreground.Text;
                 Find<TextBox>(window, "theme.color.surface").Text = "#F0F0F0";

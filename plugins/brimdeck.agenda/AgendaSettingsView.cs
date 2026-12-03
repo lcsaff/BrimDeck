@@ -159,8 +159,10 @@ internal sealed partial class AgendaSettingsView
     private FrameworkElement RemindRow(string title, bool allDay, int? value, Action<int?> choose)
     {
         List<int?> choices = [null, .. AgendaReminders.Choices(allDay).Select(minutes => (int?)minutes)];
-        return Row(title, ProfileCombo(title, [.. choices.Select(choice => AgendaReminders.Text(choice, allDay))], Math.Max(0, choices.IndexOf(value)),
-            index => choose(choices[index]), 200));
+        var editor = ProfileCombo(title, [.. choices.Select(choice => AgendaReminders.Text(choice, allDay))], Math.Max(0, choices.IndexOf(value)),
+            index => choose(choices[index]), 200);
+        AutomationProperties.SetAutomationId(editor, allDay ? "agenda.remindAllDay" : "agenda.remindTimed");
+        return Row(title, editor);
     }
 
     // agenda.json: where it is, and copies of it out and in. Without the planner's data (the README renderer) the buttons are off.
@@ -175,6 +177,7 @@ internal sealed partial class AgendaSettingsView
             string file = agenda.FilePath;
             OpenFolder(Path.GetDirectoryName(file)!, File.Exists(file) ? file : null);
         });
+        AutomationProperties.SetAutomationId(open, "agenda.data");
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         buttons.Children.Add(Action(Loc.T("导出…", "Export…"), ExportAgenda));
         var import = Action(Loc.T("导入…", "Import…"), ImportAgenda); import.Margin = new Thickness(6, 0, 0, 0);

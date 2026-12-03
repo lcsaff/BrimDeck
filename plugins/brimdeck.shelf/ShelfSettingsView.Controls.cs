@@ -68,6 +68,9 @@ internal sealed partial class ShelfSettingsView:StackPanel
         var length = MusicChoice(Loc.T("保存时长", "Keep for"), S.ClipboardKeepFor, [.. Enum.GetValues<HistoryLength>().Select(value => (value, LengthName(value)))],
             value => { Change(s => s.ClipboardKeepFor = value); ShowPage(_page); }, enabled: S.ClipboardKeepHistory, width: 216,
             help: Loc.T("从最后一次复制起计算。", "Counted from the last copy."));
+        AutomationProperties.SetAutomationId(record, nameof(S.ClipboardRecord));
+        AutomationProperties.SetAutomationId(keep, nameof(S.ClipboardKeepHistory));
+        AutomationProperties.SetAutomationId(length, nameof(S.ClipboardKeepFor));
         Group(record, _excludedHost = new Border { Child = ExcludedAppsContent() }, keep, length);
         Group(Toggle(Loc.T("单击只复制，不粘贴", "Click copies only"), S.ClipboardClickCopyOnly, value => Change(s => s.ClipboardClickCopyOnly = value),
             help: Loc.T("开启后，单击一条记录只复制，不粘贴到当前窗口。右键菜单仍可粘贴。",

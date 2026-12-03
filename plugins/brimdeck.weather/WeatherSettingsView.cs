@@ -60,6 +60,7 @@ internal sealed partial class WeatherSettingsView
         });
         var cityRows = new StackPanel();
         var add = ActionButton(Loc.T("添加城市", "Add city"), ShowAddCity);
+        System.Windows.Automation.AutomationProperties.SetAutomationId(add, "weather.addCity");
         add.Style = (Style)FindResource("SettingsOutlineButton");
         add.HorizontalAlignment = HorizontalAlignment.Left;
         var addRow = new Border { Child = add, Padding = new Thickness(0, 10, 0, 10) };

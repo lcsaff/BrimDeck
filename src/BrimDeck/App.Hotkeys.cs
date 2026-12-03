@@ -124,7 +124,7 @@ public partial class App
 
     private void ToggleSettingsFromHotkey()
     {
-        if (_settingsWindow is { WindowState: not System.Windows.WindowState.Minimized } open && _manager?.IsActive != true) open.Close();
+        if (_settingsWindow is { WindowState: not System.Windows.WindowState.Minimized } open) open.Close();
         else OpenSettings();
     }
 

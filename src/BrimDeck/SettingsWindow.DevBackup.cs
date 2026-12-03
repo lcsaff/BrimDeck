@@ -20,10 +20,16 @@ internal sealed partial class SettingsWindow
     private void BackupSettings()
     {
         SectionTitle(Loc.T("备份", "Backup"));
-        Button Action(string text, Action action) { var button = ActionButton(text, action); button.Style = (Style)FindResource("SettingsOutlineButton"); return button; }
-        Group(Row(Loc.T("导出配置", "Export settings"), Action(Loc.T("导出…", "Export…"), ExportBackup)),
-            Row(Loc.T("导入配置", "Import settings"), Action(Loc.T("导入…", "Import…"), ImportBackup)),
-            Row(Loc.T("数据文件夹", "Data folder"), Action(Loc.T("打开", "Open"), () => OpenFolder(_app.Store.DirectoryPath))));
+        Button Action(string id, string text, Action action)
+        {
+            var button = ActionButton(text, action);
+            button.Style = (Style)FindResource("SettingsOutlineButton");
+            AutomationProperties.SetAutomationId(button, id);
+            return button;
+        }
+        Group(Row(Loc.T("导出配置", "Export settings"), Action("settings.backup.export", Loc.T("导出…", "Export…"), ExportBackup)),
+            Row(Loc.T("导入配置", "Import settings"), Action("settings.backup.import", Loc.T("导入…", "Import…"), ImportBackup)),
+            Row(Loc.T("数据文件夹", "Data folder"), Action("settings.backup.folder", Loc.T("打开", "Open"), () => OpenFolder(_app.Store.DirectoryPath))));
     }
 
     private void OpenFolder(string folder, string? select = null)

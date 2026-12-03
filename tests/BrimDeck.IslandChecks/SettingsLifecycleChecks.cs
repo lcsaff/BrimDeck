@@ -44,7 +44,9 @@ internal static class SettingsLifecycleChecks
             }
             app.ShowPluginSettings("legacy:"+page,null);window.UpdateLayout();await Idle();
             Assert(!runtime.Plugins.Any(plugin=>plugin.Error is not null),"legacy:"+page+" builds real plugin controls without runtime view errors");
-            Assert(app.Windows.OfType<SettingsWindow>().Single()==window&&!app.Windows.OfType<PluginManagerWindow>().Any(),"legacy:"+page+" stays in the original main settings window");
+            Assert(app.Windows.OfType<SettingsWindow>().Single()==window
+                && !Walk(window).OfType<Button>().Any(button => AutomationProperties.GetAutomationId(button)=="settings.plugins" && Equals(button.Tag,"Selected")),
+                "legacy:"+page+" stays on its settings page in the original main window");
             if(Walk(window).OfType<Button>().SingleOrDefault(button=>AutomationProperties.GetAutomationId(button)=="settings.reset") is{} reset)
             {
                 var positive=app.Dispatcher.InvokeAsync(()=>

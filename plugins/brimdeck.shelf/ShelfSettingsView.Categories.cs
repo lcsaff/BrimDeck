@@ -65,6 +65,7 @@ internal sealed partial class ShelfSettingsView
         Target.Children.Add(new Border { Child = list, BorderBrush = UI.Brush(Divider), BorderThickness = new Thickness(0, 1, 0, 0) });
         var add = AddLink(Loc.T("新建分类", "New category"), () => AddCategory(side));
         add.Margin = new Thickness(0, 6, 0, 26);
+        AutomationProperties.SetAutomationId(add, side == ShelfSide.Clipboard ? "shelf.clipboard.category" : "shelf.transfer.category");
         AutomationProperties.SetName(add, side == ShelfSide.Clipboard ? Loc.T("新建剪贴板分类", "New clipboard category") : Loc.T("新建文件中转分类", "New file transfer category"));
         Target.Children.Add(add);
     }

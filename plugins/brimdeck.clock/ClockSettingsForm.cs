@@ -35,7 +35,9 @@ internal sealed class ClockSettingsForm(DesktopViewRequest request, ClockAppeara
         var panel = new StackPanel();
         if (compact is "notch" or "capsule")
         {
-            panel.Children.Add(VisibilityControls(compact));
+            var visibility = VisibilityControls(compact);
+            AutomationProperties.SetAutomationId(visibility, "clock.visibility");
+            panel.Children.Add(visibility);
             return panel;
         }
         panel.Children.Add(VisibilityControls("notch"));

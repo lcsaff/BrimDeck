@@ -120,13 +120,13 @@ internal sealed partial class SettingsWindow
             actions.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(actions, 1); header.Children.Add(actions);
             var panel = new StackPanel(); panel.Children.Add(header); panel.Children.Add(progress); panel.Children.Add(error); panel.Children.Add(noteScroll);
             panel.Children.Add(new Border { Height = 1, Background = UI.Brush(_palette.RowDivider) });
-            panel.Children.Add(Toggle(Loc.T("自动检查更新", "Check for updates automatically"), updates.AutoCheck, value => updates.AutoCheck = value));
+            panel.Children.Add(Toggle(Loc.T("自动检查更新", "Check for updates automatically"), updates.AutoCheck, value => updates.AutoCheck = value, automationId: "settings.updates.auto"));
             panel.Children.Add(Toggle(Loc.T("接收测试版更新", "Receive beta updates"), updates.Beta, value =>
             {
                 updates.Beta = value;
                 if (value) _ = updates.CheckAsync(true, _app.Lifetime.Token);
             }, help: Loc.T("接收正式版更新的同时，也接收测试版更新。测试版可能不够稳定。",
-                "Receives beta updates as well as releases. Betas may be less stable.")));
+                "Receives beta updates as well as releases. Betas may be less stable."), automationId: "settings.updates.beta"));
             root = panel;
         }
         else

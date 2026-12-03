@@ -15,7 +15,7 @@ using System.Windows.Media;
 namespace BrimDeck.Transfer;
 
 public sealed partial class ShelfPlugin : IOfficialPlugin, IDesktopSettingsValidator, ICompactVisibility, IDesktopBinding, IShelfDesktop,
-    IDesktopViewFactory, IDesktopToolbarContent, IDesktopDropContribution, IDesktopSettingsPlacement, IDesktopSettingsPages, IDisposable
+    IDesktopViewFactory, IDesktopToolbarContent, IDesktopDropContribution, IDesktopSettingsPlacement, IDesktopSettingsPages, IDesktopSettingsSearch, IDisposable
 {
     private const string SettingsId = "brimdeck.shelf.settings";
 
@@ -28,6 +28,16 @@ public sealed partial class ShelfPlugin : IOfficialPlugin, IDesktopSettingsValid
             new(SettingsId + ".layout", "页面布局", "Page layout", "layout", ["legacy:17"]),
             new(SettingsId + ".clipboard", "剪贴板", "Clipboard", "clipboard", ["legacy:13"]),
             new(SettingsId + ".transfer", "文件中转", "File transfer", "transfer", ["legacy:14"])
+        ] : [];
+
+    IReadOnlyList<DesktopSettingsSearchItem> IDesktopSettingsSearch.SettingsSearchItems(string contributionId) =>
+        contributionId == SettingsId ?
+        [
+            new(SettingsId + ".clipboard", "记录剪贴板", "Record the clipboard", nameof(DeckSettings.ClipboardRecord)),
+            new(SettingsId + ".clipboard", "退出后保留历史", "Keep history after exit", nameof(DeckSettings.ClipboardKeepHistory)),
+            new(SettingsId + ".clipboard", "保存时长", "Keep for", nameof(DeckSettings.ClipboardKeepFor), "历史记录 clipboard history retention"),
+            new(SettingsId + ".clipboard", "新建剪贴板分类", "New clipboard category", "shelf.clipboard.category"),
+            new(SettingsId + ".transfer", "新建文件中转分类", "New file transfer category", "shelf.transfer.category")
         ] : [];
 
     void IDesktopSettingsValidator.Validate(BrimDeck.Core.DeckSettings settings)

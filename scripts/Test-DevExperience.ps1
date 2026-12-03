@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string]$EvidenceDirectory,
     [string]$DotNetPath = 'dotnet',
     [string[]]$Modes = @('toolbar-integration', 'notice-questions', 'notice-focus', 'notice-addon-host',
-        'full-settings-render', 'settings-lifecycle', 'theme-parity', 'music-render', 'attention-render',
+        'full-settings-render', 'settings-lifecycle', 'settings-navigation-search', 'theme-parity', 'music-render', 'attention-render',
         'panel-render', 'search-motion-render', 'prompt-motion-render', 'prompt-lease', 'native-wheel')
 )
 $ErrorActionPreference = 'Stop'

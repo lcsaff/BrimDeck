@@ -71,7 +71,19 @@ internal static class BusinessFixtureChecks
                     app.ShowPluginSettings("counter.settings");
                     var window = app.Windows.OfType<SettingsWindow>().Single();
                     Button ById(string id) => Descendants(window).OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == id);
+                    app.ShowPluginSettings("counter.settings.details");
                     await Settle();
+                    Check("a hidden standalone settings page opens by deep link with its own title and editor",
+                        Descendants(window).OfType<TextBlock>().Any(text => text.IsVisible && text.Text == "Counter details")
+                        && Descendants(window).OfType<TextBox>().Any(box => box.IsVisible && AutomationProperties.GetAutomationId(box) == "counter.details.editor")
+                        && !Descendants(window).OfType<Button>().Any(button => AutomationProperties.GetAutomationId(button) == "counter.settings.details"));
+                    var search = Descendants(window).OfType<TextBox>().Single(box => AutomationProperties.GetAutomationId(box) == "settings.search");
+                    search.Text = "Counter settings";
+                    window.UpdateLayout();
+                    ById("settings.search.result.counter.settings").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Settle();
+                    Check("a plugin with no search metadata is searchable by its registered page title",
+                        search.Text.Length == 0 && Equals(ById("counter.settings").Tag, "Selected"));
                     var save = ById("counter.save");
                     if (mode == "install")
                     {
@@ -79,6 +91,8 @@ internal static class BusinessFixtureChecks
                         Check("contributed settings save through the profile store", (string?)PluginSettings.Read(app.Settings, plugin, app.Settings.CurrentProfile)["label"] == "Saved counter label");
                     }
                     else Check("the plugin reads its saved setting after restart", Equals(save.Content, "Saved counter label"));
+                    app.ShowPluginManager();
+                    await Settle();
                     Check("contributed command is reachable", ById("counter.inspect") != null);
                     ById("settings.appearance").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     window.UpdateLayout();

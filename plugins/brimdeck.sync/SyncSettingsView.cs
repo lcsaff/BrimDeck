@@ -52,6 +52,7 @@ internal sealed partial class SyncSettingsView
         var box = new TextBox { Style = (Style)FindResource("SettingsField"), Height = 30, Padding = new Thickness(10, 0, 10, 0), FontSize = 12.5, Width = 240, MaxLength = 48,
             Text = service.Accounts.DeviceName, VerticalContentAlignment = VerticalAlignment.Center, IsEnabled = service.CanRename, Opacity = service.CanRename ? 1 : 0.5 };
         AutomationProperties.SetName(box, Loc.T("本机名称", "This device's name"));
+        AutomationProperties.SetAutomationId(box, "sync.deviceName");
         void Commit()
         {
             string name = box.Text.Trim();
@@ -87,6 +88,7 @@ internal sealed partial class SyncSettingsView
         };
 
         var action = ActionButton(connected ? disconnect : connect, () => { });
+        AutomationProperties.SetAutomationId(action, "sync." + kind);
         action.Style = (Style)FindResource("SettingsOutlineButton"); action.VerticalAlignment = VerticalAlignment.Top;
         AutomationProperties.SetName(action, title + " · " + (connected ? disconnect : connect));
         action.Click += async (_, _) =>

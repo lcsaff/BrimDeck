@@ -105,10 +105,11 @@ internal static class ClockReleaseChecks
             var window = OpenAppearance(app);
             Check(!HasClockSettings(window), "both original settings groups exist before clock is installed");
             Click(Find<Button>(window, "settings.plugins"));
-            var manager = app.Windows.OfType<PluginManagerWindow>().Single();
-            manager.UpdateLayout();
-            Check(Find<Button>(manager, Package + ".import").IsEnabled, "the independent manager exposes an enabled ZIP import action");
+            window.UpdateLayout();
+            Check(app.Windows.OfType<SettingsWindow>().Single() == window && Find<Button>(window, Package + ".import").IsEnabled,
+                "the embedded manager exposes the enabled ZIP import action in the original window");
             await app.InstallPluginPackageAsync(Package, zip);
+            OpenAppearance(app);
             Check(runtime.Plugins.Single().Status == PluginStatus.Active && HasClockSettings(window), "only the clock ZIP activates and adds both controls");
 
             if (mode == "clock-upgrade")

@@ -94,6 +94,7 @@ internal sealed partial class MailSettingsView
         note.TextWrapping = TextWrapping.Wrap; note.TextAlignment = TextAlignment.Center; note.MaxWidth = 340; note.Margin = new Thickness(0, 6, 0, 0);
         panel.Children.Add(note);
         var add = ActionButton(Loc.T("添加邮箱", "Add mailbox"), () => ShowMailDialog(null), true);
+        AutomationProperties.SetAutomationId(add, "mail.addMailbox");
         add.HorizontalAlignment = HorizontalAlignment.Center; add.MinWidth = 96; add.Padding = new Thickness(14, 6, 14, 6); add.Margin = new Thickness(0, 18, 0, 0);
         panel.Children.Add(add);
         return panel;

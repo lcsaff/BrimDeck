@@ -41,21 +41,27 @@ internal sealed partial class SettingsWindow
         Group([.. new[] { HotkeyKind.ClickThrough, HotkeyKind.HoldClickThrough, HotkeyKind.OpenSettings, HotkeyKind.NextProfile }.Select(HotkeyRow)]);
     }
 
-    private static string HotkeyTitle(HotkeyKind kind) => kind switch
+    private static string HotkeyTitle(HotkeyKind kind)
     {
-        HotkeyKind.Hide => Loc.T("隐藏/显示刘海、胶囊或指示条", "Hide/show notch, capsule or bar"),
-        HotkeyKind.Expand => Loc.T("展开/收起面板", "Expand/collapse panel"),
-        HotkeyKind.Resize => Loc.T("调整面板大小", "Resize panel"),
-        HotkeyKind.Move => Loc.T("移动刘海、胶囊或指示条", "Move notch, capsule or bar"),
-        HotkeyKind.ClickThrough => Loc.T("开启/关闭鼠标穿透", "Mouse pass-through on/off"),
-        HotkeyKind.HoldClickThrough => Loc.T("临时鼠标穿透", "Temporary mouse pass-through"),
-        HotkeyKind.OpenSettings => Loc.T("打开/关闭设置", "Open/close settings"),
-        HotkeyKind.Refresh => Loc.T("立即同步用量", "Sync usage now"),
-        HotkeyKind.CycleStyle => Loc.T("切换刘海、胶囊或指示条", "Switch notch, capsule or bar"),
-        HotkeyKind.LineStyle => Loc.T("切换指示条与刘海或胶囊", "Switch between bar and notch or capsule"),
-        HotkeyKind.NextProfile => Loc.T("切换到下一个配置", "Switch to the next profile"),
-        HotkeyKind.Notices => Loc.T("打开通知", "Open notices"),
-        _ => Loc.T($"展开/收起第 {PagePlace(kind) + 1} 个页面", $"Expand/collapse page {PagePlace(kind) + 1}")
+        var (title, titleEn) = HotkeyLabels(kind);
+        return Loc.T(title, titleEn);
+    }
+
+    private static (string Title, string TitleEn) HotkeyLabels(HotkeyKind kind) => kind switch
+    {
+        HotkeyKind.Hide => ("隐藏/显示刘海、胶囊或指示条", "Hide/show notch, capsule or bar"),
+        HotkeyKind.Expand => ("展开/收起面板", "Expand/collapse panel"),
+        HotkeyKind.Resize => ("调整面板大小", "Resize panel"),
+        HotkeyKind.Move => ("移动刘海、胶囊或指示条", "Move notch, capsule or bar"),
+        HotkeyKind.ClickThrough => ("开启/关闭鼠标穿透", "Mouse pass-through on/off"),
+        HotkeyKind.HoldClickThrough => ("临时鼠标穿透", "Temporary mouse pass-through"),
+        HotkeyKind.OpenSettings => ("打开/关闭设置", "Open/close settings"),
+        HotkeyKind.Refresh => ("立即同步用量", "Sync usage now"),
+        HotkeyKind.CycleStyle => ("切换刘海、胶囊或指示条", "Switch notch, capsule or bar"),
+        HotkeyKind.LineStyle => ("切换指示条与刘海或胶囊", "Switch between bar and notch or capsule"),
+        HotkeyKind.NextProfile => ("切换到下一个配置", "Switch to the next profile"),
+        HotkeyKind.Notices => ("打开通知", "Open notices"),
+        _ => ($"展开/收起第 {PagePlace(kind) + 1} 个页面", $"Expand/collapse page {PagePlace(kind) + 1}")
     };
 
     // The hide, expand and page shortcuts need none: their names say it.
@@ -111,6 +117,7 @@ internal sealed partial class SettingsWindow
             FocusVisualStyle = (Style)FindResource("SettingsFocus")
         };
         Grid.SetColumnSpan(box, 2);
+        AutomationProperties.SetAutomationId(box, "hotkey." + kind);
         AutomationProperties.SetName(box, arrows ? Loc.T(title + "的其他修饰键", "Other modifiers of " + title) : title);
         var cross = new Path { Data = System.Windows.Media.Geometry.Parse("M 1,1 L 9,9 M 9,1 L 1,9"), StrokeThickness = 1.3, Width = 10, Height = 10 };
         cross.SetBinding(Shape.StrokeProperty, new Binding(nameof(Control.Foreground)) { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Button), 1) });

@@ -6,7 +6,7 @@ using BrimDeck.PluginContracts;
 
 namespace BrimDeck.Themes;
 
-public sealed partial class ThemePlugin : IOfficialPlugin, IDesktopBinding, IDesktopViewFactory, IDesktopSettingsPlacement, IDesktopSettingsPages, IDesktopSettingsReset
+public sealed partial class ThemePlugin : IOfficialPlugin, IDesktopBinding, IDesktopViewFactory, IDesktopSettingsPlacement, IDesktopSettingsPages, IDesktopSettingsReset, IDesktopSettingsSearch
 {
     private const string SettingsId = "brimdeck.themes.settings";
     private IDesktopPlatform? _desktop;
@@ -22,6 +22,13 @@ public sealed partial class ThemePlugin : IOfficialPlugin, IDesktopBinding, IDes
         contributionId == SettingsId ? [new("settings.theme", "themes")] : [];
 
     public IReadOnlyList<DesktopSettingsPage> SettingsPages(string contributionId) => [];
+
+    public IReadOnlyList<DesktopSettingsSearchItem> SettingsSearchItems(string contributionId) => contributionId == SettingsId ?
+        [
+            new("settings.theme", "重新加载", "Reload", "theme.reload", "刷新主题 reload themes"),
+            new("settings.theme", "主题制作指南", "Theme guide", "theme.guide"),
+            new("settings.theme", "打开主题文件夹", "Open themes folder", "theme.folder")
+        ] : [];
 
     public void Activate(IPluginContext context)
     {

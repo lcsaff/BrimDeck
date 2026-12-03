@@ -3,7 +3,11 @@
   "name": "系统监控",
   "nameEn": "Monitor",
   "version": "1.0.0",
-  "settingsAliases": {"legacy:9":"brimdeck.monitor.settings","legacy:10":"brimdeck.monitor.settings"},
+  "settingsAliases": {
+    "legacy:9":"brimdeck.monitor.settings","legacy:10":"brimdeck.monitor.settings",
+    "brimdeck.monitor.settings.display": "brimdeck.monitor.settings",
+    "brimdeck.monitor.settings.sensors": "brimdeck.monitor.settings"
+  },
   "dataPaths": ["sensor-stops.json","sensor-pending.json"],
   "minHostVersion": "1.4.0",
   "maxHostVersion": "1.4.0",

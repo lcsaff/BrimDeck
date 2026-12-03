@@ -6,7 +6,7 @@ using BrimDeck.DesktopContracts;
 using BrimDeck.PluginContracts;
 
 // This package is built only for the independent-business acceptance run.
-public sealed class Counter : IOfficialPlugin, IDesktopViewFactory, IDesktopSettingsPlacement, IPluginViews, IPluginCommands
+public sealed class Counter : IOfficialPlugin, IDesktopViewFactory, IDesktopSettingsPlacement, IDesktopSettingsPages, IPluginViews, IPluginCommands
 {
     private IPluginContext _context = null!;
     private long _ticks;
@@ -35,6 +35,12 @@ public sealed class Counter : IOfficialPlugin, IDesktopViewFactory, IDesktopSett
             return marker;
         }
         if (id != "counter.settings") return null;
+        if (request.Group == "details")
+        {
+            var editor = new TextBox();
+            AutomationProperties.SetAutomationId(editor, "counter.details.editor");
+            return editor;
+        }
         var button = new Button { Content = _publishedLabel ?? request.Options["label"]?.GetValue<string>() ?? "Save counter label" };
         AutomationProperties.SetAutomationId(button, "counter.save");
         button.Click += (_, _) => _context.WriteSettings(request.ProfileId, new JsonObject { ["label"] = "Saved counter label" });
@@ -49,6 +55,13 @@ public sealed class Counter : IOfficialPlugin, IDesktopViewFactory, IDesktopSett
 
     public IReadOnlyList<DesktopSettingsPlacement> SettingsPlacements(string contributionId) =>
         contributionId == "counter.settings" ? [new("settings.appearance", "notch", 20)] : [];
+
+    public IReadOnlyList<DesktopSettingsPage> SettingsPages(string contributionId) =>
+        contributionId == "counter.settings" ?
+        [
+            new("counter.settings", "计数器设置", "Counter settings", "page", []),
+            new("counter.settings.details", "计数器详情", "Counter details", "details", [], ShowInNavigation: false)
+        ] : [];
 
     public void VisibilityChanged(PluginView view)
     {

@@ -9,8 +9,13 @@ using BrimDeck.PluginContracts;
 
 namespace BrimDeck.DevicesPlugin;
 
-public sealed partial class DevicesPlugin : IOfficialPlugin, IDesktopSettingsValidator, ICompactVisibility, IPluginImportNotes, IDesktopBinding, IPluginViews, IDevicesDesktop, IDesktopViewFactory, IDesktopSettingsNavigationSection, IDisposable
+public sealed partial class DevicesPlugin : IOfficialPlugin, IDesktopSettingsValidator, ICompactVisibility, IPluginImportNotes, IDesktopBinding, IPluginViews, IDevicesDesktop, IDesktopViewFactory, IDesktopSettingsNavigationSection, IDesktopSettingsSearch, IDisposable
 {
+    public IReadOnlyList<DesktopSettingsSearchItem> SettingsSearchItems(string contributionId) => contributionId == Id + ".settings" ?
+        [
+            new(contributionId, "设备规则", "Device rules", "devices.rules", "电量 充电 告警 warning battery charging")
+        ] : [];
+
     DesktopSettingsNavigationSection? IDesktopSettingsNavigationSection.SettingsNavigationSection(string contributionId) =>
         contributionId == Id + ".settings" ? new(Id, "设备电量", "Device batteries") : null;
 

@@ -122,6 +122,7 @@ internal sealed partial class SettingsWindow
         var count = TextLine(n == 0 ? Loc.T("未添加", "None") : Loc.T($"{n} 个应用", n == 1 ? "1 app" : $"{n} apps"), 12, TextTertiary);
         count.VerticalAlignment = VerticalAlignment.Center; count.Margin = new Thickness(0, 0, 12, 0);
         var add = AddAppButton(Loc.T("添加应用程序规则", "Add an app rule"), ExceptionMenu);
+        System.Windows.Automation.AutomationProperties.SetAutomationId(add, "settings.general.appRules");
         var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         controls.Children.Add(count); controls.Children.Add(add);
         var header = new Grid { MinHeight = 44, Background = Brushes.Transparent };

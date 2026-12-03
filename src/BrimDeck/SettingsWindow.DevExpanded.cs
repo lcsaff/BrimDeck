@@ -54,7 +54,7 @@ internal sealed partial class SettingsWindow
         Group(Row(Loc.T("每次打开时显示", "Page shown on opening"), start, help: () => Loc.T("可以记住上次停留的页面、按鼠标所在区段选择页面，或每次打开指定的页面。",
                 "Keep the last viewed page, follow the part under the pointer, or always open a chosen page.")),
             Toggle(Loc.T("右键点击打开设置", "Right-click opens settings"), S.RightClickSettings, value => ChangeDev(next => next.RightClickSettings = value),
-                help: Loc.T("在展开的面板上右键点击可打开设置。", "Right-click the expanded panel to open settings.")),
+                help: Loc.T("在展开的面板上右键点击可打开设置。", "Right-click the expanded panel to open settings."), automationId: nameof(S.RightClickSettings)),
             MouseWheelRow(), ExpandPlaceRow());
         var placed = new StackPanel();
         AddPlacedForms(placed, registrations, "settings.expanded", "expanded");

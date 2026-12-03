@@ -10,7 +10,9 @@ public partial class App
     private PluginPackageStore _packageStore = null!;
     internal IReadOnlyDictionary<string, OfficialPackage> OfficialCatalog { get; private set; } = new Dictionary<string, OfficialPackage>();
     internal IReadOnlyList<PackageStatus> PackageStatuses { get; private set; } = [];
-    internal bool PackageOperationRunning { get; private set; }
+    internal enum PackageAction { Install, Remove, Enable, Disable }
+    internal (string Id, PackageAction Action)? RunningPackage { get; private set; }
+    internal bool PackageOperationRunning => RunningPackage.HasValue;
     private readonly Dictionary<string, string> _operationErrors = new(StringComparer.Ordinal);
     internal string? PackageOperationError(string id) => _operationErrors.GetValueOrDefault(id);
 
@@ -40,14 +42,14 @@ public partial class App
         return _writing;
     }
 
-    internal Task InstallPluginPackageAsync(string id, string? archive = null) => ManagePackageAsync(id, async () =>
+    internal Task InstallPluginPackageAsync(string id, string? archive = null) => ManagePackageAsync(id, PackageAction.Install, async () =>
     {
         if (Plugins!.Plugins.Any(p => p.Id == id)) return;
         var definition = await Task.Run(() => _packageStore.Install(id, archive));
         await Plugins.AddPackageAsync(definition, Settings.IsPluginEnabled(id));
     }, packageFiles: true);
 
-    internal Task RemovePluginPackageAsync(string id, bool clearData) => ManagePackageAsync(id, async () =>
+    internal Task RemovePluginPackageAsync(string id, bool clearData) => ManagePackageAsync(id, PackageAction.Remove, async () =>
     {
         await Task.Run(() => _packageStore.BeginRemoval(id, clearData));
         await Plugins!.RemovePackageAsync(id);
@@ -57,15 +59,15 @@ public partial class App
 
     internal bool PackageRemovalPending(string id) => PackageStatuses.Any(p => p.Id == id && p.Removing);
 
-    private async Task ManagePackageAsync(string id, Func<Task> operation, bool packageFiles = false)
+    private async Task ManagePackageAsync(string id, PackageAction action, Func<Task> operation, bool packageFiles = false)
     {
         await _pluginOperations.WaitAsync();
         try
         {
             if (Exiting) return;
-            PackageOperationRunning = true;
+            RunningPackage = (id, action);
             _operationErrors.Remove(id);
-            _manager?.Refresh(true);
+            _settingsWindow?.RefreshPluginManagement();
             await operation();
         }
         catch (Exception error) when (error is not OutOfMemoryException)
@@ -76,9 +78,9 @@ public partial class App
         finally
         {
             UpdatePackageStatuses();
-            PackageOperationRunning = false;
+            RunningPackage = null;
             _pluginOperations.Release();
-            if (!Exiting) _manager?.Refresh(true);
+            if (!Exiting) _settingsWindow?.RefreshPluginManagement();
         }
     }
 

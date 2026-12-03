@@ -3,7 +3,12 @@
   "name": "音乐与歌词",
   "nameEn": "Music and lyrics",
   "version": "1.0.0",
-  "settingsAliases": {"legacy:5":"brimdeck.music.settings","legacy:6":"brimdeck.music.settings","legacy:15":"brimdeck.music.settings"},
+  "settingsAliases": {
+    "legacy:5":"brimdeck.music.settings","legacy:6":"brimdeck.music.settings","legacy:15":"brimdeck.music.settings",
+    "brimdeck.music.settings.style": "brimdeck.music.settings",
+    "brimdeck.music.settings.players": "brimdeck.music.settings",
+    "brimdeck.music.settings.gestures": "brimdeck.music.settings"
+  },
   "dataPaths": ["apple-music-lyrics.json"],
   "minHostVersion": "1.4.0",
   "maxHostVersion": "1.4.0",

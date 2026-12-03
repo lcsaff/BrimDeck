@@ -31,11 +31,15 @@ internal sealed partial class SettingsWindow : Window, IKeepsAppFonts
 
     internal void OpenUpdates()
     {
-        ShowSettingsPage("settings.about");
+        OpenSettingsRoute("settings.about", null);
         _aboutUpdateView?.Root.BringIntoView();
     }
 
     private readonly StackPanel _navigation = new() { Margin = new Thickness(8, 4, 4, 12) };
+    private readonly ContentControl _navigationFooter = new() { Margin = new Thickness(8, 6, 8, 8), Focusable = false,
+        HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private NavigationEntry[] _navigationEntries = [];
+    private readonly Dictionary<string, Button> _navigationButtons = new(StringComparer.Ordinal);
     private readonly StackPanel _settingsBody = new() { Margin = new Thickness(4) };
     private readonly TextBox _settingsSearch = new();
     private ScrollViewer _settingsScroll = null!;
@@ -75,41 +79,18 @@ internal sealed partial class SettingsWindow : Window, IKeepsAppFonts
         sidebar.SetResourceReference(BackgroundProperty, "SettingsSidebar");
         var brand = Brand();
         sidebar.Children.Add(brand);
-        _settingsSearch.Margin = new Thickness(12, 0, 12, 8);
-        _settingsSearch.Visibility = Visibility.Collapsed;
-        AutomationProperties.SetName(_settingsSearch, Loc.T("搜索设置", "Search settings"));
-        AutomationProperties.SetAutomationId(_settingsSearch, "settings.search");
-        PreviewKeyDown += (_, args) =>
-        {
-            if (args.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
-            {
-                _settingsSearch.Visibility = Visibility.Visible;
-                _settingsSearch.Focus();
-                _settingsSearch.SelectAll();
-                args.Handled = true;
-            }
-            else if (args.Key == Key.Escape && _settingsSearch.IsKeyboardFocusWithin)
-            {
-                _settingsSearch.Clear();
-                _settingsSearch.Visibility = Visibility.Collapsed;
-                args.Handled = true;
-            }
-        };
-        _settingsSearch.TextChanged += (_, _) => BuildSettingsNavigation();
-        _settingsSearch.KeyDown += (_, args) =>
-        {
-            if (args.Key != Key.Enter || _navigation.Children.OfType<Button>().FirstOrDefault() is not { } match) return;
-            match.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            match.Focus();
-            args.Handled = true;
-        };
-        Grid.SetRow(_settingsSearch, 1);
-        sidebar.Children.Add(_settingsSearch);
+        var searchField = BuildSettingsSearchField();
+        Grid.SetRow(searchField, 1);
+        sidebar.Children.Add(searchField);
         var navigationScroll = new ScrollViewer { Content = _navigation, Focusable = false, Margin = new Thickness(4, -4, 0, 0),
             Style = (Style)FindResource("SettingsPageScrollViewer"), VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Grid.SetRow(navigationScroll, 2);
         sidebar.Children.Add(navigationScroll);
+        AutomationProperties.SetAutomationId(navigationScroll, "settings.navigationScroll");
+        sidebar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(_navigationFooter, 3);
+        sidebar.Children.Add(_navigationFooter);
         outer.Children.Add(sidebar);
         var divider = new Border { Width = 1, HorizontalAlignment = HorizontalAlignment.Right };
         divider.SetResourceReference(BackgroundProperty, "SettingsDivider");
@@ -234,14 +215,19 @@ internal sealed partial class SettingsWindow : Window, IKeepsAppFonts
         string windowFont = settings.SettingsFollowsFont ? settings.UiFont : "";
         bool styleChanged = _settingsDark != dark || _settingsLanguage != settings.Language || _settingsFont != windowFont;
         bool profileChanged = _settingsProfile != settings.CurrentProfile;
-        var currentForm = SettingsPages().FirstOrDefault(item => item.Page.Id == _settingsPage)?.Registration;
+        var pages = SettingsPages();
+        var currentForm = pages.FirstOrDefault(item => item.Page.Id == _settingsPage)?.Registration;
         bool sameForm = currentForm is not null && _displayedSettingsForm is { } old && currentForm.Activation == old.Activation
             && JsonNode.DeepEquals(old.Contribution.State, currentForm.Contribution.State);
         bool formChanged = !sameForm && (currentForm is not null || _displayedSettingsForm is not null);
         bool placedFormChanged = _placedFormStates.Any(pair =>
             _app.Plugins?.Contributions.FirstOrDefault(item => item.Contribution.Id == pair.Key) is not { } current
             || current.Activation != pair.Value.Activation || !JsonNode.DeepEquals(current.Contribution.State, pair.Value.State));
-        if (!structureChanged && !styleChanged && !profileChanged && !formChanged && !placedFormChanged) return;
+        if (!structureChanged && !styleChanged && !profileChanged && !formChanged && !placedFormChanged)
+        {
+            RefreshPluginManagement();
+            return;
+        }
         _settingsLanguage = settings.Language;
         _settingsFont = windowFont;
         _settingsProfile = settings.CurrentProfile;
@@ -266,97 +252,121 @@ internal sealed partial class SettingsWindow : Window, IKeepsAppFonts
             Native.SettingsChrome.SetTheme(this, dark);
             PaletteChanged?.Invoke();
         }
-        if (!_settingsPage.StartsWith("settings.", StringComparison.Ordinal)
-            && currentForm is null) _settingsPage = "settings.general";
-        if (structureChanged || styleChanged) BuildSettingsNavigation();
+        if (ResolveCoreSettingsRoute(_settingsPage) is null && currentForm is null) _settingsPage = "settings.general";
+        if (structureChanged || styleChanged) BuildSettingsNavigation(pages);
         if (!sameForm || profileChanged || styleChanged || placedFormChanged) ShowSettingsPage(_settingsPage, scrollToTop: false);
     }
 
-    private void BuildSettingsNavigation()
+    private sealed record NavigationEntry(string Id, string Title, string TitleEn, int Icon, string Keywords,
+        string? SectionId = null, string? SectionTitle = null, SettingsRoute? Route = null, int? LegacyPage = null)
+    {
+        public string Label => Loc.T(Title, TitleEn);
+        public bool ShowInNavigation => Route?.Page.ShowInNavigation ?? true;
+        public string ContentTitle => Route is { Page: var page }
+            ? Loc.T(page.ContentTitle ?? Title, page.ContentTitleEn ?? TitleEn) : Label;
+    }
+
+    private static readonly NavigationEntry[] CoreNavigation =
+    [
+        new("settings.general", "常规", "General", 0, "启动 开机 自启动 托盘 资源 省资源 平衡 流畅 语言 字体 缩放 透明度 悬停 延迟 动画 置顶 穿透 捕获 全屏 最大化 无边框 独占 重叠 后方 窗口规则 startup fullscreen maximized borderless exclusive occupied background rules language theme font scale transparency hover delay animation capture topmost", LegacyPage: 0),
+        new("settings.appearance", "收起外观", "Collapsed view", 1, "外观 刘海 胶囊 指示条 时间 大小 位置 锚点 appearance notch capsule indicator clock size position anchor", LegacyPage: 1),
+        new("settings.expanded", "展开外观", "Expanded view", 2, "页面 布局 滚轮 右键 pages layout wheel right click", LegacyPage: 2),
+        new("settings.theme", "面板主题", "Panel theme", 8, "颜色 配色 白天 夜晚 渐变 动效 自定义 colors accents daytime night gradients motion custom", LegacyPage: 8),
+        new("settings.hotkeys", "快捷键", "Shortcuts", 11, "键盘 热键 组合键 keyboard hotkeys", LegacyPage: 11),
+        new("settings.profiles", "显示器与配置", "Displays and profiles", 16, "屏幕 方案 配置 规则 重命名 复制 备份 导入 导出 screen rules profiles monitors backup import export", LegacyPage: 16),
+        new("settings.plugins", "插件管理", "Plugin management", 20, "安装插件 启用 禁用 卸载 管理插件 install plugin enable disable uninstall ZIP"),
+        new("settings.about", "关于 BrimDeck", "About BrimDeck", 7, "更新 版本 许可证 update version license", LegacyPage: 7)
+    ];
+
+    internal static string? ResolveCoreSettingsRoute(string id) => CoreNavigation.FirstOrDefault(entry =>
+        entry.Id == id || entry.LegacyPage is int page && id == $"legacy:{page}")?.Id;
+
+    private void BuildSettingsNavigation(SettingsRoute[] pages)
+    {
+        var entries = new List<NavigationEntry>(CoreNavigation);
+        var packages = _app.Plugins?.Plugins.ToDictionary(plugin => plugin.Id, StringComparer.Ordinal);
+        foreach (var route in pages)
+        {
+            var item = route.Registration;
+            var page = route.Page;
+            var manifest = _app.OfficialCatalog.GetValueOrDefault(item.PluginId)?.Plugin;
+            var package = packages?.GetValueOrDefault(item.PluginId);
+            string packageTitle = manifest?.Name ?? package?.Name ?? item.PluginId;
+            string packageTitleEn = manifest?.NameEn ?? package?.NameEn ?? packageTitle;
+            var section = _app.Plugins?.GetProvider<IDesktopSettingsNavigationSection>(item.Contribution.Id, item.Activation)
+                ?.SettingsNavigationSection(item.Contribution.Id);
+            var sectionTitle = Loc.T(section?.Title ?? packageTitle, section?.TitleEn ?? packageTitleEn);
+            int icon = page.LegacyAliases.Where(alias => alias.StartsWith("legacy:", StringComparison.Ordinal))
+                .Select(alias => int.TryParse(alias.AsSpan(7), out int number) ? number : -1).FirstOrDefault(-1);
+            string keywords = $"{item.PluginId} {packageTitle} {packageTitleEn} {section?.Title} {section?.TitleEn} {string.Join(" ", page.LegacyAliases)}";
+            entries.Add(new(page.Id, page.Title, page.TitleEn, icon, keywords, section?.Id ?? item.PluginId, sectionTitle, route));
+        }
+        _navigationEntries = entries.ToArray();
+        _navigationFooter.Content = NavigationButton(CoreNavigation.Single(entry => entry.Id == "settings.about"));
+        RebuildSearchIndex(pages);
+        RenderSettingsNavigation();
+    }
+
+    private void RenderSettingsNavigation()
     {
         _navigation.Children.Clear();
-        NavigationHeading(Loc.T("基础设置", "Basics"), first: true);
-        Add("settings.general", Loc.T("常规", "General"), "启动 开机 自启动 托盘 资源 省资源 平衡 流畅 语言 字体 缩放 透明度 悬停 延迟 动画 置顶 穿透 捕获 全屏 最大化 无边框 独占 重叠 后方 窗口规则 startup fullscreen maximized borderless exclusive occupied background rules language theme font scale transparency hover delay animation capture topmost");
-        Add("settings.appearance", Loc.T("收起外观", "Collapsed view"), "外观 刘海 胶囊 指示条 时间 大小 位置 锚点 appearance notch capsule indicator clock size position anchor");
-        Add("settings.expanded", Loc.T("展开外观", "Expanded view"), "页面 布局 滚轮 右键 pages layout wheel right click");
-        Add("settings.theme", Loc.T("面板主题", "Panel theme"), "颜色 配色 白天 夜晚 渐变 动效 自定义 colors accents daytime night gradients motion custom");
-        Add("settings.hotkeys", Loc.T("快捷键", "Shortcuts"), "键盘 热键 组合键 keyboard hotkeys");
-        Add("settings.profiles", Loc.T("显示器与配置", "Displays and profiles"), "屏幕 方案 配置 规则 重命名 复制 screen rules profiles monitors");
-        NavigationHeading(Loc.T("关于", "About"));
-        Add("settings.about", Loc.T("关于 BrimDeck", "About BrimDeck"), "备份 导入 导出 更新 版本 backup import export update version");
-        var forms = SettingsPages().Where(page => page.Page.ShowInNavigation).ToArray();
-        string? lastSection=null;
-        foreach (var page in forms)
+        _navigationButtons.Clear();
+        _navigationButtons.Add("settings.about", (Button)_navigationFooter.Content);
+        if (ShowSearchResults()) return;
+        void Heading(string text, double top, bool group = false)
         {
-            var item = page.Registration;
-            var manifest = _app.OfficialCatalog.GetValueOrDefault(item.PluginId)?.Plugin;
-            var section=_app.Plugins?.GetProvider<IDesktopSettingsNavigationSection>(item.Contribution.Id,item.Activation)?.SettingsNavigationSection(item.Contribution.Id);
-            string sectionId=section?.Id??item.PluginId;
-            if(sectionId!=lastSection)
-            {
-                NavigationHeading(section is null?Loc.T(manifest?.Name??item.PluginId,manifest?.NameEn??manifest?.Name??item.PluginId):Loc.T(section.Title,section.TitleEn));
-                lastSection=sectionId;
-            }
-            var terms = string.Join(" ", page.Page.LegacyAliases.Select(alias => LegacySearchTerms.GetValueOrDefault(alias, "")));
-            terms += " " + string.Join(" ", RegistrationViews.SettingsPlacements(_app, item)
-                .Select(placement => placement.Page switch
-                {
-                    "settings.theme" => LegacySearchTerms["legacy:8"],
-                    "settings.appearance" => "外观 刘海 胶囊 指示条 appearance notch capsule indicator",
-                    "settings.expanded" => "页面 布局 pages layout",
-                    _ => ""
-                }));
-            Add(page.Page.Id, SettingsPageTitle(page), $"{item.PluginId} {manifest?.Name} {manifest?.NameEn} {page.Page.Title} {page.Page.TitleEn} {terms}");
-        }
-        Add("settings.plugins", Loc.T("插件管理", "Plugin management"), "install ZIP", _app.ShowPluginManager);
-        return;
-
-        void NavigationHeading(string text, bool first = false)
-        {
-            var heading = new TextBlock { Text = text, FontSize = 10.5, Margin = new Thickness(12, first ? 0 : 24, 0, 8) };
+            var heading = new TextBlock { Text = text, FontSize = group ? 11.5 : 10.5,
+                FontWeight = group ? FontWeights.SemiBold : FontWeights.Normal, Margin = new Thickness(12, top, 0, 8) };
             heading.SetResourceReference(TextBlock.ForegroundProperty, "SettingsTextTertiary");
             _navigation.Children.Add(heading);
         }
 
-        void Add(string id, string label, string keywords, Action? action = null)
+        Heading(Loc.T("宿主核心", "Host core"), 0, true);
+        string? section = null;
+        foreach (var entry in _navigationEntries.Where(entry => entry.ShowInNavigation && entry.Id != "settings.about"))
         {
-            var query = _settingsSearch.Text.Trim();
-            if (action is null && !(label + " " + keywords + " " + id).Contains(query, StringComparison.CurrentCultureIgnoreCase)) return;
-            int page = id switch { "settings.general" => 0, "settings.appearance" => 1, "settings.expanded" => 2,
-                "settings.theme" => 8, "settings.hotkeys" => 11, "settings.profiles" => 16, "settings.about" => 7, "settings.plugins" => 20,
-                _ => SettingsPages().FirstOrDefault(page => page.Page.Id == id)?.Page.LegacyAliases
-                    .Where(alias => alias.StartsWith("legacy:")).Select(alias => int.TryParse(alias[7..], out int legacyPage) ? legacyPage : -1).FirstOrDefault(-1) ?? -1 };
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            var icon = DevNavigationIcon(page, new SettingsPalette(_settingsDark == true).Secondary);
-            icon.Margin = new Thickness(0, 0, 10, 0);
-            row.Children.Add(icon);
-            row.Children.Add(new TextBlock { Text = id == "settings.about" ? "BrimDeck" : label, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center });
-            if (id == "settings.about") { _updateBadge = UpdateBadge(); row.Children.Add(_updateBadge); }
-            var button = new Button { Content = row, HorizontalContentAlignment = HorizontalAlignment.Left,
-                Style = (Style)FindResource("SettingsNav"), Margin = new Thickness(0, 0, 0, 4),
-                Tag = _settingsPage == id ? "Selected" : null };
-            AutomationProperties.SetName(button, label);
-            StyleNavigation(button, _settingsPage == id);
-            AutomationProperties.SetAutomationId(button, id);
-            button.Click += (_, _) => { if (action is null) ShowSettingsPage(id); else action(); };
+            if (entry.SectionId is not null && section != entry.SectionId)
+            {
+                if (section is null) Heading(Loc.T("插件设置", "Plugin settings"), 20, true);
+                Heading(entry.SectionTitle!, section is null ? 0 : 12);
+                section = entry.SectionId;
+            }
+            var button = NavigationButton(entry);
             _navigation.Children.Add(button);
+            _navigationButtons.Add(entry.Id, button);
         }
     }
 
-    // Legacy route metadata describes navigation only; business values and editors remain in their owning packages.
-    private static readonly IReadOnlyDictionary<string, string> LegacySearchTerms = new Dictionary<string, string>
+    private Button NavigationButton(NavigationEntry entry)
     {
-        ["legacy:8"] = "面板主题 颜色 配色 渐变 动效 自定义 panel theme colors gradients motion custom",
-        ["legacy:3"] = "配额 统计 用量 AI quotas usage statistics", ["legacy:4"] = "模型价格 model prices pricing",
-        ["legacy:5"] = "样式 音乐 歌词 style music lyrics", ["legacy:6"] = "播放器 players sessions",
-        ["legacy:9"] = "显示 读数 系统监控 display readings monitor", ["legacy:10"] = "增强传感器 enhanced sensors",
-        ["legacy:12"] = "显示 设备 电量 display devices batteries", ["legacy:13"] = "剪贴板 clipboard",
-        ["legacy:14"] = "文件中转 file transfer shelf", ["legacy:15"] = "快捷操作 quick actions",
-        ["legacy:17"] = "页面布局 page layout", ["legacy:18"] = "剪贴板同步 clipboard sync",
-        ["legacy:19"] = "通用 通知 general notices", ["legacy:20"] = "应用 通知 apps notices",
-        ["legacy:21"] = "Agent 智能体 通知 agents notices", ["legacy:22"] = "邮箱 mailboxes mail",
-        ["legacy:23"] = "日程 待办 events to-dos agenda planner", ["legacy:24"] = "天气 weather"
-    };
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var icon = DevNavigationIcon(entry.Icon, TextSecondary);
+        icon.Margin = new Thickness(0, 0, 10, 0);
+        row.Children.Add(icon);
+        var label = new TextBlock { Text = entry.Label, FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(label, 1);
+        row.Children.Add(label);
+        var button = new Button { Content = row, Style = (Style)FindResource("SettingsNav"), ToolTip = entry.Label,
+            Margin = new Thickness(0, 0, 0, 4), Tag = _settingsPage == entry.Id ? "Selected" : null };
+        if (entry.Id == "settings.about")
+        {
+            _updateBadge = UpdateBadge();
+            _updateBadge.Margin = new Thickness(4, 0, 0, 0);
+            Grid.SetColumn(_updateBadge, 2);
+            row.Children.Add(_updateBadge);
+            button.Padding = new Thickness(8, 0, 6, 0);
+            icon.Margin = new Thickness(0, 0, 6, 0);
+        }
+        AutomationProperties.SetName(button, entry.Label);
+        AutomationProperties.SetAutomationId(button, entry.Id);
+        StyleNavigation(button, _settingsPage == entry.Id);
+        button.Click += (_, _) => OpenSettingsRoute(entry.Id, null);
+        return button;
+    }
 
     private void ShowSettingsPage(string id, bool scrollToTop = true)
     {
@@ -364,15 +374,14 @@ internal sealed partial class SettingsWindow : Window, IKeepsAppFonts
         _displayedSettingsForm = null;
         _placedFormStates.Clear();
         double offset = _settingsScroll.VerticalOffset;
-        foreach (var button in _navigation.Children.OfType<Button>())
+        foreach (var button in _navigationButtons.Values)
         {
             button.Tag = AutomationProperties.GetAutomationId(button) == id ? "Selected" : null;
             StyleNavigation(button, Equals(button.Tag, "Selected"));
         }
         if(scrollToTop)Dispatcher.InvokeAsync(()=>
         {
-            if(_settingsPage==id)_navigation.Children.OfType<Button>()
-                .FirstOrDefault(button=>AutomationProperties.GetAutomationId(button)==id)?.BringIntoView();
+            if (_settingsPage == id) _navigationButtons.GetValueOrDefault(id)?.BringIntoView();
         },System.Windows.Threading.DispatcherPriority.Loaded);
         var focused = Keyboard.FocusedElement as DependencyObject;
         bool returnFocus = focused is not null && _settingsBody.IsAncestorOf(focused);
@@ -383,10 +392,8 @@ internal sealed partial class SettingsWindow : Window, IKeepsAppFonts
         var registrations = _app.Plugins?.Contributions.ToArray() ?? [];
         var controls = new FormControls(this);
         var heading = new DockPanel { Margin = new Thickness(0, 0, 0, id == "settings.about" ? 10 : 20), LastChildFill = true };
-        var title = _navigation.Children.OfType<Button>().FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == id)
-            is { } currentNavigation ? AutomationProperties.GetName(currentNavigation) : id;
-        if (SettingsPages().FirstOrDefault(page => page.Page.Id == id)?.Page is { } descriptor)
-            title = Loc.IsEnglish ? descriptor.ContentTitleEn ?? descriptor.TitleEn : descriptor.ContentTitle ?? descriptor.Title;
+        var entry = _navigationEntries.FirstOrDefault(entry => entry.Id == id);
+        var title = entry?.ContentTitle ?? id;
         _settingsBody.Children.Add(heading);
         heading.Children.Add(id == "settings.about" ? Wordmark(28) : new TextBlock { Text = title, FontSize = 24, FontWeight = FontWeights.SemiBold });
         switch (id)
@@ -409,13 +416,18 @@ internal sealed partial class SettingsWindow : Window, IKeepsAppFonts
             case "settings.profiles":
                 _settingsBody.Children.Add(CollectDev(ProfilesSettings));
                 break;
+            case "settings.plugins":
+                _settingsBody.Children.Add(PluginManagementContent());
+                break;
             case "settings.about":
                 _settingsBody.Children.Add(CollectDev(About));
                 break;
             default:
-                if (SettingsPages().FirstOrDefault(page => page.Page.Id == id) is { } page)
+                if (entry?.Route is { } page)
                 {
-                    var item = page.Registration;
+                    var item = registrations.FirstOrDefault(item => item.Contribution.Id == page.Registration.Contribution.Id
+                        && item.Activation == page.Registration.Activation);
+                    if (item is null) break;
                     _displayedSettingsForm = item;
                     _settingsBody.Children.Add(CreateSettingsForm(item, page.Page.Group));
                     var pending = registrations.Where(entry => entry.Contribution.Kind == ContributionKind.Settings
@@ -452,7 +464,7 @@ internal sealed partial class SettingsWindow : Window, IKeepsAppFonts
         {
             if (_settingsPage != id) return;
             var target = focusId.Length == 0 ? null : FindSettingsControl(_settingsBody, focusId);
-            target ??= _navigation.Children.OfType<Button>().FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == id);
+            target ??= _navigationButtons.GetValueOrDefault(id);
             target?.Focus();
         }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
@@ -489,21 +501,27 @@ internal sealed partial class SettingsWindow : Window, IKeepsAppFonts
 
     internal bool OpenSettingsRoute(string id, string? controlName)
     {
-        if (!id.StartsWith("settings.", StringComparison.Ordinal))
+        if (ResolveCoreSettingsRoute(id) is { } core)
+            id = core;
+        else
         {
             if (!TryResolveRegisteredSettingsRoute(_app, id, out var route, out var control)) return false;
-            id = route; controlName ??= control;
+            id = route;
+            controlName ??= control;
         }
         if (_settingsSearch.Text.Length > 0) _settingsSearch.Clear();
         ShowSettingsPage(id);
         Dispatcher.InvokeAsync(() =>
         {
-            if (controlName is not null && NavigateSettingsControl(_settingsBody, controlName)) return;
-            if (controlName is not null && (LogicalTreeHelper.FindLogicalNode(_settingsBody, controlName) as FrameworkElement
+            if (_settingsPage != id) return;
+            if (controlName is null || NavigateSettingsControl(_settingsBody, controlName)) return;
+            if ((LogicalTreeHelper.FindLogicalNode(_settingsBody, controlName) as FrameworkElement
                 ?? FindSettingsControl(_settingsBody, controlName)) is { } control)
             {
                 control.BringIntoView();
                 if (!control.Focus()) control.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+                if (Keyboard.FocusedElement is FrameworkElement focused && control.IsAncestorOf(focused))
+                    focused.BringIntoView();
             }
         }, System.Windows.Threading.DispatcherPriority.Loaded);
         return true;

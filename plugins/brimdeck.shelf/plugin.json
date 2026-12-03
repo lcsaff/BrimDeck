@@ -3,7 +3,12 @@
   "name": "剪贴板与文件中转",
   "nameEn": "Clipboard and file transfer",
   "version": "1.0.0",
-  "settingsAliases": {"legacy:13":"brimdeck.shelf.settings","legacy:14":"brimdeck.shelf.settings","legacy:17":"brimdeck.shelf.settings"},
+  "settingsAliases": {
+    "legacy:13":"brimdeck.shelf.settings","legacy:14":"brimdeck.shelf.settings","legacy:17":"brimdeck.shelf.settings",
+    "brimdeck.shelf.settings.layout": "brimdeck.shelf.settings",
+    "brimdeck.shelf.settings.clipboard": "brimdeck.shelf.settings",
+    "brimdeck.shelf.settings.transfer": "brimdeck.shelf.settings"
+  },
   "dataPaths": ["shelf","shelf.dat"],
   "minHostVersion": "1.4.0",
   "maxHostVersion": "1.4.0",

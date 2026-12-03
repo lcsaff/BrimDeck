@@ -74,7 +74,7 @@ public sealed partial class MusicPlugin
         pageBars.IsEnabled = S.MusicPage;
         Group(MusicChoice(Loc.T("律动方式", "Equalizer mode"), S.EqualizerMode, [(EqualizerMode.Flow, Loc.T("流动", "Flow")), (EqualizerMode.Spectrum, Loc.T("频谱", "Spectrum"))],
                 v => Change(s => s.EqualizerMode = v), help: Loc.T("流动：声音的起伏从左流到右。频谱：每根条显示一段音高，左低右高。",
-                    "Flow: the rise and fall of the sound runs from left to right. Spectrum: each bar shows a range of pitch, low on the left.")),
+                    "Flow: the rise and fall of the sound runs from left to right. Spectrum: each bar shows a range of pitch, low on the left."), group: nameof(DeckSettings.EqualizerMode)),
             Row(Loc.T("律动条颜色", "Equalizer color"), ColorSwatches("EqualizerColor", Loc.T("律动条颜色 ", "Equalizer color "), S.EqualizerColor, S.EqualizerCustomColor,
                 ThemeBrush("equalizer"), (chosen, custom) => Change(s => { s.EqualizerColor = chosen; s.EqualizerCustomColor = custom; }))),
             SliderRow(Loc.T("收起时律动条长度", "Collapsed equalizer length"), S.EqualizerBars, EqualizerOptions.MinimumBars, EqualizerOptions.MaximumBars, 1, Loc.T("根", "bars"),
@@ -125,10 +125,13 @@ public sealed partial class MusicPlugin
             S.MusicLyricColor, S.MusicLyricCustomColor, ThemeBrush("textPrimary"),
             (chosen, custom) => Change(s => { s.MusicLyricColor = chosen; s.MusicLyricCustomColor = custom; })));
         lyricColor.IsEnabled = S.MusicPage;
+        var showLyrics = Toggle(Loc.T("显示歌词", "Show lyrics"), S.LyricsEnabled,
+            v => { Change(s => s.LyricsEnabled = v); ShowPage(_page); }, S.MusicPage);
+        AutomationProperties.SetAutomationId(showLyrics, nameof(DeckSettings.LyricsEnabled));
         var rows = new List<FrameworkElement>
         {
             Toggle(Loc.T("显示封面", "Show cover"), S.MusicPageCover, v => { Change(s => s.MusicPageCover = v); ShowPage(_page); }, S.MusicPage),
-            Toggle(Loc.T("显示歌词", "Show lyrics"), S.LyricsEnabled, v => { Change(s => s.LyricsEnabled = v); ShowPage(_page); }, S.MusicPage), lyricColor,
+            showLyrics, lyricColor,
             MusicChoice(Loc.T("背景", "Backdrop"), S.MusicBackdrop,
                 [(MusicBackdrop.None, Loc.T("无", "None")), (MusicBackdrop.Cover, Loc.T("模糊封面", "Blurred cover")), (MusicBackdrop.Glow, Loc.T("封面色晕", "Cover glow"))],
                 v => Change(s => s.MusicBackdrop = v),

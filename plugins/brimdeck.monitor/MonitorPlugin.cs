@@ -9,7 +9,7 @@ using BrimDeck.PluginContracts;
 
 namespace BrimDeck.MonitorPlugin;
 
-public sealed partial class MonitorPlugin : IOfficialPlugin, IDesktopSettingsValidator, ICompactVisibility, IDesktopBinding, IPluginViews, IMonitorDesktop, IDesktopViewFactory, IDesktopSettingsPages, IDesktopSettingsNavigationSection, IDisposable, IAsyncDisposable
+public sealed partial class MonitorPlugin : IOfficialPlugin, IDesktopSettingsValidator, ICompactVisibility, IDesktopBinding, IPluginViews, IMonitorDesktop, IDesktopViewFactory, IDesktopSettingsPages, IDesktopSettingsNavigationSection, IDesktopSettingsSearch, IDisposable, IAsyncDisposable
 {
     DesktopSettingsNavigationSection? IDesktopSettingsNavigationSection.SettingsNavigationSection(string contributionId) =>
         contributionId == Id + ".settings" ? new(Id, "系统监控", "System monitor") : null;
@@ -20,6 +20,18 @@ public sealed partial class MonitorPlugin : IOfficialPlugin, IDesktopSettingsVal
             new(Id + ".settings.display", "显示与读数", "Display and readings", "display", ["legacy:9"]),
             new(Id + ".settings.sensors", "增强传感器", "Enhanced sensors", "sensors", ["legacy:10"])
         ] : [];
+    IReadOnlyList<DesktopSettingsSearchItem> IDesktopSettingsSearch.SettingsSearchItems(string contributionId) =>
+        contributionId == Id + ".settings" ?
+        [
+            new(contributionId + ".display", "显卡", "GPU", nameof(DeckSettings.MonitorGpu), "显卡选择 graphics adapter"),
+            new(contributionId + ".display", "核心显示", "Core display", "displayCoreDisplay", "CPU 核心 点阵 matrix"),
+            new(contributionId + ".display", "流量统计时长", "Traffic period", "displayMonitorTrafficPeriod"),
+            new(contributionId + ".display", "内存与硬盘", "Memory and drives", "displayMonitorShowFree"),
+            new(contributionId + ".display", "平滑过渡", "Smoothing", "displayCompactSmoothing"),
+            new(contributionId + ".display", "刷新间隔", "Update interval", "displayMonitorInterval"),
+            new(contributionId + ".display", "显卡占用率", "GPU usage", "displayMonitorGpuUsage")
+        ] : [];
+
     void IDesktopSettingsValidator.Validate(BrimDeck.Core.DeckSettings settings)
     {
         settings.MonitorWidth = double.IsFinite(settings.MonitorWidth) ? Math.Clamp(settings.MonitorWidth, DeckPages.MinWidth, DeckPages.MaxWidth) : MonitorSizes.Default.Width;

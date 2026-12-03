@@ -34,6 +34,7 @@ public sealed partial class NoticesPlugin
         body.Children.Add(controls.Group([AppColumns(controls, true), .. common.Select(app => AppRow(controls, app.Key, app.Name, true, true, null))]));
 
         var add = SettingsAction(controls, Loc.T("添加应用", "Add app"), () => {});
+        AutomationProperties.SetAutomationId(add, "notices.add-app");
         MenuFace(add, Loc.T("添加应用", "Add app"));
         body.Children.Add(SettingsSection(controls, Loc.T("其他应用", "Other apps"), add, Loc.T(
             "通知开启时，BrimDeck 接收所有应用发送的 Windows 通知，并按“通知 › 通用”中的设置在岛上提示。不发送 Windows 通知的应用不会在岛上提示。\n添加应用后，可以单独关闭它的岛上提示、接收或系统横幅；移除后恢复默认设置。",

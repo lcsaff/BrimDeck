@@ -132,6 +132,16 @@ public interface IDesktopSettingsPages
     IReadOnlyList<DesktopSettingsPage> SettingsPages(string contributionId);
 }
 
+// Optional metadata. RouteId names a registered settings page or placement. ControlId
+// is the editor's automation ID or a target understood by IDesktopSettingsNavigation.
+public sealed record DesktopSettingsSearchItem(string RouteId, string Title, string TitleEn,
+    string? ControlId = null, string Keywords = "");
+
+public interface IDesktopSettingsSearch
+{
+    IReadOnlyList<DesktopSettingsSearchItem> SettingsSearchItems(string contributionId);
+}
+
 // A settings provider owns the fields restored by a page reset, including mixed core placements.
 // The host owns confirmation and passes the profile currently edited by the settings window.
 public interface IDesktopSettingsReset

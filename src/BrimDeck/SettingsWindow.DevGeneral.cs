@@ -21,16 +21,17 @@ internal sealed partial class SettingsWindow
             try { _app.SetLaunchAtStartup(value); }
             catch(Exception ex) when(ex is System.IO.IOException or UnauthorizedAccessException or System.Security.SecurityException)
             { SaveStatus(Loc.T("无法设置自启动：", "Could not change the startup setting: ")+ex.Message,true); ShowPage(0); }
-        }),
+        }, automationId: nameof(S.LaunchAtStartup)),
             Toggle(Loc.T("显示托盘图标", "Show tray icon"), S.ShowTrayIcon, value => ChangeDev(s => s.ShowTrayIcon = value),
                 help: Loc.T("关闭后，再次打开 BrimDeck 即可显示隐藏的面板并打开设置。",
-                    "When off, open BrimDeck again to show hidden panels and open the settings.")),
+                    "When off, open BrimDeck again to show hidden panels and open the settings."), automationId: nameof(S.ShowTrayIcon)),
             Row(Loc.T("资源占用", "Resource use"), SegmentBorder(MemoryModes()), help: () => Loc.T(
                 "省资源：收起后很快回收暂时不用的内存，并在空闲期间持续回收，占用最少；再次使用时需要重新读取，部分操作可能稍有卡顿。\n平衡：几分钟没有使用后回收不用的内存，兼顾占用与流畅。\n流畅：收起后不回收内存，常用的数据保留更久，展开和切换页面更流畅，占用较多。\n在设置中关闭的页面，其占用的资源会在一段时间后释放。",
                 "Saver: frees memory not in use soon after the panel closes and keeps freeing it while idle, using the least. It is read again when needed, so some actions may stutter slightly.\nBalanced: frees unused memory after a few minutes without use, balancing resource use and smoothness.\nSmooth: frees no memory after the panel closes and keeps frequently used data longer, so opening the panel and switching pages feel smoother, using more resources.\nThe resources of a page switched off in the settings are released a while later.")),
             Row(Loc.T("退出 BrimDeck", "Exit BrimDeck"), ActionButton(Loc.T("退出", "Exit"), _app.ExitApplication)));
         SectionTitle(Loc.T("外观与语言", "Appearance and language"));
         var themes = new UniformGrid { Columns=3,Width=292 };
+        AutomationProperties.SetAutomationId(themes, nameof(S.Theme));
         foreach(var theme in Enum.GetValues<SettingsTheme>())
         {
             string name=theme switch { SettingsTheme.System=>Loc.T("跟随系统", "System"),SettingsTheme.Light=>Loc.T("浅色", "Light"),_=>Loc.T("深色", "Dark") };
@@ -51,11 +52,12 @@ internal sealed partial class SettingsWindow
         var scales = PanelScales.Choices;
         var scale = new ComboBox { Width=150,Style=(Style)FindResource("SettingsCombo"),ItemsSource=scales.Select(value=>value+"%").ToList(),
             SelectedIndex=Math.Max(0,scales.ToList().IndexOf(PanelScales.Fit(S.PanelScale))) };
+        AutomationProperties.SetAutomationId(scale, nameof(S.PanelScale));
         AutomationProperties.SetName(scale,Loc.T("缩放", "Scale")); PopupMotion.Attach(scale);
         scale.SelectionChanged+=(_,_)=> { if(scale.SelectedIndex>=0) { var value=scales[scale.SelectedIndex]; ChangeDev(s=>s.PanelScale=value); } };
         // The surface's transparency (DeckSettings.SurfaceTransparency).
         var transparency = SliderRow(Loc.T("背景透明度", "Background transparency"), S.SurfaceTransparency, 0, DeckSettings.MaxSurfaceTransparency, 5, "%",
-            value => ChangeDev(s => s.SurfaceTransparency = (int)value));
+            value => ChangeDev(s => s.SurfaceTransparency = (int)value), automationId: nameof(S.SurfaceTransparency));
         // The interface font (UiFonts, Fonts): "Default" keeps the app's own fonts. The installed families are listed when the list is
         // opened and not before, and the choice reaches every window at once (Fonts.Use) without a restart; this window is built again,
         // in the chosen font only when the switch below asks for it (DeckSettings.SettingsFollowsFont). The font row and the switch are
@@ -90,7 +92,7 @@ internal sealed partial class SettingsWindow
             fontRow = Row(Loc.T("界面字体", "Interface font"),font,help: () => Loc.T("选择界面文字使用的字体，立即生效。图标、等宽的脚本编辑器和时钟的自带字体样式不受影响；字体缺失时会回到默认字体。",
                 "Choose the font the interface text is drawn in; it applies at once. Icons, the monospaced script editor and the clock styles that ship their own fonts are not affected; a missing font falls back to the default one."));
             followRow = Toggle(Loc.T("字体应用到设置窗口", "Apply font to settings window"), S.SettingsFollowsFont,
-                on => { ChangeDev(s => s.SettingsFollowsFont = on); RebuildTheme(); });
+                on => { ChangeDev(s => s.SettingsFollowsFont = on); RebuildTheme(); }, automationId: nameof(S.SettingsFollowsFont));
         }
         Group(Row(Loc.T("主题", "Theme"),SegmentBorder(themes)),Row(Loc.T("语言", "Language"),language),Row(Loc.T("缩放", "Scale"),scale),transparency,
             fontRow,followRow,Row(Loc.T("字体预览", "Font preview"),fontSample));
@@ -104,10 +106,10 @@ internal sealed partial class SettingsWindow
         // width, style and edge, the swell on start and the shrink on exit. Page switches, hover and press feedback keep their own pace.
         var duration = SliderRow(Loc.T("动画时长", "Animation duration"), S.AnimationDuration, 100, 1000, 20, Loc.T("毫秒", "ms"), value => ChangeDev(s => s.AnimationDuration = (int)value),
             Loc.T("展开、收起以及收起时外形变化的时长。",
-                "How long expanding, collapsing and changes of the collapsed shape take."));
+                "How long expanding, collapsing and changes of the collapsed shape take."), automationId: nameof(S.AnimationDuration));
         var openDelay = SliderRow(Loc.T("展开延迟", "Expand delay"), S.OpenDelay, 0, 2000, 50, Loc.T("毫秒", "ms"), value => ChangeDev(s => s.OpenDelay = (int)value),
             Loc.T("鼠标悬停在 BrimDeck 的收起面板或指示条上多久后，开始展开。0 毫秒表示立即开始展开。",
-                "How long the pointer rests on BrimDeck's collapsed panel or indicator before it starts to expand. 0 ms expands immediately."));
+                "How long the pointer rests on BrimDeck's collapsed panel or indicator before it starts to expand. 0 ms expands immediately."), automationId: nameof(S.OpenDelay));
         static void Enable(Grid row, bool enabled)
         {
             foreach (var control in row.Children.OfType<FrameworkElement>().Where(control => Grid.GetColumn(control) > 0)) control.IsEnabled = enabled;
@@ -119,10 +121,10 @@ internal sealed partial class SettingsWindow
         Group(ExpandWayRow(click => Enable(openDelay, !click)), openDelay,
             SliderRow(Loc.T("收起延迟", "Collapse delay"), S.CloseDelay, 0, 2000, 50, Loc.T("毫秒", "ms"), value => ChangeDev(s => s.CloseDelay = (int)value),
                 Loc.T("鼠标离开 BrimDeck 的展开面板范围多久后，开始收起。0 毫秒表示立即开始收起。",
-                    "How long after the pointer leaves BrimDeck's expanded panel it starts to collapse. 0 ms collapses immediately.")),
+                    "How long after the pointer leaves BrimDeck's expanded panel it starts to collapse. 0 ms collapses immediately."), automationId: nameof(S.CloseDelay)),
             Toggle(Loc.T("启用动画", "Animations"), S.Animations, value => { ChangeDev(s => s.Animations = value); Enable(duration, value); }, help:
                 Loc.T("控制面板展开收起、页面切换、悬停与按压反馈等全部动画。关闭，或 Windows 关闭了动画效果、使用高对比度时，界面不再有动画。",
-                    "Switches all animation on or off: the panel expanding and collapsing, page changes, hover and press feedback. With it off, or when Windows has animation effects off or uses high contrast, nothing animates.")), duration);
+                    "Switches all animation on or off: the panel expanding and collapsing, page changes, hover and press feedback. With it off, or when Windows has animation effects off or uses high contrast, nothing animates."), automationId: nameof(S.Animations)), duration);
     }
 
     private void WindowRules()
@@ -133,15 +135,15 @@ internal sealed partial class SettingsWindow
         var rules = new StackPanel();
         foreach (var row in new[]
         {
-            BehaviorRow(Loc.T("有窗口最大化时", "When a window is maximized"), S.Maximized, value => ChangeDev(s => s.Maximized = value)),
-            BehaviorRow(Loc.T("有应用处于无边框全屏时", "When an app is in borderless full screen"), S.Borderless, value => ChangeDev(s => s.Borderless = value)),
-            BehaviorRow(Loc.T("有应用处于独占全屏时", "When an app is in exclusive full screen"), S.Exclusive, value => ChangeDev(s => s.Exclusive = value)),
-            BehaviorRow(Loc.T("有窗口与 BrimDeck 重叠时", "When a window overlaps BrimDeck"), S.Occupied, value => ChangeDev(s => s.Occupied = value),
+            BehaviorRow(nameof(S.Maximized), Loc.T("有窗口最大化时", "When a window is maximized"), S.Maximized, value => ChangeDev(s => s.Maximized = value)),
+            BehaviorRow(nameof(S.Borderless), Loc.T("有应用处于无边框全屏时", "When an app is in borderless full screen"), S.Borderless, value => ChangeDev(s => s.Borderless = value)),
+            BehaviorRow(nameof(S.Exclusive), Loc.T("有应用处于独占全屏时", "When an app is in exclusive full screen"), S.Exclusive, value => ChangeDev(s => s.Exclusive = value)),
+            BehaviorRow(nameof(S.Occupied), Loc.T("有窗口与 BrimDeck 重叠时", "When a window overlaps BrimDeck"), S.Occupied, value => ChangeDev(s => s.Occupied = value),
                 Loc.T("BrimDeck 收起时，有窗口移到它所在的位置就生效，移开后恢复。最大化和全屏窗口按上面的规则处理。",
                     "Applies when a window is moved onto the collapsed BrimDeck, and ends when it is moved away. Maximized and full-screen windows follow the rules above.")),
             Toggle(Loc.T("同时检测后方窗口", "Also check windows behind"), S.BackgroundWindows, value => ChangeDev(s => s.BackgroundWindows = value),
                 help: Loc.T("开启后，正在使用的窗口后方有窗口最大化、无边框全屏或与收起的 BrimDeck 重叠时，也按上面对应的规则处理。关闭后只检测正在使用的窗口。",
-                    "When on, a window behind the window you are using that is maximized, in borderless full screen or overlapping the collapsed BrimDeck also follows the matching rule above. When off, only the window you are using is checked.")),
+                    "When on, a window behind the window you are using that is maximized, in borderless full screen or overlapping the collapsed BrimDeck also follows the matching rule above. When off, only the window you are using is checked."), automationId: nameof(S.BackgroundWindows)),
             ExceptionsRow()
         })
         {
@@ -154,7 +156,7 @@ internal sealed partial class SettingsWindow
             if (S.AlwaysOnTop != value) ChangeDev(s => s.AlwaysOnTop = value);
             keep.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
         }, help: Loc.T("关闭后，面板像普通窗口一样会被其他窗口遮挡，展开时显示在最前面，显示桌面时仍然可见。下面的规则仍然生效：选择“保持原有样式”时面板被遮挡，选择“显示为指示条”时指示条显示在该窗口上方。",
-            "When off, other windows can cover the panel like any window. It comes to the front when it expands and stays visible when you show the desktop. The rules below still apply: with Keep style the panel is covered, with As indicator the indicator shows above that window."));
+            "When off, other windows can cover the panel like any window. It comes to the front when it expands and stays visible when you show the desktop. The rules below still apply: with Keep style the panel is covered, with As indicator the indicator shows above that window."), automationId: nameof(S.AlwaysOnTop));
         var behavior = new StackPanel();
         behavior.Children.Add(onTop); behavior.Children.Add(rules);
         Group(behavior);
@@ -164,10 +166,11 @@ internal sealed partial class SettingsWindow
             foreach (var deck in _app.Windows.OfType<RegisteredPanelWindow>().ToList()) Native.WindowsHost.RaiseOnce(deck, S.AlwaysOnTop);
         });
         raise.BorderBrush = UI.Brush(_palette.Border);
+        AutomationProperties.SetAutomationId(raise, "settings.raiseOnce");
         raise.Background = UI.Brush(_palette.Input);
         keep.Children.Add(Toggle(Loc.T("强制置顶", "Force on top"), S.ForceTopmost, value => ChangeDev(s => s.ForceTopmost = value), help:
             Loc.T("开启后，面板被其他置顶窗口遮住时仍显示在最上方，可以正常操作。其他应用的菜单除外。",
-                "When on, the panel stays above other always-on-top windows and works as usual. Menus from other apps are excepted.")));
+                "When on, the panel stays above other always-on-top windows and works as usual. Menus from other apps are excepted."), automationId: nameof(S.ForceTopmost)));
         keep.Children.Add(new Border { Height = 1, Background = UI.Brush(_palette.RowDivider) });
         var topRows = new StackPanel();
         topRows.Children.Add(keep);
@@ -177,15 +180,16 @@ internal sealed partial class SettingsWindow
             ClickThroughRows(),
             Toggle(Loc.T("允许录制软件捕获窗口", "Allow window capture"), S.WindowCapture, value => ChangeDev(s => s.WindowCapture = value), help:
                 Loc.T("开启后，OBS 等录制软件可以用“窗口采集”单独捕获面板，同时面板会出现在 Alt + Tab 的窗口列表中。",
-                    "When on, OBS and other recording apps can capture the panel on its own with window capture. The panel also appears in the Alt+Tab list.")),
+                    "When on, OBS and other recording apps can capture the panel on its own with window capture. The panel also appears in the Alt+Tab list."), automationId: nameof(S.WindowCapture)),
             Toggle(Loc.T("兼容 NVIDIA 显示模式切换", "NVIDIA display mode switching"), S.AvoidDirect3D9, value => ChangeDev(s => s.AvoidDirect3D9 = value), help:
                 Loc.T("开启后，BrimDeck 不再阻止 NVIDIA Advanced Optimus 切换内屏的显示模式，但可能增加 CPU 和内存占用。重新启动 BrimDeck 后生效。",
-                    "When on, BrimDeck no longer blocks NVIDIA Advanced Optimus from switching the built-in display's mode, but CPU and memory usage may increase. Takes effect after BrimDeck restarts.")));
+                    "When on, BrimDeck no longer blocks NVIDIA Advanced Optimus from switching the built-in display's mode, but CPU and memory usage may increase. Takes effect after BrimDeck restarts."), automationId: nameof(S.AvoidDirect3D9)));
     }
 
     private UniformGrid MemoryModes()
     {
         var modes = new UniformGrid { Columns = 3, Width = 240 };
+        AutomationProperties.SetAutomationId(modes, nameof(S.MemoryMode));
         foreach (var mode in new[] { MemoryMode.Saver, MemoryMode.Balanced, MemoryMode.Smooth })
         {
             string name = mode switch { MemoryMode.Saver => Loc.T("省资源", "Saver"), MemoryMode.Smooth => Loc.T("流畅", "Smooth"), _ => Loc.T("平衡", "Balanced") };
@@ -194,19 +198,20 @@ internal sealed partial class SettingsWindow
         }
         return modes;
     }
-    private Grid SliderRow(string title, double value, double min, double max, double tick, string unit, Action<double> changed, string? help = null)
-        => SliderRow(title, value, min, max, tick, unit, changed, help, null);
+    private Grid SliderRow(string title, double value, double min, double max, double tick, string unit, Action<double> changed, string? help = null, string? automationId = null)
+        => SliderRow(title, value, min, max, tick, unit, changed, help, null, automationId);
 
     // A slider row through the given values only (NumericControls).
     private Grid StepsRow(string title, double value, double[] steps, string unit, Action<double> changed, string? help = null)
-        => SliderRow(title, value, steps[0], steps[^1], 1, unit, changed, help, steps);
+        => SliderRow(title, value, steps[0], steps[^1], 1, unit, changed, help, steps, null);
 
-    private Grid SliderRow(string title, double value, double min, double max, double tick, string unit, Action<double> changed, string? help, double[]? steps)
+    private Grid SliderRow(string title, double value, double min, double max, double tick, string unit, Action<double> changed, string? help, double[]? steps, string? automationId)
     {
         var row=new Grid { Height=44 };
         row.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(174)});row.ColumnDefinitions.Add(new ColumnDefinition());row.ColumnDefinitions.Add(new ColumnDefinition {Width=GridLength.Auto});
         row.Children.Add(SettingLabel(title, help is null ? null : () => help));
         var controls=NumericControls(title,value,min,max,tick,unit,changed,steps);controls.Slider.Margin=new Thickness(0,0,18,0);Grid.SetColumn(controls.Slider,1);row.Children.Add(controls.Slider);Grid.SetColumn(controls.Number,2);controls.Number.VerticalAlignment=VerticalAlignment.Center;row.Children.Add(controls.Number);
+        if (automationId is not null) AutomationProperties.SetAutomationId(controls.Slider, automationId);
         return row;
     }
 
@@ -255,11 +260,12 @@ internal sealed partial class SettingsWindow
             "Where the panel opens when hovered, if the notch or capsule is wider than the expanded panel."));
     }
 
-    private FrameworkElement BehaviorRow(string title, WindowBehavior selected, Action<WindowBehavior> changed, string? help = null)
+    private FrameworkElement BehaviorRow(string id, string title, WindowBehavior selected, Action<WindowBehavior> changed, string? help = null)
     {
         // Pass-through keeps the style too, so it stands next to that choice. At the window's least width the longest Chinese title
         // ("有窗口与 BrimDeck 重叠时" with its mark) still fits beside the four; "Pass-through" needs a little more to stay on one line.
         var options = new UniformGrid { Columns = 4, Width = Loc.IsEnglish ? 408 : 376 };
+        AutomationProperties.SetAutomationId(options, id);
         foreach (var behavior in new[] { WindowBehavior.Normal, WindowBehavior.PassThrough, WindowBehavior.Line, WindowBehavior.Hide })
         {
             var option = new RadioButton { Content = BehaviorName(behavior), Style = (Style)FindResource("SettingsSegment"), GroupName = "Behavior" + title, IsChecked = selected == behavior };

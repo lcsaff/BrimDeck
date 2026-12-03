@@ -92,6 +92,7 @@ public sealed partial class MonitorPlugin : IDesktopSettingsReset
             gpuChoices.Add((settings.MonitorGpu, settings.MonitorGpuName, Loc.T("未连接，暂按自动显示", "Disconnected; using Auto")));
         }
         var gpu = new ComboBox { Width = 292, Style = controls.Style("SettingsCombo"), ItemsSource = gpuChoices.Select(card => card.Label).ToArray(), SelectedIndex = selectedGpu };
+        AutomationProperties.SetAutomationId(gpu, nameof(DeckSettings.MonitorGpu));
         controls.StylePopup(gpu);
         gpu.SelectionChanged += (_, _) =>
         {

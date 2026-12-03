@@ -207,7 +207,6 @@ public partial class App : Application
         {
             LogDesktopFailure(error);
             var message = Loc.T("密钥文件无法更新，请检查本机设置目录后重试。", "The key file could not be updated. Check the local settings folder and try again.");
-            _manager?.SaveStatus(message, true);
             _settingsWindow?.SaveStatus(message, true);
             return;
         }
@@ -229,7 +228,6 @@ public partial class App : Application
         ApplyHotkeys();
         NotifyDesktopPlugins(DesktopChange.Settings);
         if (pluginSelectionChanged) RestorePluginSelection();
-        _manager?.Refresh(newProfile);
         _settingsWindow?.Refresh(newProfile);
         if (memoryChanged)
         {
@@ -336,7 +334,6 @@ public partial class App : Application
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { error = Loc.T("保存失败，请检查设置目录权限。", "Saving failed. Check the permissions of the settings folder."); }
             Dispatcher.BeginInvoke(() =>
             {
-                _manager?.SaveStatus(error ?? "", error is not null);
                 _settingsWindow?.SaveStatus(error ?? "", error is not null);
             });
         }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
@@ -394,7 +391,6 @@ public partial class App : Application
         Exiting = true;
         Lifetime.Cancel();
         foreach (var panel in _registeredPanels.Values) panel.Close();
-        _manager?.Close();
         _settingsWindow?.Close();
         await _pluginOperations.WaitAsync();
         try

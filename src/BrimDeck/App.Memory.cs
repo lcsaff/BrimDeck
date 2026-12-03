@@ -39,7 +39,7 @@ public partial class App
         _trim?.Stop();
         if (Exiting || MemoryPlan.TrimDue(_usedAt, _trimmedAt) is null) return;
         // Someone is using a panel or the settings: try again after the next quiet stretch.
-        if (_registeredPanels.Values.Any(panel => panel.Expanded) || _manager is { WindowState: not WindowState.Minimized }
+        if (_registeredPanels.Values.Any(panel => panel.Expanded)
             || _settingsWindow is { WindowState: not WindowState.Minimized }) { RequestTrim(); return; }
         _trimmedAt = DateTime.UtcNow;
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;

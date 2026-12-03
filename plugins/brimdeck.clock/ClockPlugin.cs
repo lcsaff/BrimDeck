@@ -8,7 +8,7 @@ using BrimDeck.PluginContracts;
 namespace BrimDeck.Clock;
 
 public sealed class ClockPlugin : IOfficialPlugin, IThemePreferencesProvider, IDesktopSettingsValidator, ICompactVisibility,
-    IDesktopViewFactory, IDesktopToolbarContent, IDesktopSettingsPlacement, IDesktopSettingsPages, IDesktopCompactSettings, IDisposable
+    IDesktopViewFactory, IDesktopToolbarContent, IDesktopSettingsPlacement, IDesktopSettingsPages, IDesktopSettingsSearch, IDesktopCompactSettings, IDisposable
 {
     IThemePreferences IThemePreferencesProvider.ThemePreferences { get; } = new ClockThemePreferences();
 
@@ -33,6 +33,9 @@ public sealed class ClockPlugin : IOfficialPlugin, IThemePreferencesProvider, ID
         contributionId == Settings ? [new("settings.appearance", "notch"), new("settings.appearance", "capsule")] : [];
 
     IReadOnlyList<DesktopSettingsPage> IDesktopSettingsPages.SettingsPages(string contributionId) => [];
+
+    IReadOnlyList<DesktopSettingsSearchItem> IDesktopSettingsSearch.SettingsSearchItems(string contributionId) => contributionId == Settings ?
+        [new("settings.appearance", "显示时间", "Show clock", "clock.visibility", "时钟 time")] : [];
 
     internal const string Compact = "brimdeck.clock.compact", Settings = "brimdeck.clock.settings";
     private readonly HashSet<ClockFace> _visible = [];

@@ -3,7 +3,11 @@
   "name": "通知中心与历史",
   "nameEn": "Notification center and history",
   "version": "1.0.0",
-  "settingsAliases": {"legacy:19":"brimdeck.notices.settings","legacy:20":"brimdeck.notices.settings"},
+  "settingsAliases": {
+    "legacy:19":"brimdeck.notices.settings","legacy:20":"brimdeck.notices.settings",
+    "brimdeck.notices.settings.general": "brimdeck.notices.settings",
+    "brimdeck.notices.settings.apps": "brimdeck.notices.settings"
+  },
   "backupFiles": [{"archiveFolder":"sounds","dataFolder":"sounds","field":"Sound","prefix":"file:","groups":["flash","stay"],"extensions":[".wav",".mp3",".m4a",".aac",".flac",".wma"],"maxFileBytes":52428800}],
   "dataPaths": ["notices","sounds","notices.log"],
   "minHostVersion": "1.4.0",

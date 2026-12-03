@@ -40,7 +40,8 @@ internal sealed partial class SettingsWindow
             int index = Array.FindIndex(LegacyPluginPageOrder, page => route.Page.LegacyAliases.Contains("legacy:" + page, StringComparer.Ordinal));
             return index < 0 ? int.MaxValue : index;
         }
-        return pages.GroupBy(page => page.Page.Id, StringComparer.Ordinal).Select(group => group.First())
+        return pages.Where(route => ResolveCoreSettingsRoute(route.Page.Id) is null)
+            .GroupBy(page => page.Page.Id, StringComparer.Ordinal).Select(group => group.First())
             .OrderBy(Order).ThenBy(page => page.Page.Id, StringComparer.Ordinal).ToArray();
     }
 
@@ -69,6 +70,4 @@ internal sealed partial class SettingsWindow
         pageId = preferred.Page; controlId = route;
         return true;
     }
-
-    private static string SettingsPageTitle(SettingsRoute route) => Loc.IsEnglish ? route.Page.TitleEn : route.Page.Title;
 }

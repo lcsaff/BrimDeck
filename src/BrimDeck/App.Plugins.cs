@@ -16,7 +16,6 @@ public partial class App
     internal PluginRuntime? Plugins { get; private set; }
     internal IReadOnlyDictionary<string, string> PackageErrors { get; private set; } = new Dictionary<string, string>();
     private Dictionary<string, Guid> _activeContributions = new(StringComparer.Ordinal);
-    private PluginManagerWindow? _manager;
     private SettingsWindow? _settingsWindow;
     private RegisteredPanelWindow? _trayAnchor;
     private System.Windows.Threading.DispatcherTimer? _shellUpdateTimer;
@@ -56,7 +55,6 @@ public partial class App
             NotifyDesktopPlugins(DesktopChange.Packages);
             Step(ApplyHotkeys);
         }
-        _manager?.Refresh(structureChanged);
         _settingsWindow?.Refresh(structureChanged);
         foreach (var panel in _registeredPanels.Values)
             if (structureChanged) panel.RefreshContributions(); else panel.RefreshPublishedViews();
@@ -235,18 +233,7 @@ public partial class App
         else MainWindow = main;
     }
 
-    internal void ShowPluginManager()
-    {
-        if (_manager is null)
-        {
-            _manager = new PluginManagerWindow(this);
-            _manager.Closed += (_, _) => { _manager = null; RequestTrim(); };
-            _manager.Show();
-            if (Store.LoadWarning is { } warning) _manager.SaveStatus(warning, true);
-        }
-        if (_manager.WindowState == WindowState.Minimized) _manager.WindowState = WindowState.Normal;
-        _manager.Activate();
-    }
+    internal void ShowPluginManager() => ShowPluginSettings("settings.plugins");
 
     internal void RememberShellPage(Guid profile, string id)
     {
@@ -259,45 +246,22 @@ public partial class App
 
     internal void ShowPluginSettings(string contributionId, string? controlName = null)
     {
-        var core = contributionId switch
-        {
-            "legacy:0" => "settings.general", "legacy:1" => "settings.appearance", "legacy:2" => "settings.expanded",
-            "legacy:7" => "settings.about", "legacy:8" => "settings.theme", "legacy:11" => "settings.hotkeys",
-            "legacy:16" => "settings.profiles",
-            "settings.general" or "settings.appearance" or "settings.expanded" or "settings.about" or
-                "settings.theme" or "settings.hotkeys" or "settings.profiles" => contributionId,
-            _ => null
-        };
-        if (core is not null)
-        {
-            OpenSettings();
-            _settingsWindow?.OpenSettingsRoute(core, controlName);
-            return;
-        }
-        if (SettingsWindow.TryResolveRegisteredSettingsRoute(this, contributionId, out var route, out var placedControl))
-        {
-            OpenSettings();
-            if (_settingsWindow?.OpenSettingsRoute(route, controlName ?? placedControl) == true) return;
-        }
-        var id = OfficialCatalog.Values.Select(entry => entry.Plugin?.SettingsAliases?.GetValueOrDefault(contributionId))
-            .FirstOrDefault(alias => alias is not null) ?? contributionId;
-        if (Plugins?.Contributions.Any(item => item.Contribution.Id == id && item.Contribution.Kind == ContributionKind.Settings) == true)
-        {
-            OpenSettings();
-            if (_settingsWindow?.OpenSettingsRoute(id, controlName) == true) return;
-        }
-        ShowPluginManager();
-        _manager?.RevealPackage(contributionId);
+        OpenSettings();
+        if (_settingsWindow is not { } window || window.OpenSettingsRoute(contributionId, controlName)) return;
+        var alias = OfficialCatalog.Values.Select(entry => entry.Plugin?.SettingsAliases?.GetValueOrDefault(contributionId))
+            .FirstOrDefault(id => id is not null);
+        if (alias is not null && alias != contributionId && window.OpenSettingsRoute(alias, controlName)) return;
+        window.OpenSettingsRoute("settings.plugins", null);
+        window.RevealPluginPackage(contributionId);
     }
 
     internal void SelectManagedProfile(Guid id)
     {
         if (Settings.CurrentProfile == id || Profiles.Find(Settings, id) is null) return;
         ChooseProfile(id);
-        _manager?.Refresh(true);
     }
 
-    internal Task SetPluginEnabled(string id, bool enabled) => ManagePackageAsync(id, async () =>
+    internal Task SetPluginEnabled(string id, bool enabled) => ManagePackageAsync(id, enabled ? PackageAction.Enable : PackageAction.Disable, async () =>
     {
         bool previous = Settings.IsPluginEnabled(id);
         Settings.SetPluginEnabled(id, enabled);

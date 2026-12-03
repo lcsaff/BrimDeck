@@ -11,8 +11,19 @@ using BrimDeck.DesktopContracts;
 
 namespace BrimDeck.Notices;
 
-public sealed partial class NoticesPlugin : IDesktopSettingsReset
+public sealed partial class NoticesPlugin : IDesktopSettingsReset, IDesktopSettingsSearch
 {
+    IReadOnlyList<DesktopSettingsSearchItem> IDesktopSettingsSearch.SettingsSearchItems(string contributionId) =>
+        contributionId == SettingsId ?
+        [
+            new("settings.appearance", "提示新通知", "Show new notices", nameof(DeckSettings.NoticeIsland)),
+            new("brimdeck.mail.settings", "识别验证码", "Recognize verification codes", nameof(DeckSettings.NoticeCodeCopy)),
+            new("brimdeck.mail.settings", "遮住验证码", "Hide verification codes", nameof(DeckSettings.NoticeCodes)),
+            new(SettingsId + ".general", "合并为一组", "Stack as one group", nameof(DeckSettings.NoticeAgentsMerged)),
+            new(SettingsId + ".general", "有通知时悬停不展开", "No hover expand during a notice", nameof(DeckSettings.NoticeHoverStays)),
+            new(SettingsId + ".apps", "添加应用", "Add app", "notices.add-app", "应用通知 app notifications")
+        ] : [];
+
     public bool CanResetSettings(string contributionId, string group) => contributionId == SettingsId && group is "general" or "apps";
 
     public void ResetSettings(string contributionId, string group, string? profileId, PanelPalette currentPalette)
@@ -88,6 +99,8 @@ public sealed partial class NoticesPlugin : IDesktopSettingsReset
                 hidden.IsEnabled = value;
             }, Loc.T("识别邮件和应用通知里的验证码，在岛上和通知页提供“复制验证码”按钮。",
                 "Recognizes a verification code in mail and app notices and offers a \"Copy code\" button on the island and the notices page."));
+            AutomationProperties.SetAutomationId(recognize, nameof(DeckSettings.NoticeCodeCopy));
+            AutomationProperties.SetAutomationId(hidden, nameof(DeckSettings.NoticeCodes));
             body.Children.Add(controls.Group(recognize, hidden));
             return body;
         }
@@ -97,6 +110,7 @@ public sealed partial class NoticesPlugin : IDesktopSettingsReset
                 value => ChangeSettings(data => data[nameof(DeckSettings.NoticeIsland)] = value, request.ProfileId),
                 Loc.T("收到通知时，在刘海、胶囊或指示条上按“通知 › 通用”中的样式显示。每块屏幕按自己使用的配置决定是否显示。与“展开外观”中的通知页互不影响。",
                     "Shows an arriving notice on the notch, capsule or indicator, with the styles under Notices › General. Each screen follows its profile. Independent of the notices page under Expanded view."));
+            AutomationProperties.SetAutomationId(toggle, nameof(DeckSettings.NoticeIsland));
             if (request.Group == "notices") return toggle;
             body.Children.Add(controls.Section(Loc.T("通知", "Notices")));
             body.Children.Add(controls.Group(toggle));
@@ -112,10 +126,12 @@ public sealed partial class NoticesPlugin : IDesktopSettingsReset
         var merged = controls.Toggle(Loc.T("合并为一组", "Stack as one group"), global.NoticeAgentsMerged,
             value => SetAgentOptions(s => s.NoticeAgentsMerged = value),
             Loc.T("Agent 会话与应用图标放在同一组。关闭后分为两组，Agent 在前。", "Stacks the agents' sessions with app icons. Off, the two groups are shown separately, agents first."));
+        AutomationProperties.SetAutomationId(merged, nameof(DeckSettings.NoticeAgentsMerged));
         merged.IsEnabled = global.NoticeStripAgents;
         var hover = controls.Toggle(Loc.T("有通知时悬停不展开", "No hover expand during a notice"), global.NoticeHoverStays,
             value => ChangeSettings(data => data[nameof(DeckSettings.NoticeHoverStays)] = value),
             Loc.T("仅在悬停展开时生效。有通知时悬停不展开面板，可以直接点击“打开”按钮。", "While a notice shows, hovering keeps the panel closed so its Open button can be clicked."));
+        AutomationProperties.SetAutomationId(hover, nameof(DeckSettings.NoticeHoverStays));
         hover.IsEnabled = !settings.ClickToExpand;
         body.Children.Add(controls.Group(
             controls.Toggle(Loc.T("显示应用图标", "Show app icons"), global.NoticeStripIcons,
