@@ -1,82 +1,59 @@
+extern alias DesktopHost;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 using System.Windows.Threading;
 
-namespace BrimDeck;
-
-// A minimal window for the linked production MainWindow.Shadow.cs. No App, settings or account data is loaded.
-public partial class MainWindow : Window
+internal static class ShadowLifetimeTests
 {
-    private readonly Grid ShadowHost = new() { CacheMode = new BitmapCache(), Opacity = 0 };
-    private readonly Grid IslandShadow = new() { Effect = new DropShadowEffect() };
-    private readonly Border ShadowBounds = new();
-    private readonly IslandBorder Island = new();
-    private readonly SolidColorBrush _surface = new(Colors.Black);
+    private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+    private static readonly Type ShellType = typeof(DesktopHost::BrimDeck.App).Assembly.GetType("BrimDeck.RegisteredPanelShell", true)!;
 
-    public MainWindow()
+    internal static void Run(Action<string, bool> check)
     {
-        ShowInTaskbar = false;
-        var root = new Grid();
-        root.Children.Add(ShadowHost);
-        root.Children.Add(Island);
-        ShadowHost.Children.Add(IslandShadow);
-        ShadowHost.Children.Add(ShadowBounds);
-        Content = root;
-        InitializeShadow();
-    }
-
-    internal static void CheckShadowLifetime()
-    {
-        var references = CreateAndClose();
-        // Let native-window cleanup and dispatcher operations finish before checking managed lifetime.
+        var references = CreateAndClose(check);
         var frame = new DispatcherFrame();
         Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => frame.Continue = false);
         Dispatcher.PushFrame(frame);
-        for (int i = 0; i < 3; i++)
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
-        Check("closed shadow window and elements can be collected", references.All(reference => !reference.IsAlive));
+        for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+        check("closed registered shell, window and shadow elements can be collected", references.All(reference => !reference.IsAlive));
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference[] CreateAndClose()
+    private static WeakReference[] CreateAndClose(Action<string, bool> check)
     {
-        var window = new MainWindow();
+        // The real shell needs only a Window; no production App or user data is loaded.
+        var window = new Window { ShowInTaskbar = false };
+        var shell = Activator.CreateInstance(ShellType, Private | BindingFlags.Public, null, [window], null)!;
+        T Field<T>(string name) => (T)ShellType.GetField(name, Private)!.GetValue(shell)!;
+        var stage = (Grid)ShellType.GetProperty("Stage", Private)!.GetValue(shell)!;
+        var island = (Border)ShellType.GetProperty("Surface", Private)!.GetValue(shell)!;
+        var shadow = Field<Grid>("_shadowHost");
+        var settle = Field<DispatcherTimer>("_shadowSettle");
+        window.Content = stage;
         try
         {
             new WindowInteropHelper(window).EnsureHandle();
-            window.ShadowHost.Opacity = 1;
-            Check("visible shadow enables its cache", window.ShadowHost.CacheMode is not null);
-            window.ShadowHost.Opacity = 0;
-            Check("hidden shadow releases its cache", window.ShadowHost.CacheMode is null);
-            window.ShadowHost.Opacity = 1;
-            window.Island.CornerRadius = new CornerRadius(8);
-            Check("corner changes suspend the shadow cache", window.ShadowHost.CacheMode is null && window._shadowSettle!.IsEnabled);
-            window._shadowSettle!.Stop();
-            window.ShadowHost.CacheMode = window._shadowCache;
-            window.Island.ShoulderRadius = 10;
-            Check("shoulder changes suspend the shadow cache", window.ShadowHost.CacheMode is null && window._shadowSettle.IsEnabled);
+            shadow.Opacity = 1;
+            check("registered visible shadow enables its cache", shadow.CacheMode is not null);
+            shadow.Opacity = 0;
+            check("registered hidden shadow releases its cache", shadow.CacheMode is null);
+            shadow.Opacity = 1;
+            island.CornerRadius = new CornerRadius(8);
+            check("registered corner changes suspend the shadow cache", shadow.CacheMode is null && settle.IsEnabled);
+            settle.Stop(); shadow.CacheMode = Field<BitmapCache>("_shadowCache");
+            island.GetType().GetProperty("ShoulderRadius")!.SetValue(island, 10d);
+            check("registered shoulder changes suspend the shadow cache", shadow.CacheMode is null && settle.IsEnabled);
         }
         finally { window.Close(); }
-
-        var sentinel = new BitmapCache();
-        window.ShadowHost.CacheMode = sentinel;
-        window.ShadowHost.Opacity = 0;
-        window.Island.CornerRadius = new CornerRadius(3);
-        window.Island.ShoulderRadius = 2;
-        Check("closed window no longer handles shadow property changes", ReferenceEquals(window.ShadowHost.CacheMode, sentinel));
-        return [new(window), new(window.Island), new(window.ShadowHost)];
-    }
-
-    private static void Check(string name, bool condition)
-    {
-        if (!condition) throw new InvalidOperationException("FAIL: " + name);
-        Console.WriteLine("PASS: " + name);
+        check("closing registered shell stops its shadow timer", !settle.IsEnabled);
+        var sentinel = new BitmapCache(); shadow.CacheMode = sentinel; shadow.Opacity = 0;
+        island.CornerRadius = new CornerRadius(3);
+        island.GetType().GetProperty("ShoulderRadius")!.SetValue(island, 2d);
+        check("closed registered shell no longer observes shadow properties", ReferenceEquals(shadow.CacheMode, sentinel));
+        return [new(window), new(shell), new(island), new(shadow)];
     }
 }

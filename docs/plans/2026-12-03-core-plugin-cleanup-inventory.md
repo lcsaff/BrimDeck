@@ -67,6 +67,14 @@ rg -n 'Compile Include=|Page Include=|Resource Include=|ProjectReference Include
 
 标准构建 IslandChecks 成功，0 警告、0 错误。迁移后 `rings` 仍为 295 项通过；`line` 仍退出 1，18 个失败的 DPI/scale 场景集合与原基线完全相同，最差数字偏移 1 px、标记偏移 1 px。真实组件与旧夹具部分数字的像素位置不同，未将此历史对照宣称为全通过。100%×1 的前后渲染已查看；各 DPI 图片在 baseline/line 与 migrated-line。`music-render` 的历史外部 fixture 缺失继续留待视觉材料恢复后复验。
 
+### C3 · 当前 shell 的阴影、页签和紧凑组合
+
+WindowsTests 通过仅有别名的宿主程序集引用测试真正的 RegisteredPanelShell，删除 MainWindow.Shadow、MainWindow.PageSwitch 的 Compile 链接与旧 PageCapsuleTests。保留最小假 App 仅供剩余源链接的展示辅助读取设置。阴影验证可见/隐藏缓存、形状变化、关闭停止定时器、属性解绑与弱引用回收，全部通过。
+
+19 个旧主窗口页签检查迁为真实宿主的布局/导航断言：切页后的宽度、高度与位置、Contribution ID 页序、隐藏窗口时 Loaded 队列有界。旧枚举按钮和旧尺寸分级已退役，现行断言比较当前贡献的实际按钮与头部；伸缩基础算法仍由核心 StretchGlide 回归覆盖。宿主自己的 CompactRowPanel 及真实时钟包挂载也一并检查。新增 `hosted-navigation` 独立 WPF 进程入口，并加入 CI，不依赖已有 WindowsTests 进程的假 App，也不注入物理输入。
+
+Windows hosted 从 306 变为 **294**：移除 19 个旧页签断言，7 个当前阴影断言计入正式计数（旧阴影自打印，不计入总数），其余断言不变。独立 `hosted-navigation` **9 项通过**；完整 `toolbar-integration` 从 51 增至 **59 项通过**。这不替代物理多屏、主题切换与完整音乐视觉对照的后续桌面验收。
+
 ## 186 项逐文件快照
 
 下表路径相对于 `src/BrimDeck/`。所有行均不在宿主 Debug、Release/x64、win-x64 求值的 Compile/Page/ApplicationDefinition 中。“无直接工程消费者”仅表示本次 72 工程求值没有消费该文件；仍有文本或约定入口者继续保留，不能直接删除。文本引用是文件名干的初筛，完整类型、资源和间接调用的复核状态写在处置列；重点迁移项的进一步证据见上表。

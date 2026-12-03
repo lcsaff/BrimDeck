@@ -68,6 +68,16 @@ jobs:
         run: |
           dotnet run --project tests/BrimDeck.WindowsTests -c Release --no-build -- --hosted
           if ($LASTEXITCODE -ne 0) { throw 'Windows tests failed.' }
+      - name: Registered navigation and compact composition
+        run: |
+          dotnet build tests/BrimDeck.IslandChecks -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'Current host checks failed to build.' }
+          $hostProject = 'src/BrimDeck/BrimDeck.csproj'
+          $target = dotnet msbuild $hostProject -nologo -p:Configuration=Release -getProperty:TargetPath
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot locate the matching host.' }
+          $hostDirectory = Split-Path -Parent (Resolve-Path -LiteralPath $target)
+          dotnet run --project tests/BrimDeck.IslandChecks -c Release --no-build -- hosted-navigation $hostDirectory
+          if ($LASTEXITCODE -ne 0) { throw 'Current navigation and compact composition failed.' }
       # Started by hand from the Actions tab: every Windows check, to see which of the left-out ones this runner can answer.
       # It never fails the run; the log is the result.
       - name: Windows tests (everything, for information)

@@ -28,6 +28,7 @@ internal static class Checks
         if (args is ["usage-settings-render",var usageSettingsHost,var usageSettingsOutput]) return SettingsParityChecks.Run(usageSettingsOutput,usageSettingsHost,false,true);
         if (args is ["settings-lifecycle",var lifecycleHost]) return SettingsParityChecks.Run("settings-lifecycle",lifecycleHost,true);
         if (args is ["toolbar-integration" or "--toolbar-integration", var toolbarHost]) return ToolbarIntegrationChecks.Run(toolbarHost);
+        if (args is ["hosted-navigation", var navigationHost]) return ToolbarIntegrationChecks.Run(navigationHost, navigationOnly: true);
         if (args is ["settings-parity"]) return SettingsParityChecks.Run();
         if (args is ["settings-render", var renderSettings]) return SettingsParityChecks.Run(renderSettings);
         if (args is ["full-settings-render", var settingsHost, var settingsOutput]) return SettingsParityChecks.Run(settingsOutput, settingsHost);
