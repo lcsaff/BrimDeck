@@ -27,7 +27,10 @@ sealed class Counter : PluginBase
         if (page.ControlId == "increment" && page.Event == "click")
         {
             await ExecuteAsync("example.counter.increment", null, cancellation);
-            await _host.UpdateAsync(page.PageInstanceId, page.Generation, [new("output", $"Count: {_count}\n")], cancellation);
+            await _host.UpdateAsync(page.PageInstanceId, page.Generation, [new("output", "")], cancellation);
+            await _host.UpdateAsync(page.PageInstanceId, page.Generation, [new("output", "Count: ", Append: true)], cancellation);
+            await Task.Delay(50, cancellation);
+            await _host.UpdateAsync(page.PageInstanceId, page.Generation, [new("output", $"{_count}\n", Append: true)], cancellation);
         }
         await _host.UpdateAsync(page.PageInstanceId, page.Generation,
             [new("input", _input.GetValueOrDefault(page.PageInstanceId, "")), new("output", $"Count: {_count}\n")], cancellation);

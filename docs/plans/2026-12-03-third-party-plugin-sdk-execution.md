@@ -68,3 +68,14 @@ Release selection deviates from the plan's stable-version lookup: the current
 official manifests require host **1.4.0**, so publishing the latest stable 1.3.3
 would disable existing plugins. The experiment uses the already present
 **1.4.0-alpha.2** release notes/version instead; no release notes are modified.
+
+Final pre-freeze checks: **75** platform assertions (SDK 13, store 24, runtime 13,
+update 25), plus **seven** WPF page checks. The additional assertions cover orphan
+staging cleanup, cancelling an update during candidate startup, toggling an owned
+page, and two actual streamed append messages in the independent Counter sample.
+
+The first full release packaging run completed as a dry run. PE metadata inspection
+showed its host had already compiled before the last optional page-toggle contract
+landed, while the later SDK attachment contained the new API. That output is not
+the frozen baseline. The final release is rebuilt from a fixed, clean tracked
+source commit before starting the independent author experiment.

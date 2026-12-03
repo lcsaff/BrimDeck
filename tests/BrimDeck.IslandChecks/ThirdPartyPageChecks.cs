@@ -30,6 +30,12 @@ internal static class ThirdPartyPageChecks
                 await app.ImportExternalPackageAsync(archive, preview.Digest);
                 Check(app.Plugins.Plugins.Count(p => p.Id == "example.counter") == 1, "unknown package has one runtime record");
                 var session = app.Plugins.GetPackageProvider<BrimDeck.PluginHost.ExternalPluginSession>("example.counter")!;
+                int appended = 0;
+                session.StateReceived += message =>
+                {
+                    if (message.Payload is System.Text.Json.Nodes.JsonArray changes)
+                        Interlocked.Add(ref appended, changes.OfType<System.Text.Json.Nodes.JsonObject>().Count(change => change["append"]?.GetValue<bool>() == true));
+                };
                 var page1 = new ExternalPluginPage(session, "example.counter.page");
                 var page2 = new ExternalPluginPage(session, "example.counter.page");
                 first = new Window { Title = "Third party input", Width = 620, Height = 360, Content = page1 };
@@ -44,6 +50,7 @@ internal static class ThirdPartyPageChecks
                 button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 await Wait(() => Walk(page2).OfType<TextBox>().Any(box => box.IsReadOnly && box.Text.Contains("1")), timeout.Token);
                 Check(input.Text == "retained input" && input.SelectionStart == 2 && input.SelectionLength == 5 && input.IsKeyboardFocused, "other page updates preserve input text, focus and selection");
+                Check(appended >= 2, "page consumes multiple streamed append updates");
                 first.Hide(); first.Show();
                 await Task.Delay(100, timeout.Token);
                 Check(input.Text == "retained input", "hide and reopen retain page model");
