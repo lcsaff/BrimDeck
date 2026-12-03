@@ -287,6 +287,13 @@ public sealed class PluginRuntime(Version hostVersion, IPluginSettingsStore sett
         try
         {
             var instance = entry.Definition.Create();
+            if (instance is ExternalPluginSession external)
+            {
+                external.BindActivation(scope.Id);
+                void Failed(Exception error) { _ = FailProviderAsync(external, error); }
+                external.Faulted += Failed;
+                scope.Own(new CallbackDisposable(() => external.Faulted -= Failed));
+            }
             if (OfficialPackages.ActivationResourceFor(instance) is { } package) scope.Own(package);
             if (instance is IAsyncDisposable asyncResource) scope.OwnAsync(asyncResource);
             else if (instance is IDisposable resource) scope.Own(resource);
@@ -305,6 +312,9 @@ public sealed class PluginRuntime(Version hostVersion, IPluginSettingsStore sett
             entry.StartupError = error.Message;
         }
     }
+
+    private sealed class CallbackDisposable(Action dispose) : IDisposable
+    { public void Dispose() => dispose(); }
 
     private static void Withdraw(Entry entry)
     {

@@ -1,0 +1,1 @@
+<Project><ItemGroup><ProjectReference Include="../ExternalWorkerFixture/ExternalWorkerFixture.csproj" ReferenceOutputAssembly="false" /></ItemGroup></Project>
