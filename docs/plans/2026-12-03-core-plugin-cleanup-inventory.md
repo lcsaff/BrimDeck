@@ -75,6 +75,20 @@ WindowsTests 通过仅有别名的宿主程序集引用测试真正的 Registere
 
 Windows hosted 从 306 变为 **294**：移除 19 个旧页签断言，7 个当前阴影断言计入正式计数（旧阴影自打印，不计入总数），其余断言不变。独立 `hosted-navigation` **9 项通过**；完整 `toolbar-integration` 从 51 增至 **59 项通过**。这不替代物理多屏、主题切换与完整音乐视觉对照的后续桌面验收。
 
+### D · 一组零消费者删除与最终阶段验证
+
+代码起止 `3afdddd8 → 2ff26d70`。仅删除 `src/BrimDeck/PageWarm.cs`（51 行旧类型预热器）与 csproj 的同名精确 Remove 项。删前类型/路径搜索只命中自身和排除项；删后 src/plugins/tests/scripts/installer/.github 无引用。没有修改设置、字体、协议、恢复 helper 或批量删除 MainWindow。
+
+删除后的实际宿主 C#/XAML 为 **320** 项，其中编译/XAML输入仍为 **135**，候选剩 **185**。Debug/x64、Release/x64、Release/x64 + win-x64 的八类项目输入集合与删除前完全一致（Compile/Page/ApplicationDefinition/Resource/Content/EmbeddedResource/ProjectReference/None）。下方 186 行作为 `131377cb` 的完整历史快照保留，PageWarm 现已删除。
+
+最终运行 `.artifacts/core-plugin-cleanup-run/run-checks.ps1 -Stage final`：第 3.2 节全部退出 0；核心 **7767**、插件宿主 **27**、媒体 **91**、Windows hosted **294**，官方包与时钟检查通过；边界为 **30 工程、2 条延期例外**。Debug/x64 构建 0 警告、0 错误；Release 解决方案 0 错误，原有 3 条警告。追加的 composition **35**、hosted-navigation **9**、rings **295**、toolbar-integration **59** 均通过。DevicesTests、readings 的 6 个失败和 line 的 18 个失败场景与各自基线一致；music-render 仍缺历史外部 fixture。没有将 wrapper 对已知失败的记录视为专项通过。
+
+删前/删后均实际运行 `dotnet publish src/BrimDeck/BrimDeck.csproj -c Release -p:Platform=x64 -r win-x64 --self-contained false -o <各自目录> -getItem:ResolvedFileToPublish`，保留默认 R2R。前次 HEAD 为 ccba85fd，C2/C3 当时仅有测试在制差异；后次 HEAD 为 2ff26d70，仅 ownership 文档待提交；没有额外的宿主/插件生产源码改动。本次是输入核对，不冒充第 3.3 节的干净提交全量发行验收。两次退出 0，均 **169 个解析输入、169 个发布文件**，相对路径和 CopyToPublishDirectory 策略完全一致。133 份托管程序集文件的类型与资源名称集合一致，13 个插件声明一致；没有新类型/资源或清单能力。
+
+SHA256：107 文件一致，62 文件不同，构成为 41 DLL、2 EXE、6 PDB、13 份 manifest.json。43 个二进制的 ProductVersion 基础版本全部一致，差异是 SDK 自动加入的 Git 后缀从 `ccba85fd79a1676f25825f30813cf52feea6b808` 变为 `2ff26d70fed1d063a712e6fed30625812ea39ea6`；PDB/包校验与宿主内嵌目录随之重建。这些哈希变化已单列，不能把不同提交的文件写成逐字节一致。比较记录在 `publish-comparison.json`、`publish-version-differences.json`、`publish-hash-differences.json` 与两份 `*-publish-inputs.json`。
+
+独立代码审查未发现阻止推进的重要问题；CI YAML 已解析验证。`ownership.md` 增加当前入口索引，原版主表保留历史标签。完整 Core/Portable/安装器、本地安装升级卸载、多屏及完整音乐视觉验收仍未完成；设置提交亦未合流，不做最终发布完成声明。
+
 ## 186 项逐文件快照
 
 下表路径相对于 `src/BrimDeck/`。所有行均不在宿主 Debug、Release/x64、win-x64 求值的 Compile/Page/ApplicationDefinition 中。“无直接工程消费者”仅表示本次 72 工程求值没有消费该文件；仍有文本或约定入口者继续保留，不能直接删除。文本引用是文件名干的初筛，完整类型、资源和间接调用的复核状态写在处置列；重点迁移项的进一步证据见上表。
