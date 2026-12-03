@@ -137,3 +137,37 @@ requires one final new freeze; the `7d3aea59` failure remains separate evidence.
 The first PATH-filter experiment still found a dotnet alias in `D:/Apps/alias`;
 it did not invoke the SDK but is not evidence that dotnet was unavailable. Final
 user runs use a Windows-only PATH and explicitly assert no dotnet command exists.
+
+Final acceptance is complete for frozen source
+`9b3fdbd12a3a0b9a8cb169a5bdddb1972043b24d`, host **1.4.0-alpha.2**, SDK
+**1.0.0**, protocol **1**. The full publisher completed and froze **21** release
+artifacts. The author rebuilt all three self-contained packages from this exact
+SDK, including its DLL hash; dependency inspection found only the public SDK among
+BrimDeck assemblies. Independent v1/v2 tests pass **65/66** checks.
+
+Both real-window user runs pass **24** checks each with dotnet unavailable on a
+Windows-only PATH and copied binary/package/tool inputs. Portable mode uses the
+installation's package store; ordinary mode uses the isolated data profile's
+store. Ordinary mode tests the same frozen files without four portable-specific
+markers/aliases, not changes to installer registration. Independent final hashes
+confirm **446/442** immutable files respectively, with **zero differences**.
+Both flows include the cold OCR command after re-enabling, OCR selection/Escape,
+real-service translation, rollback in enabled and disabled states, and uninstall
+with overlay disappearance and actual process exit.
+
+Durable delivery and evidence:
+`D:/Projects/BrimDeck/artifacts/third-party-sdk-20261203-final/README.md`.
+The archived package digests are:
+
+- v1 `1.0.0`: `63923349a90ce44415e9a19c8340e4bb3ffacfa7d382547d8421b25c39ce7c0f`
+- v2 `1.1.0`: `fe0e2e7635b3d37f969672994c573eccd58d1eec497e4eefa7d2397d241840c1`
+- failing `1.2.0`: `cbfd879aca527fd3862af4ae5e6ccbbebfafedc60248a7bf27476d6fed053d95`
+
+The reports retain unverified missing-OCR-language fallback, physical
+negative-coordinate/mixed-DPI displays, and narrow/high-DPI visual review. The
+actual machine has English and Simplified Chinese OCR languages and a 1920x1080
+virtual desktop; negative-coordinate geometry and blank-image OCR have separate
+checks. The original old-host UI import attempt remains an environment failure,
+not a fabricated successful baseline test. Original Python configuration and the
+three user-provided untracked plan documents were not modified. No host source or
+installed binary changed after this final freeze.
