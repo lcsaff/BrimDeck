@@ -122,3 +122,18 @@ the appropriate monitor overlay. Reports include tool/package hashes and identif
 physical display and missing-language fallback cases that this machine cannot
 establish. Final frozen-host acceptance is recorded separately from these
 development/retry experiments below.
+
+The `7d3aea59` full release produced 21 artifacts and a clean 446-file baseline.
+Its independent v1/v2 packages passed 65/66 author checks. The formal portable
+flow executed v1, restart, v2's real clipboard feedback, both rollback paths,
+real-service translation, Windows OCR and Escape without changing the host.
+The last cold OCR command exposed an initial-focus notification dropped before
+the page's first snapshot completed; a warm retry opened the overlay. A controlled
+transport barrier now reproduces that defect with actual keyboard focus. After
+snapshot completion the host reports the current visible page's actual focus.
+All **20** page checks and the complete OCR tail then pass. This host correction
+requires one final new freeze; the `7d3aea59` failure remains separate evidence.
+
+The first PATH-filter experiment still found a dotnet alias in `D:/Apps/alias`;
+it did not invoke the SDK but is not evidence that dotnet was unavailable. Final
+user runs use a Windows-only PATH and explicitly assert no dotnet command exists.

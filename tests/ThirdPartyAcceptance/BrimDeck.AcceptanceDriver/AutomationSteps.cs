@@ -106,7 +106,7 @@ internal static partial class Program
                 case "wait-clipboard":
                     Wait(() => System.Windows.Clipboard.ContainsText() && System.Windows.Clipboard.GetText() == step.Value ? "matched" : null, step.TimeoutMs); break;
                 case "wait-nonempty": Wait(() => { var element = Find(pid, step); return element is not null && Text(element).Length > 0 && Text(element) != step.Value ? element : null; }, step.TimeoutMs); break;
-                case "wait-ocr": Wait(() => OcrWindow(step.Value!), step.TimeoutMs); break;
+                case "wait-ocr": ActivateOcr(Wait(() => OcrWindow(step.Value!), step.TimeoutMs)); break;
                 case "wait-ocr-absent": Wait(() => OcrWindow(step.Value!) is null ? "absent" : null, step.TimeoutMs); break;
                 case "ocr-select": SelectOcr(step); break;
                 case "ocr-escape":

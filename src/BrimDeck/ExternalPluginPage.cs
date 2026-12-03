@@ -32,6 +32,10 @@ internal sealed class ExternalPluginPage : Border
         {
             Subscribe();
             await RefreshAsync();
+            // Initial navigation can focus an input while the first snapshot is
+            // still in flight. Notify the plugin once it can observe that focus.
+            if (Ready && IsVisible && IsKeyboardFocusWithin && Keyboard.FocusedElement is DependencyObject focused)
+                await EventAsync("focus", AutomationProperties.GetAutomationId(focused));
         };
         Unloaded += (_, _) => { Unsubscribe(); _ = EventAsync("hidden"); };
         IsVisibleChanged += (_, _) => { if (IsLoaded) _ = EventAsync(IsVisible ? "visible" : "hidden"); };

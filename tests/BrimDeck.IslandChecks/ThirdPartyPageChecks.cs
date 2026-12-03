@@ -87,10 +87,27 @@ internal static class ThirdPartyPageChecks
                 };
                 var page1 = new ExternalPluginPage(session, "example.counter.page");
                 var page2 = new ExternalPluginPage(session, "example.counter.page");
+                string firstInstance = (string)typeof(ExternalPluginPage).GetField("_instance", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(page1)!;
+                int firstStates = 0;
+                session.StateReceived += message => { if (message.PageInstanceId == firstInstance) Interlocked.Increment(ref firstStates); };
                 first = new Window { Title = "Third party input", Width = 620, Height = 360, Content = page1 };
                 second = new Window { Title = "Third party output", Width = 620, Height = 360, Content = page2 };
-                first.Show(); second.Show();
+                var pendingSnapshot = (SemaphoreSlim)typeof(BrimDeck.PluginHost.ExternalPluginSession).GetField("_writes", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(session)!;
+                await pendingSnapshot.WaitAsync(timeout.Token);
+                try
+                {
+                    second.Show(); first.Show();
+                    await Wait(() => first.IsLoaded && second.IsLoaded, timeout.Token);
+                    first.Activate();
+                    var initialInput = Walk(page1).OfType<TextBox>().Single(box => AutomationProperties.GetAutomationId(box) == "input");
+                    initialInput.Focus();
+                    Check(initialInput.IsKeyboardFocused && !page1.Ready, "input acquires real focus while its first snapshot is pending");
+                }
+                finally { pendingSnapshot.Release(); }
                 await Wait(() => page1.Ready && page2.Ready, timeout.Token);
+                var focusDeadline = DateTime.UtcNow.AddSeconds(2);
+                while (Volatile.Read(ref firstStates) < 2 && DateTime.UtcNow < focusDeadline) await Task.Delay(20, timeout.Token);
+                Check(Volatile.Read(ref firstStates) >= 2, "focus acquired during the initial snapshot is reported after the page is ready");
                 var status = (TextBlock)typeof(ExternalPluginPage).GetMethod("Create", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
                     .Invoke(page1, [new BrimDeck.PluginSdk.PluginControl { Id = "accessible-status", Kind = "status", Value = "Ready" }])!;
                 var statusPeer = new System.Windows.Automation.Peers.TextBlockAutomationPeer(status);
