@@ -61,7 +61,8 @@ public partial class App
         {
             var path = Path.Combine(directory, name);
             if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("Credential file is linked.");
-            File.Delete(path);
+            try { File.Delete(path); }
+            catch (DirectoryNotFoundException) { }
         }
     }
     private sealed class DesktopExternalServices(App app) : IExternalCredentialTransactions
@@ -97,7 +98,7 @@ public partial class App
             string directory = app.ExternalCredentialDirectory(packageId), path = Path.Combine(directory, "secrets.dat");
             foreach (var file in new[] { path, path + ".tmp" })
                 if (File.Exists(file) && (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("Credential file is linked.");
-            if (snapshot is null) { File.Delete(path); return; }
+            if (snapshot is null) { app.ClearExternalCredentials(packageId); return; }
             Directory.CreateDirectory(directory);
             using (var output = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
             { System.Text.Json.JsonSerializer.Serialize(output, snapshot); output.Flush(true); }

@@ -163,6 +163,11 @@ internal sealed partial class RegisteredPanelWindow
             var policy=new ViewPolicy(settings.Animations,settings.AnimationDuration,settings.MemoryMode,settings.UiFont,settings.Theme,Loc.IsEnglish,SystemParameters.ClientAreaAnimation);
             var options = PluginSettings.Read(settings, entry.PluginId, null);
             foreach (var pair in PluginSettings.Read(settings, entry.PluginId, Profile)) options[pair.Key] = pair.Value?.DeepClone();
+            // SDK pages read settings through their session and inherit presentation
+            // resources. Recreating them for host appearance/options changes would
+            // assign a new page instance and discard in-flight business state.
+            if (_retainedViews.TryGetValue(entry.Contribution.Id, out var external) && external.Activation == entry.Activation
+                && external.Profile == Profile && external.View is ExternalPluginPage) return external.View;
             if (_retainedViews.TryGetValue(entry.Contribution.Id, out var old) && old.Activation == entry.Activation
                 && old.Profile == Profile && old.Style == RenderStyle && old.Scale == scale && old.Theme == _look.Generation
                 && old.Group == group && old.Policy==policy
@@ -276,8 +281,13 @@ internal sealed partial class RegisteredPanelWindow
         _toolbarCleanup?.Invoke(); _toolbarCleanup = null; _toolbarWidthUpdate=null;
         _toolbarSignature = null;
         _shell.SurfaceBackdropHost.Children.Clear();
-        foreach (var cached in _retainedViews.Values) Detach(cached.View);
-        _retainedViews.Clear();
+        foreach (var (id, cached) in _retainedViews.ToArray())
+        {
+            Detach(cached.View);
+            // Fullscreen suppression only hides an SDK page. Its instance remains
+            // owned by this window until the activation/profile changes or it closes.
+            if (cached.View is not ExternalPluginPage) _retainedViews.Remove(id);
+        }
         _shell.CompactHost.Children.Clear(); _shell.PageHost.Children.Clear(); _shell.IndicatorHost.Children.Clear();
         _shell.LeavingHost.Children.Clear();
         _shell.ToolbarHost.Children.Clear();

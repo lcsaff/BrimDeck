@@ -101,3 +101,24 @@ the existing keyboard opening policy, as numeric page shortcuts already do;
 the full page suite passes with the panel remaining open. The interrupted second
 release is not a baseline. Final release generation restarts from the next clean
 commit, followed by the SDK-only author and installed-user experiments.
+
+Further separate-process development acceptance exposed desktop integration gaps
+not covered by the portable store fixtures: restoring a null credential snapshot
+when its directory never existed; recreating a page after settings changes;
+discarding page instances during temporary fullscreen suppression; retaining the
+global Escape reservation while suppressed; and reverting an explicit screen
+context read after the panel takes keyboard focus. Each now has a failing-then-
+passing WPF regression. The page suite passes **18** checks, and the independent
+Hy-MT2 project still passes **66** checks. A separate OCR-tail experiment passes
+actual public-text Windows OCR plus real-service translation, Escape, disabling a
+delayed translation, and cold command-triggered OCR followed by uninstall. It
+observes overlay disappearance and actual child-process exit. Temporary navigation
+instrumentation was removed before the next release build.
+
+The release driver now uses real keyboard gestures for WPF checkboxes because
+UI Automation Toggle alone does not raise their Click handlers. OCR gestures are
+scoped to the exact plugin directory and a separate public-text target, including
+the appropriate monitor overlay. Reports include tool/package hashes and identify
+physical display and missing-language fallback cases that this machine cannot
+establish. Final frozen-host acceptance is recorded separately from these
+development/retry experiments below.

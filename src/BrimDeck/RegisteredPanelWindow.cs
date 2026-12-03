@@ -224,6 +224,7 @@ internal sealed partial class RegisteredPanelWindow : Window
             if (IsVisible) Hide();
             Expanded = false;
             _interaction.Reset();
+            UpdateEscapePolicy();
             _expansionPointer = null;
             _app.Plugins?.RemoveWindow(_windowId);
             _visible.Clear(); _visibleState.Clear();
@@ -366,6 +367,9 @@ internal sealed partial class RegisteredPanelWindow : Window
 
     internal void OpenExternalPage(string id, string? focus, bool toggle = false)
     {
+        // A child popup may have closed since the last fullscreen poll.
+        _screenContext = _windowsHost.DetectNow();
+        ApplyScreenBehavior();
         if (toggle && Expanded && _page == id) { SetExpanded(false); return; }
         OpenFromHotkey(id); TakeHotkeyKeyboard();
         if (focus is null) return;

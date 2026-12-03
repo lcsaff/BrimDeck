@@ -1,4 +1,5 @@
 using System.Net;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -66,8 +67,18 @@ internal static partial class Program
             {
                 case "click":
                     var button = Wait(() => { var element = Find(pid, step); return element?.Current.IsEnabled == true ? element : null; }, step.TimeoutMs);
-                    if (button.TryGetCurrentPattern(InvokePattern.Pattern, out var invoke)) ((InvokePattern)invoke).Invoke();
-                    else if (button.TryGetCurrentPattern(TogglePattern.Pattern, out var toggle)) ((TogglePattern)toggle).Toggle();
+                    if (button.TryGetCurrentPattern(TogglePattern.Pattern, out _))
+                    {
+                        // WPF's Toggle provider changes IsChecked without raising Click.
+                        // A real Space gesture exercises the user's package operation.
+                        button.SetFocus();
+                        if (!button.Current.HasKeyboardFocus) throw new InvalidOperationException("Checkbox did not acquire keyboard focus.");
+                        var press = new NativeInput { Type = 1, Data = new() { Keyboard = new() { Key = 0x20 } } };
+                        var release = new NativeInput { Type = 1, Data = new() { Keyboard = new() { Key = 0x20, Flags = 2 } } };
+                        if (SendInput(2, [press, release], Marshal.SizeOf<NativeInput>()) != 2)
+                            throw new DesktopUnavailableException("Cannot send the checkbox's keyboard gesture to the interactive desktop.");
+                    }
+                    else if (button.TryGetCurrentPattern(InvokePattern.Pattern, out var invoke)) ((InvokePattern)invoke).Invoke();
                     else throw new InvalidOperationException("Control has no invoke or toggle pattern: " + step.Id);
                     break;
                 case "set":
@@ -94,6 +105,16 @@ internal static partial class Program
                         ((TogglePattern)element.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState.ToString().Equals(step.Value, StringComparison.OrdinalIgnoreCase) ? element : null; }, step.TimeoutMs); break;
                 case "wait-clipboard":
                     Wait(() => System.Windows.Clipboard.ContainsText() && System.Windows.Clipboard.GetText() == step.Value ? "matched" : null, step.TimeoutMs); break;
+                case "wait-nonempty": Wait(() => { var element = Find(pid, step); return element is not null && Text(element).Length > 0 && Text(element) != step.Value ? element : null; }, step.TimeoutMs); break;
+                case "wait-ocr": Wait(() => OcrWindow(step.Value!), step.TimeoutMs); break;
+                case "wait-ocr-absent": Wait(() => OcrWindow(step.Value!) is null ? "absent" : null, step.TimeoutMs); break;
+                case "ocr-select": SelectOcr(step); break;
+                case "ocr-escape":
+                    ActivateOcr(Wait(() => OcrWindow(step.Value!), step.TimeoutMs));
+                    SendNative([new() { Type = 1, Data = new() { Keyboard = new() { Key = 0x1B } } }, new() { Type = 1, Data = new() { Keyboard = new() { Key = 0x1B, Flags = 2 } } }]); break;
+                case "wait-plugin-exit":
+                    Wait(() => Process.GetProcessesByName("HyMt2.Plugin").All(process =>
+                    { using (process) { try { return process.HasExited || process.MainModule?.FileName?.StartsWith(DirectoryPrefix(step.Value!), StringComparison.OrdinalIgnoreCase) != true; } catch (InvalidOperationException) { return true; } } }) ? "exited" : null, step.TimeoutMs); break;
                 case "wait-absent": Wait(() => Find(pid, step) is null ? "absent" : null, step.TimeoutMs); break;
                 case "file":
                     var dialog = Wait(() =>
@@ -183,6 +204,15 @@ internal static partial class Program
         finally { SelectObject(memory, previous); DeleteObject(bitmap); DeleteDC(memory); ReleaseDC(handle, dc); }
     }
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] private struct NativeInput { public uint Type; public NativeInputData Data; }
+    [StructLayout(LayoutKind.Explicit)] private struct NativeInputData
+    {
+        [FieldOffset(0)] public NativeKey Keyboard;
+        [FieldOffset(0)] public NativeMouse Mouse;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct NativeKey { public ushort Key, Scan; public uint Flags, Time; public nuint Extra; }
+    [StructLayout(LayoutKind.Sequential)] private struct NativeMouse { public int X, Y; public uint Data, Flags, Time; public nuint Extra; }
+    [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, NativeInput[] input, int size);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out NativeRect rect);
     [DllImport("user32.dll")] private static extern nint GetWindowDC(nint window);
     [DllImport("user32.dll")] private static extern int ReleaseDC(nint window, nint dc);

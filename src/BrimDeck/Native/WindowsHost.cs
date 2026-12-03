@@ -538,7 +538,7 @@ public sealed class WindowsHost : IDisposable
     {
         var foreground = GetForegroundWindow();
         // The panel holding the keyboard is in front: nothing has changed, and the background app read last time is kept.
-        if (foreground != IntPtr.Zero && foreground == KeyboardPanel && IsWindowVisible(foreground) && !IsIconic(foreground)) return Current;
+        if (foreground != IntPtr.Zero && foreground == KeyboardPanel && IsWindowVisible(foreground) && !IsIconic(foreground)) return _taken ?? Current;
         foreground = ForegroundForRules(foreground);
         _backgroundName = ""; _backgroundPath = ""; _backgroundKind = ScreenContext.Desktop;
         // Nothing but the desktop: a full-screen window elsewhere on this monitor still owns the screen, so the answer is

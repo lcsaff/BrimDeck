@@ -29,6 +29,17 @@ internal static class ThirdPartyPageChecks
                 var preview = app.PreviewExternalPackage(archive);
                 await app.ImportExternalPackageAsync(archive, preview.Digest);
                 Check(app.Plugins.Plugins.Count(p => p.Id == "example.counter") == 1, "unknown package has one runtime record");
+                var credentials = (BrimDeck.PluginHost.IExternalCredentialTransactions)Activator.CreateInstance(
+                    typeof(App).GetNestedType("DesktopExternalServices", System.Reflection.BindingFlags.NonPublic)!, [app])!;
+                credentials.RestoreCredentials("example.counter", null);
+                Check(credentials.CaptureCredentials("example.counter") is null, "update restores an absent credential snapshot without an existing data directory");
+                var encrypted = credentials.PrepareCredentials("example.other", null, new Dictionary<string, string?> { ["test-key"] = "synthetic-credential" });
+                credentials.RestoreCredentials("example.other", encrypted);
+                credentials.RestoreCredentials("example.counter", encrypted);
+                credentials.RestoreCredentials("example.counter", null);
+                credentials.RestoreCredentials("example.counter", null);
+                Check(credentials.CaptureCredentials("example.counter") is null &&
+                    System.Text.Json.Nodes.JsonNode.DeepEquals(encrypted, credentials.CaptureCredentials("example.other")), "credential cleanup is idempotent and preserves another package's encrypted snapshot");
                 foreach (var shell in app.Windows.OfType<RegisteredPanelWindow>()) shell.SetExpanded(false);
                 app.ShowExternalPage("example.counter.page", "input");
                 var panel = app.Windows.OfType<RegisteredPanelWindow>().Single(window => window.Expanded);
@@ -37,6 +48,36 @@ internal static class ThirdPartyPageChecks
                 Check(navigation.HotkeyPinned, "command navigation uses the explicit keyboard opening policy");
                 await Task.Delay(1500, timeout.Token);
                 Check(panel.Expanded && Walk(panel).OfType<ExternalPluginPage>().Any(), "command navigation keeps the actual panel open away from the pointer");
+                var originalPage = Walk(panel).OfType<ExternalPluginPage>().Single();
+                await Wait(() => originalPage.Ready, timeout.Token);
+                Walk(originalPage).OfType<TextBox>().Single(box => AutomationProperties.GetAutomationId(box) == "input").Text = "retained across settings refresh";
+                await Task.Delay(100, timeout.Token);
+                await app.Plugins.ExecuteAsync("example.counter.increment");
+                var refreshedPage = Walk(panel).OfType<ExternalPluginPage>().Single();
+                await Wait(() => refreshedPage.Ready, timeout.Token);
+                Check(ReferenceEquals(originalPage, refreshedPage) && Walk(refreshedPage).OfType<TextBox>().Any(box => box.Text == "retained across settings refresh"), "host settings refresh preserves the plugin page instance and model");
+                panel.SetSuppressed(true);
+                var escape = (BrimDeck.Native.EscapeDismissal)typeof(RegisteredPanelWindow)
+                    .GetField("_escape", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(panel)!;
+                Check(!escape.IsEnabled, "temporary suppression releases the global Escape reservation");
+                await Task.Delay(100, timeout.Token);
+                panel.SetSuppressed(false);
+                app.ShowExternalPage("example.counter.page", "input");
+                var reopenedPage = Walk(panel).OfType<ExternalPluginPage>().Single();
+                await Wait(() => reopenedPage.Ready, timeout.Token);
+                Check(ReferenceEquals(refreshedPage, reopenedPage) && Walk(reopenedPage).OfType<TextBox>().Any(box => box.Text == "retained across settings refresh"), "temporary fullscreen suppression preserves the plugin page instance and model");
+                typeof(RegisteredPanelWindow).GetField("_screenContext", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                    .SetValue(panel, BrimDeck.Core.ScreenContext.Borderless);
+                typeof(RegisteredPanelWindow).GetMethod("ApplyScreenBehavior", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(panel, null);
+                app.ShowExternalPage("example.counter.page", "input");
+                Check(panel.Expanded, "explicit page navigation refreshes a stale fullscreen context");
+                panel.TakeHotkeyKeyboard();
+                var native = (BrimDeck.Native.WindowsHost)typeof(RegisteredPanelWindow).GetField("_windowsHost", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(panel)!;
+                var panelHandle = new System.Windows.Interop.WindowInteropHelper(panel).Handle;
+                await Wait(() => (IntPtr)typeof(BrimDeck.Native.WindowsHost).GetMethod("GetForegroundWindow", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.Invoke(null, null)! == panelHandle, timeout.Token);
+                typeof(BrimDeck.Native.WindowsHost).GetProperty("Current")!.SetValue(native, BrimDeck.Core.ScreenContext.Borderless);
+                typeof(BrimDeck.Native.WindowsHost).GetField("_taken", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(native, BrimDeck.Core.ScreenContext.Desktop);
+                Check(native.DetectNow() == BrimDeck.Core.ScreenContext.Desktop, "keyboard ownership preserves the most recently detected screen context");
                 var session = app.Plugins.GetPackageProvider<BrimDeck.PluginHost.ExternalPluginSession>("example.counter")!;
                 int appended = 0;
                 session.StateReceived += message =>
@@ -63,7 +104,7 @@ internal static class ThirdPartyPageChecks
                 first.Activate(); input.Focus(); input.Select(2, 5);
                 var button = Walk(page2).OfType<Button>().Single();
                 button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                await Wait(() => Walk(page2).OfType<TextBox>().Any(box => box.IsReadOnly && box.Text.Contains("1")), timeout.Token);
+                await Wait(() => appended >= 2 && Walk(page2).OfType<TextBox>().Any(box => box.IsReadOnly && box.Text.Contains("2")), timeout.Token);
                 Check(input.Text == "retained input" && input.SelectionStart == 2 && input.SelectionLength == 5 && input.IsKeyboardFocused, "other page updates preserve input text, focus and selection");
                 Check(appended >= 2, "page consumes multiple streamed append updates");
                 first.Hide(); first.Show();

@@ -20,7 +20,9 @@ if ((Test-Path $evidence) -and @(Get-ChildItem -LiteralPath $evidence -Force).Co
 $driverFile = (Resolve-Path -LiteralPath $Driver).Path
 $baselineFile = if (Test-Path (Join-Path $Baseline 'baseline.json')) { Join-Path $Baseline 'baseline.json' } else { $Baseline }
 $frozen = Get-Content -LiteralPath $baselineFile -Raw | ConvertFrom-Json
-$report = [ordered]@{ outcome = 'failed'; sourceCommit = $frozen.sourceCommit; sdk = $frozen.sdk; packages = @(); checks = @(); unverified = @('real Windows OCR selection and missing-language behavior', 'negative-coordinate and mixed-DPI display selection', 'narrow desktop and high DPI visual review') }
+$report = [ordered]@{ outcome = 'failed'; sourceCommit = $frozen.sourceCommit; sdk = $frozen.sdk; packages = @(); checks = @(); unverified = @('Windows OCR missing-language fallback (OCR languages are installed)', 'negative-coordinate and mixed-DPI display selection', 'narrow desktop and high DPI visual review') }
+$report.driverSha256 = (Get-FileHash -LiteralPath $driverFile).Hash.ToLowerInvariant()
+$report.scriptSha256 = (Get-FileHash -LiteralPath $PSCommandPath).Hash.ToLowerInvariant()
 foreach ($package in @($PluginV1, $PluginV2, $BrokenUpdate)) {
     $file = Get-Item -LiteralPath $package
     $report.packages += @{ file = $file.Name; sha256 = (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant() }
@@ -28,6 +30,9 @@ foreach ($package in @($PluginV1, $PluginV2, $BrokenUpdate)) {
 $profile = Join-Path $evidence 'profile'
 $script:hostProcess = $null
 $server = $null
+$ocrTarget = $null
+$packageRoot = Join-Path $(if (Test-Path (Join-Path $install 'BrimDeck.portable')) { $install } else { $profile }) 'plugin-store/external/versions/hymt2.translator'
+$report.packageStore = [IO.Path]::GetFullPath($packageRoot)
 function Start-TestHost {
     $start = [Diagnostics.ProcessStartInfo]::new($hostFile)
     $start.UseShellExecute = $false
@@ -102,6 +107,14 @@ try {
         @{ action='click'; id='connect' }, @{ action='wait'; id='connection'; contains='已连接' }
     )
     Translate 'v1-stream'
+    Steps 'stop-and-resubmit' @(
+        @{ action='set'; id='input'; value='公开停止验收示例' }, @{ action='click'; id='translate' },
+        @{ action='wait'; id='output'; value='Hello ' }, @{ action='click'; id='stop' },
+        @{ action='wait'; id='status'; value='已停止' }, @{ action='wait'; id='output'; value='Hello ' },
+        @{ action='click'; id='copy' }, @{ action='wait-clipboard'; value='Hello ' },
+        @{ action='click'; id='translate' }, @{ action='wait'; id='output'; value='Hello world.' },
+        @{ action='wait'; id='status'; value='完成' }, @{ action='screenshot' }
+    )
     Steps 'exit-v1' @(@{ action='click'; id='settings.general' }, @{ action='click'; id='settings.exit' })
     if (!$script:hostProcess.WaitForExit(10000)) { throw 'Host did not exit after the UI exit action.' }
     Start-TestHost
@@ -123,30 +136,50 @@ try {
             @{ action='set'; id='endpoint'; value=$RealServiceEndpoint }, @{ action='click'; id='connect' },
             @{ action='wait'; id='connection'; contains='已连接' }, @{ action='click'; id='settings.plugins' },
             @{ action='click'; id='hymt2.translator.open' }, @{ action='set'; id='input'; value='Hello world.' },
-            @{ action='click'; id='translate' }, @{ action='wait'; id='status'; contains='完成' }, @{ action='screenshot' }
+            @{ action='click'; id='translate' }, @{ action='wait-nonempty'; id='output'; value='Hello world.'; timeoutMs=60000 }, @{ action='wait'; id='status'; contains='完成'; timeoutMs=60000 }, @{ action='screenshot' }
         )
     } else { $report.unverified += 'real Hy-MT2 service endpoint was not supplied' }
+    $targetStart = [Diagnostics.ProcessStartInfo]::new($driverFile); $targetStart.UseShellExecute=$false; $targetStart.CreateNoWindow=$true
+    $targetStart.ArgumentList.Add('ocr-target'); $ocrTarget=[Diagnostics.Process]::Start($targetStart)
+    Steps 'windows-ocr' @(
+        @{ action='click'; id='ocr' }, @{ action='wait-ocr'; value=$packageRoot },
+        @{ action='ocr-select'; name="$($ocrTarget.Id)"; value=$packageRoot },
+        @{ action='wait'; id='input'; contains='HELLO OCR'; timeoutMs=15000 },
+        @{ action='wait'; id='status'; value='完成'; timeoutMs=60000 }, @{ action='screenshot' }
+    )
+    Steps 'ocr-escape' @(
+        @{ action='click'; id='ocr' }, @{ action='wait-absent'; id='input' }, @{ action='ocr-escape'; value=$packageRoot },
+        @{ action='wait-ocr-absent'; value=$packageRoot }, @{ action='click'; id='settings.plugins' },
+        @{ action='click'; id='hymt2.translator.open' }, @{ action='wait'; id='status'; value='已取消截图' }
+    )
+    if (!$ocrTarget.HasExited) { $ocrTarget.Kill(); $ocrTarget.WaitForExit() }
     Steps 'delayed-service' @(
         @{ action='click'; id='settings.plugins' }, @{ action='click'; id='hymt2.translator.settings' },
         @{ action='set'; id='endpoint'; value="http://127.0.0.1:$port/delay" }, @{ action='click'; id='connect' },
+        @{ action='wait'; id='connection'; contains='已连接' },
         @{ action='click'; id='settings.plugins' }, @{ action='click'; id='hymt2.translator.open' },
+        @{ action='wait'; id='serviceStatus'; contains='已' },
         @{ action='set'; id='input'; value='公开取消示例' }, @{ action='click'; id='translate' },
         @{ action='wait'; id='status'; contains='翻译中' }, @{ action='click'; id='settings.plugins' },
         @{ action='click'; id='hymt2.translator' }, @{ action='wait'; id='hymt2.translator.package'; contains='已停用' },
         @{ action='click'; id='hymt2.translator' }
     )
-    Steps 'uninstall' @(
+    Steps 'uninstall-during-ocr' @(
+        @{ action='click'; id='hymt2.translator.ocr' }, @{ action='wait-ocr'; value=$packageRoot },
         @{ action='click'; id='hymt2.translator.remove' },
-        @{ action='wait-absent'; id='hymt2.translator.package' }, @{ action='screenshot' }
+        @{ action='wait-absent'; id='hymt2.translator.package' }, @{ action='wait-ocr-absent'; value=$packageRoot },
+        @{ action='wait-plugin-exit'; value=$packageRoot }, @{ action='screenshot' }
     )
     Compare-FrozenHost
     $report.outcome = 'automated-passed-with-unverified-desktop-items'
 } finally {
     $report.hostPid = $script:hostProcess.Id
     $report.servicePid = $server.Id
+    $report.ocrTargetPid = $ocrTarget.Id
     if (!($KeepFailedHost -and $report.outcome -eq 'failed')) {
         if ($script:hostProcess -and !$script:hostProcess.HasExited) { $script:hostProcess.Kill($true); $script:hostProcess.WaitForExit() }
         if ($server -and !$server.HasExited) { $server.Kill($true); $server.WaitForExit() }
+        if ($ocrTarget -and !$ocrTarget.HasExited) { $ocrTarget.Kill(); $ocrTarget.WaitForExit() }
     }
     $report | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $evidence 'report.json') -Encoding utf8
 }
