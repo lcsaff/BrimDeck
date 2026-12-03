@@ -49,6 +49,13 @@ public sealed partial class ExternalPackageStore
             if (record.Previous is { } previous) { previous.Manifest.Validate(); ValidateDigest(previous.Digest); if (previous.Manifest.Id != id) throw new InvalidDataException("Invalid rollback owner."); }
         }
         foreach (var id in _index.Keys.ToArray()) Recover(id);
+        var staging = Path.Combine(_root, "staging"); CheckPath(staging);
+        if (Directory.Exists(staging))
+        {
+            var referenced = _index.Values.Select(record => record.Stage).Where(name => name is not null).ToHashSet(StringComparer.Ordinal);
+            foreach (var orphan in Directory.EnumerateDirectories(staging).ToArray())
+                if (!referenced.Contains(Path.GetFileName(orphan))) Delete(orphan);
+        }
     }
 
     public IReadOnlyList<ExternalPackageRecord> Packages { get { lock (_gate) return _index.Values.Select(Visible).ToArray(); } }

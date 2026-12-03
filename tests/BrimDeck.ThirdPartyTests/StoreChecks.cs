@@ -62,6 +62,7 @@ internal static partial class Program
             var recovered = new ExternalPackageStore(recoveryRoot);
             recovered.Import(package, preview.Digest);
             Check(recovered.Packages.Count == 1 && File.Exists(Path.Combine(recovered.PackageDirectory("example.counter"), "Counter.exe")), "restart recovers " + point);
+            Check(Directory.GetDirectories(Path.Combine(recoveryRoot, "staging")).Length == 0, "restart removes orphan staging directories: " + point);
         }
         string? cleared = null;
         store.Remove("example.counter", true, id => cleared = id);
