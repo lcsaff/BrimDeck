@@ -10,9 +10,28 @@
 
 ### 后续会话所需上下文
 
-当前工作树为 `C:/Users/BuildPC/.codex/worktrees/plugin-boundary-cleanup/BrimDeck`，分支为 `codex/plugin-boundary-cleanup`。从模块化检查点 `61c4604d` 开始，首批已提交 `0f3fd4c5`。用户正在原工作区调整设置界面，本分支处理接口和生产依赖；设置窗口、设置视图、资源字典及样式键的迁移等用户完成调整后继续。
+当前工作树为 `C:/Users/BuildPC/.codex/worktrees/plugin-boundary-cleanup/BrimDeck`，工作分支为 **`codex/plugin-boundary-cleanup`**。从模块化检查点 `61c4604d` 开始，首批已提交 `0f3fd4c5`，第二批已提交 `131377cb`。2026-12-03 复核时 HEAD 为 `131377cb`，更新本计划前该工作树干净。后续从此提交继续；启动时重新记录实际 HEAD 与状态，不重做已经提交的迁移。
 
-目标是插件开发依靠公开接口、组件和说明即可工作。保留单仓库、包生命周期、旧用户数据和现有降级语义。通知能力通过共享接口发现，普通通知走 `desktop.Post`，必需依赖在清单声明。本轮执行范围是原有剩余 20 条桌面宿主私有源码引用；后续旧主窗口删除、全量配置解耦及发布验收仍按下文阶段推进。
+目标是插件开发依靠公开接口、组件和说明即可工作。保留单仓库、包生命周期、旧用户数据和现有降级语义。通知能力通过共享接口发现，普通通知走 `desktop.Post`，必需依赖在清单声明。宿主私有源码引用已从 28 条降至 2 条；剩余日程表单与排版源码等待设置工作合流。现在从消费者台账与不涉及设置的测试入口迁移继续，后续旧主窗口删除、全量配置解耦及发布验收仍按下文阶段推进。
+
+### 当前状态与续执行入口 · 2026-12-03
+
+| 工作 | 当前状态 | 接下来如何处理 |
+|---|---|---|
+| 模块化基线与前两批源码依赖迁移 | 已有 `61c4604d`、`0f3fd4c5`、`131377cb` 三个检查点；第一批中的文档核对、完整发布输入核对仍逐项确认 | 沿用当前工作树，不重复移动公开组件；历史构建结果仅对应当时提交。 |
+| 插件源码边界 | 本次复核重新运行 `Test-PluginSourceBoundary.ps1`，30 个工程通过，仅有 2 条显式例外 | 保持该结果；它只证明被脚本检查的源码/工程引用，不代替构建、间接依赖审查和桌面验收。 |
+| 消费者台账、测试旧入口、无消费者文件 | 尚未完成全量台账 | 立即执行下列步骤 A–D；第四批只能处理已有逐文件证据的条目。 |
+| 设置窗口、插件设置视图、资源字典、样式角色、日程两条源码链接 | **等待设置工作合流** | 合流前仅盘点，不修改这些实现，也不通过改设置界面修复已有失败。 |
+| 配置边界与完整发布验收 | 后续阶段 | 不涉及设置的后台依赖可以单独推进；设置字段、编辑接口和配置所有权变更待合流后再实施。 |
+
+**下一批按此顺序执行：**
+
+- [x] **A · 记录当前输入。** 在本分支运行第 3.1 节的环境准备，再按第 3.2 节采集当前构建与测试结果。核对实际 HEAD、分支及工作树差异；若与上述记录不同，先补充差异来源。原工作区 `D:/Projects/BrimDeck` 的设置在制改动留在原处，不复制或覆盖到本分支。
+- [x] **B · 建立消费者台账。** 新建 `docs/plans/2026-12-03-core-plugin-cleanup-inventory.md`，按第二批字段记录当前候选；优先核对 `tests/BrimDeck.IslandChecks/BrimDeck.IslandChecks.csproj` 的 ClockFace、CompactStacks、MusicVisuals，以及 `tests/BrimDeck.WindowsTests/BrimDeck.WindowsTests.csproj` 的 MainWindow.Shadow、MainWindow.PageSwitch。原有 188 项只作历史对账起点，新增、已迁移和仍待核实者分别注明。此步只盘点，不删除源码。
+- [ ] **C · 先迁移不涉及设置的有效测试。** 按第三批前两行逐组迁移到现行运行入口；修改相应测试工程、断言和最小夹具，先记录原有结果，再复验相关场景及 Windows hosted 子集。涉及设置视图、布局、字体接口或资源映射的条目留在待合流清单，每组独立提交。
+- [ ] **D · 仅删除证据齐全的一组旧实现。** 从台账选择已有零消费者证据或已完成消费者迁移的文件，按第四批删除并收缩工程排除项；核对 Debug、Release/x64 与 win-x64 发布输入，运行第 3.2 节和相关场景检查。记录起止提交、删除项及结果后再开始下一组。没有证据的条目继续保留，不批量删除 `MainWindow*`。
+
+**设置合流的解除条件：** 用户的设置工作形成可合流提交并进入本分支后，记录来源提交、合流后的 HEAD、冲突处理与新基线结果，再逐项启用设置相关任务。`AgendaFields.cs`、`InkCentredText.cs` 的两条例外须在真实消费者和相关测试一并迁移通过后移除；公共样式角色的兼容映射、调用方迁移和主题验证同批进行。在此之前，不开始第五批中的设置契约/字段迁移；第六批可做阶段验证，但不能宣称包含设置工作的最终验收完成。
 
 原有失败基线包括 DevicesTests 的复选框查找，以及 WindowsTests 的 readings-packages 模式中 6 项设置预览/编辑检查。不要通过修改设置界面解决本轮依赖迁移的验收。
 
@@ -49,7 +68,7 @@
 - 独立基线及改动后均重现两组设置相关问题：DevicesTests 查找“读取电量”复选框失败；WindowsTests 的 `--only readings-packages` 均为 11 项通过、同样 6 项设置预览/编辑断言失败。两者分别记录，不将已有失败计为清理通过。
 - 改动后 Release 解决方案构建通过。核心 7767 项、插件宿主 27 项、原生媒体 91 项、Windows hosted 子集 306 项通过；官方包和时钟独立测试通过。完整发布 ZIP、安装程序和人工桌面验收仍属后续发布阶段。
 
-### 第二批执行记录 · 私有源码依赖
+### 第二批执行记录 · 私有源码依赖 · `131377cb`
 
 - 原有剩余 20 条引用中，本批迁移 18 条。进程快照、应用识别、显示器、进程窗口激活、弹出层鼠标监听、绘制辅助功能和岛形表面组件由公开的 `BrimDeck.DesktopContracts` 程序集提供。类型暂沿用 `BrimDeck` 和 `BrimDeck.Native` 命名空间，组件的程序集归属以公开桌面程序集为准。
 - `FrameMotion` 是拥有自己回调列表的实例，`CompactLineMetrics` 接收字体和字体版本委托。宿主保留薄适配器；监控、设备分别拥有组件实例。不同插件停用时各自清理动画，字体缓存随各自视图更新。使用方无须了解宿主的字体类和帧时钟实现。
@@ -72,7 +91,7 @@
 
 ## 1. 审计起点
 
-2026-12-03 工作区位于 `codex/official-plugins-plan`，检查时 HEAD 为 `30900738`。下列数字属于当时的工作树。实施前重新采集，以便纳入并行开发的变化。
+以下是早期审计的历史快照：2026-12-03 工作区位于 `codex/official-plugins-plan`，检查时 HEAD 为 `30900738`。其中未跟踪文件已由 `61c4604d` 收录，MonitorDraw 等路径已在后续批次迁移；下表不代表当前状态。当前执行起点以文首 `codex/plugin-boundary-cleanup` 的记录为准，候选数需重新采集并与历史对账。
 
 | 维度 | 核对到的现状 | 清理时的含义 |
 |---|---|---|
@@ -83,6 +102,8 @@
 | 配置与协作 | 插件有按 ID 和方案隔离的设置读写入口；桌面层也暴露可变的整个 `DeckSettings`。邮箱删除账户时会直接清通知规则。Agent 还链接通知包的存储源码。 | 需要分别处理运行时接口、可变数据和构建时源码依赖。只移动目录解决不了后两项。 |
 
 ## 2. 按依赖顺序实施
+
+下列六批保留完整清理范围；勾选框表示尚需逐项补足证据的义务，不要求从第一批重复已提交工作。当前具体顺序以文首 A–D 为准，所有涉及设置的条目继续受合流条件约束。
 
 ### 第一批 · 固定可重建基线
 
@@ -150,24 +171,118 @@ rg -n 'Compile Include=|Page Include=|Resource Include=|ProjectReference Include
 
 ## 3. 验收命令与回退
 
-在独立检出根目录使用 Windows x64 .NET 10 SDK。先确认 `dotnet --version` 返回 10.x。项目里的多数测试是可执行程序，使用 `dotnet run`。每条命令分别检查退出码。
+### 3.1 工作树与 SDK 准备
+
+以下命令在 **PowerShell 7、Windows x64** 的同一个会话中顺序运行。2026-12-03 复核时默认 `dotnet --version` 为 `8.0.403`，目标框架检查实际报 `NETSDK1045`；不能直接沿用 PATH 中的 SDK。历史构建用 `10.0.404`，以下将同一版本放在用户工具目录，并显式设置本会话的 SDK 路径；已具备该 SDK 时跳过下载。安装方式与参数见微软的 [dotnet-install 说明](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-install-script)。本计划更新只提供命令，未执行 SDK 安装。
 
 ```powershell
-dotnet build BrimDeck.sln -c Release
-dotnet run --project tests/BrimDeck.PluginHostTests -c Release
-dotnet run --project tests/BrimDeck.OfficialPackageTests -c Release
-dotnet run --project tests/BrimDeck.ClockTests -c Release
-dotnet run --project tests/BrimDeck.Tests -c Release
-dotnet run --project tests/BrimDeck.MediaTests -c Release
-dotnet run --project tests/BrimDeck.WindowsTests -c Release -- --hosted
+$ErrorActionPreference = 'Stop'
+$repo = 'C:/Users/BuildPC/.codex/worktrees/plugin-boundary-cleanup/BrimDeck'
+Set-Location -LiteralPath $repo
+$branch = git branch --show-current
+if ($LASTEXITCODE -ne 0 -or $branch -ne 'codex/plugin-boundary-cleanup') {
+    throw '请在 codex/plugin-boundary-cleanup 分支执行。'
+}
+git rev-parse HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Cannot read HEAD.' }
+git status --short
+if ($LASTEXITCODE -ne 0) { throw 'Cannot read worktree status.' }
+
+$sdkVersion = '10.0.404'
+$sdkRoot = Join-Path $env:LOCALAPPDATA "BrimDeckToolchains/dotnet-$sdkVersion"
+$dotnet = Join-Path $sdkRoot 'dotnet.exe'
+if (!(Test-Path -LiteralPath (Join-Path $sdkRoot "sdk/$sdkVersion"))) {
+    [void][IO.Directory]::CreateDirectory($sdkRoot)
+    $installScript = Join-Path $sdkRoot 'dotnet-install.ps1'
+    Invoke-WebRequest -Uri 'https://dot.net/v1/dotnet-install.ps1' -OutFile $installScript
+    pwsh -NoProfile -File $installScript -Version $sdkVersion -Architecture x64 -InstallDir $sdkRoot -NoPath
+    if ($LASTEXITCODE -ne 0) { throw 'SDK installation failed.' }
+}
+$env:DOTNET_ROOT = $sdkRoot
+$env:DOTNET_ROOT_X64 = $sdkRoot
+$env:PATH = "$sdkRoot;$env:PATH"
+$activeSdk = & $dotnet --version
+if ($LASTEXITCODE -ne 0 -or $activeSdk -ne $sdkVersion) { throw "Unexpected SDK: $activeSdk" }
+$nestedSdk = dotnet --version
+if ($LASTEXITCODE -ne 0 -or $nestedSdk -ne $sdkVersion) { throw "Nested scripts would use SDK: $nestedSdk" }
+& $dotnet --info
+if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect SDK.' }
 ```
 
-修改某个插件时追加对应工程，例如 `dotnet run --project tests/BrimDeck.AgentTests -c Release`。发布验收使用同一次构建的目录。以下变量分别指向含 Core/Portable ZIP 和 update.json 的发布目录、含完整配套包的解包宿主目录、含 BrimDeck.IslandChecks.dll 的测试目录，以及新的证据目录。
+**预期**　分支名正确，两种 SDK 调用均返回 `10.0.404`，`--info` 显示 x64。若该版本下载不可用或环境仍使用其他 SDK，记录为环境阻塞并停止构建，不用 .NET 8 替代，也不把历史通过结果记作本次通过。重新打开终端时重新执行环境准备。
+
+### 3.2 当前代码与边界回归
+
+项目里的多数测试是可执行程序，使用 `dotnet run`。每个原生命令都检查退出码；只有解决方案构建成功后才使用 `--no-build`。
 
 ```powershell
-./scripts/Test-ModularRelease.ps1 -ReleaseDirectory $releaseDir -HarnessDirectory $harnessDir -EvidenceDirectory $modularEvidence
-./scripts/Test-DevExperience.ps1 -HostDirectory $publishedHostDir -HarnessDirectory $harnessDir -EvidenceDirectory $desktopEvidence
+& $dotnet build BrimDeck.sln -c Release
+if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
+./scripts/Test-PluginSourceBoundary.ps1 -DotNetPath $dotnet
+if (!$?) { throw 'Plugin source boundary check failed.' }
+foreach ($project in @(
+    'BrimDeck.PluginHostTests', 'BrimDeck.OfficialPackageTests', 'BrimDeck.ClockTests',
+    'BrimDeck.Tests', 'BrimDeck.MediaTests'
+)) {
+    & $dotnet run --project "tests/$project" -c Release --no-build
+    if ($LASTEXITCODE -ne 0) { throw "$project failed." }
+}
+& $dotnet run --project tests/BrimDeck.WindowsTests -c Release --no-build -- --hosted
+if ($LASTEXITCODE -ne 0) { throw 'Windows hosted tests failed.' }
 ```
+
+**预期**　构建与上述测试退出码均为 0；设置合流前源码边界检查为 `30 plugin projects evaluated; 2 deferred interface source references`，工程数量变化时解释增减原因。对应插件的专项测试另行运行，例如 `& $dotnet run --project tests/BrimDeck.AgentTests -c Release`，同样检查退出码。DevicesTests 和 `WindowsTests --only readings-packages` 的已有失败单列记录并逐项比较，不忽略新增失败；上述通过集合不代表这些失败已解决。
+
+### 3.3 同一提交的发布产物与桌面验收
+
+本节在准备发布验收时执行，沿用第 3.1 节的 `$repo`、`$dotnet` 和环境变量。使用记录清楚、无未提交变更的验收提交；若仍在等待设置合流，只能记作该提交的阶段结果。每轮创建新的目录，避免 `Publish-Release.ps1` 清理输出目录时覆盖以前的发布文件。该脚本本地生成安装程序、Core、Portable、官方插件 ZIP 与 update.json，并通过仓库锁定的 NuGet 包取得 Inno Setup；需要可访问 SDK、NuGet 和运行时包下载源。
+
+```powershell
+$pending = @(git status --porcelain)
+if ($LASTEXITCODE -ne 0 -or $pending.Count -gt 0) { throw '发布验收前先记录并提交本轮改动。' }
+$testedCommit = git rev-parse HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Cannot read tested commit.' }
+$version = '1.4.0-alpha.2'
+$releaseNotes = Join-Path $repo "releases/$version.md"
+if (!(Test-Path -LiteralPath $releaseNotes)) { throw "Missing release notes: $releaseNotes" }
+$runRoot = Join-Path $repo ".artifacts/core-plugin-cleanup/$($testedCommit.Substring(0, 8))-$([guid]::NewGuid().ToString('N'))"
+$releaseDir = Join-Path $runRoot 'release'
+$harnessDir = Join-Path $runRoot 'harness'
+$portableRoot = Join-Path $runRoot 'portable'
+$publishedHostDir = Join-Path $portableRoot 'BrimDeck'
+$modularEvidence = Join-Path $runRoot 'evidence/modular'
+$desktopEvidence = Join-Path $runRoot 'evidence/desktop'
+[void][IO.Directory]::CreateDirectory($runRoot)
+$testedCommit | Set-Content -LiteralPath (Join-Path $runRoot 'commit.txt') -Encoding utf8
+& $dotnet --info | Set-Content -LiteralPath (Join-Path $runRoot 'sdk.txt') -Encoding utf8
+if ($LASTEXITCODE -ne 0) { throw 'Cannot record SDK.' }
+
+./scripts/Publish-Release.ps1 -Version $version -ReleaseNotes $releaseNotes -OutputDirectory $releaseDir
+if (!$? -or $LASTEXITCODE -ne 0) { throw 'Release packaging failed.' }
+& $dotnet build tests/BrimDeck.IslandChecks/BrimDeck.IslandChecks.csproj -c Release -p:Platform=x64 "-p:Version=$version" -o $harnessDir
+if ($LASTEXITCODE -ne 0) { throw 'Harness build failed.' }
+foreach ($file in @(
+    'update.json', "BrimDeck-$version-Core-x64.zip", "BrimDeck-$version-Portable-x64.zip", "BrimDeck-$version-Setup.exe"
+)) {
+    if (!(Test-Path -LiteralPath (Join-Path $releaseDir $file))) { throw "Missing release output: $file" }
+}
+if (!(Test-Path -LiteralPath (Join-Path $harnessDir 'BrimDeck.IslandChecks.dll'))) { throw 'Missing harness assembly.' }
+Expand-Archive -LiteralPath (Join-Path $releaseDir "BrimDeck-$version-Portable-x64.zip") -DestinationPath $portableRoot
+if (!(Test-Path -LiteralPath (Join-Path $publishedHostDir 'BrimDeck.dll'))) { throw 'Missing extracted host.' }
+
+./scripts/Test-ModularRelease.ps1 -ReleaseDirectory $releaseDir -HarnessDirectory $harnessDir -EvidenceDirectory $modularEvidence -DotNetPath $dotnet
+if ($LASTEXITCODE -ne 0) { throw 'Modular release verification failed.' }
+./scripts/Test-DevExperience.ps1 -HostDirectory $publishedHostDir -HarnessDirectory $harnessDir -EvidenceDirectory $desktopEvidence -DotNetPath $dotnet
+$desktopExit = $LASTEXITCODE
+if ($desktopExit -eq 2) { throw "桌面条件阻塞，保留 $desktopEvidence/results.json 并在交互式桌面复验。" }
+if ($desktopExit -ne 0) { throw 'Desktop experience verification failed.' }
+git status --short
+if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect status after verification.' }
+```
+
+`1.4.0-alpha.2` 来自当前仓库已有发布说明，用于本地同版本验收；若后续目标版本变化，同时更新 `$version`、说明文件及实施记录，不为清理任务凭空新增发布版本。`$harnessDir` 的构建必须与发布物取自同一提交、同一 SDK，本节期间不要修改源码。`Test-ModularRelease.ps1` 会继续核对官方插件 ZIP 与清单；独立回归还需运行第 3.2 节。
+
+**预期与证据**　两个验收脚本退出码均为 0，保留 `$runRoot` 中的提交、SDK、发布 SHA256SUMS、模块化日志以及桌面 `results.json`。退出码 2 是桌面条件阻塞，不能记为通过。默认模块化检查覆盖单时钟与全量插件组合；如需跨版本升级/回退，另准备已验证基线发布目录并传入 `-BaselineReleaseDirectory`，在记录中写明基线提交和版本。安装程序的生成不代表已完成安装、升级或卸载测试；相应实机用例及物理输入、多屏、设备条件仍按第六批补充证据。本节命令不上传产物或创建远端发布。
 
 **交付判据**　所有候选都有去向，零消费者旧实现已删除，源码与清单已纳入版本控制，独立检出可重建所有包。核心空载、插件组合、旧数据往返和当前桌面交互均有与该提交匹配的验收结果。保留的兼容代码可说明仍服务哪一种用户数据、协议或发布场景。
 
