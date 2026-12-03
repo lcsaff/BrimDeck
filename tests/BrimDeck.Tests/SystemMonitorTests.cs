@@ -109,19 +109,19 @@ static class SystemMonitorTests
             new(3, "Code", 25, 900, "code.exe") { GpuPercent = gpu.Of(3) }, new(4, "System", 1, 50) { GpuPercent = gpu.Of(4) },
             new(5, "Chrome", 5, 200, "chrome.exe") { GpuPercent = gpu.Of(5) }
         ];
-        var byCpu = ProcessSample.Folded(list, ProcessSort.Cpu, gpu);
+        var byCpu = ProcessRanking.Folded(list, ProcessSort.Cpu, gpu);
         // GPU 16 is the 3D engine with Chrome's shares summed; adding each process's busiest engine would give 18.
         check("Monitor folding sums an app's processes", byCpu[0] is { Pid: 2, CpuPercent: 45, MemoryBytes: 600, GpuPercent: 16, Members.Count: 3 });
-        check("Monitor folding leaves an app's GPU unknown without the engines", ProcessSample.Folded(list, ProcessSort.Cpu)[0].GpuPercent is null
-            && ProcessSample.Folded(list, ProcessSort.Cpu)[1].GpuPercent == 40);
+        check("Monitor folding leaves an app's GPU unknown without the engines", ProcessRanking.Folded(list, ProcessSort.Cpu)[0].GpuPercent is null
+            && ProcessRanking.Folded(list, ProcessSort.Cpu)[1].GpuPercent == 40);
         check("Monitor folding ranks by CPU", byCpu.Select(p => p.Pid).SequenceEqual([2, 3, 4]));
         check("Monitor folded members are heaviest first", byCpu[0].Members.Select(m => m.CpuPercent).SequenceEqual([30d, 10, 5]));
         check("Monitor a lone process keeps no members", byCpu[1].Members.Count == 0 && byCpu[2].Id == "pid 4");
-        var byMemory = ProcessSample.Folded(list, ProcessSort.Memory, gpu);
+        var byMemory = ProcessRanking.Folded(list, ProcessSort.Memory, gpu);
         check("Monitor folding ranks by memory", byMemory.Select(p => p.Pid).SequenceEqual([3, 1, 4]) && byMemory[1].MemoryBytes == 600);
-        var byGpu = ProcessSample.Folded(list, ProcessSort.Gpu, gpu);
+        var byGpu = ProcessRanking.Folded(list, ProcessSort.Gpu, gpu);
         check("Monitor folding ranks by GPU", byGpu.Select(p => p.Pid).SequenceEqual([3, 2, 4]) && byGpu[1].GpuPercent == 16);
-        check("Monitor folding an empty list", ProcessSample.Folded([], ProcessSort.Cpu).Count == 0);
+        check("Monitor folding an empty list", ProcessRanking.Folded([], ProcessSort.Cpu).Count == 0);
         var lists = new ProcessList(byCpu, byMemory, byGpu);
         check("Monitor process list picks the ranking", lists.Ranked(ProcessSort.Memory) == byMemory && lists.Ranked(ProcessSort.Cpu) == byCpu
             && lists.Ranked(ProcessSort.Gpu) == byGpu);
@@ -135,9 +135,9 @@ static class SystemMonitorTests
             new(3, "c", 40, 1, "app.exe") { GpuPercent = 3 }, new(4, "d", 30, 1, "app.exe") { GpuPercent = 4 },
             new(5, "e", 20, 1, "app.exe") { GpuPercent = 5 }, new(6, "f", 10, 1, "app.exe") { GpuPercent = 90 }
         ];
-        var cpuCrowd = ProcessSample.Folded(crowded, ProcessSort.Cpu);
-        var gpuCrowd = ProcessSample.Folded(crowded, ProcessSort.Gpu);
-        var memCrowd = ProcessSample.Folded(crowded, ProcessSort.Memory);
+        var cpuCrowd = ProcessRanking.Folded(crowded, ProcessSort.Cpu);
+        var gpuCrowd = ProcessRanking.Folded(crowded, ProcessSort.Gpu);
+        var memCrowd = ProcessRanking.Folded(crowded, ProcessSort.Memory);
         var crowdedList = new ProcessList(cpuCrowd, memCrowd, gpuCrowd);
         check("Monitor a card prefers the current sort's members",
             crowdedList.For("app.exe", ProcessSort.Gpu)!.Members.Take(5).Any(m => m.GpuPercent == 90)

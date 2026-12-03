@@ -1,0 +1,18 @@
+{
+  "id": "brimdeck.usage",
+  "name": "AI 用量",
+  "nameEn": "AI usage",
+  "version": "1.0.0",
+  "settingsAliases": {"legacy:3":"brimdeck.usage.settings","legacy:4":"brimdeck.usage.prices"},
+  "credentialIds": ["6b3f1d2e-8a4c-4f57-9c1e-2d7a5b0e4f81", "c41e7a90-3d52-4b8f-a6e1-95f0b2d7c368", "5d0c7b4e-2a91-4f3c-8e6d-1b7a9c3f0e52", "b8e1f4a2-6c37-4d95-a0b8-3e2f7d1c9a64", "8b4d7c1e-3f62-4a9b-91d4-2e7f5a0c8b13", "4f9a2d7c-1e85-4c3a-b6e9-7d0c3f1a5e28"],
+  "credentialCollection": {"collection": "Apps", "key": "InstanceId", "provider": "QuotaSource", "exportWhen": "SecretRevision"},
+  "backupCollections": [{"entry":"prices.json","dataFile":"manual-model-prices.json","key":"Model"}],
+  "dataPaths": ["usage-last-seen.json","usage-last-seen.json.tmp","claude-quota.json","claude-quota.json.tmp","kimi-quota.json","kimi-quota.json.tmp","cursor-prices.json","cursor-prices.json.tmp","model-prices.json","model-prices.json.tmp","manual-model-prices.json","manual-model-prices.json.tmp","official-prices.json","official-prices.json.tmp","moonshot-prices.json","mimo-session.dat","mimo-session.dat.tmp","mimo-sign-in","doubao-quota-session.dat","doubao-quota-session.dat.tmp","dola-quota-session.dat","dola-quota-session.dat.tmp","doubao-sign-in"],
+  "minHostVersion": "1.4.0",
+  "maxHostVersion": "1.4.0",
+  "entryAssembly": "BrimDeck.Usage.dll",
+  "privateFiles": ["BrimDeck.Usage.Readers.dll", "ICSharpCode.AvalonEdit.dll", "Jint.dll", "Acornima.dll", "ZstdSharp.dll"],
+  "entryType": "BrimDeck.Usage.UsagePlugin",
+  "contributionIds": ["brimdeck.usage.page", "brimdeck.usage.compact", "brimdeck.usage.settings", "brimdeck.usage.prices", "brimdeck.usage.refresh", "brimdeck.usage.refresh-key", "brimdeck.usage.sync"],
+  "dependencies": []
+}

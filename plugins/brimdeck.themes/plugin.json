@@ -1,0 +1,34 @@
+{
+  "id": "brimdeck.themes",
+  "name": "主题资源",
+  "nameEn": "Panel themes",
+  "version": "1.0.0",
+  "minHostVersion": "1.4.0",
+  "maxHostVersion": "1.4.0",
+  "entryAssembly": "BrimDeck.Themes.dll",
+  "entryType": "BrimDeck.Themes.ThemePlugin",
+  "contributionIds": [
+    "brimdeck.themes.settings",
+    "brimdeck.themes.one-dark-pro",
+    "brimdeck.themes.github-dark",
+    "brimdeck.themes.github-light",
+    "brimdeck.themes.dracula",
+    "brimdeck.themes.night-owl",
+    "brimdeck.themes.island-holiday",
+    "brimdeck.themes.island-holiday-2",
+    "brimdeck.themes.pixel-blocks",
+    "brimdeck.themes.cyberpunk-edgerunners"
+  ],
+  "dependencies": [],
+  "privateFiles": [
+    "Themes/one-dark-pro.json",
+    "Themes/github-dark.json",
+    "Themes/github-light.json",
+    "Themes/dracula.json",
+    "Themes/night-owl.json",
+    "Themes/island-holiday.json",
+    "Themes/island-holiday-2.json",
+    "Themes/pixel-blocks.json",
+    "Themes/cyberpunk-edgerunners.json"
+  ]
+}

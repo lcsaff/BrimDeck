@@ -36,6 +36,11 @@ public sealed partial class SettingsWindow
         TextOptions.SetTextFormattingMode(dialog, TextFormattingMode.Display);
         var body = new StackPanel();
         dialog.Content = SyncDialogFrame(title, body, dialog.Close, heading);
+        if (_app.ClipboardSync is { } service)
+        {
+            var stop = service.Lifetime.Register(() => dialog.Dispatcher.InvokeAsync(() => { if (dialog.IsVisible) dialog.Close(); }));
+            dialog.Closed += (_, _) => stop.Dispose();
+        }
         return new(dialog, body);
     }
 
@@ -167,7 +172,7 @@ public sealed partial class SettingsWindow
         service.Accounts.WeType.DeviceName = service.Accounts.DeviceName;
         var shell = SyncDialog(Loc.T("关联微信输入法", "Link WeType"));
         var host = new Border();
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token, service.Lifetime);
         shell.Window.Closed += (_, _) => lifetime.Cancel();
         CancellationTokenSource? attempt = null;
         Task active = Task.CompletedTask;
@@ -325,9 +330,10 @@ public sealed partial class SettingsWindow
 
     private async Task ShowDoubaoLoginAsync()
     {
+        if (_app.ClipboardSync is not { } service) return;
         var shell = SyncDialog(Loc.T("登录豆包", "Sign in to Doubao"));
         shell.Body.Children.Add(DoubaoLoginView(out var status, out var retry));
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token, service.Lifetime);
         var token = stop.Token;
         Task active = Task.CompletedTask;
         shell.Window.Closed += (_, _) => stop.Cancel();
@@ -338,7 +344,7 @@ public sealed partial class SettingsWindow
             SetSyncStatus(status, Loc.T("正在打开浏览器…", "Opening the browser…"));
             try
             {
-                await Native.DoubaoBrowserLogin.SignInAsync(_app.ClipboardSync, message => { if (!token.IsCancellationRequested) SetSyncStatus(status, message); }, token);
+                await Native.DoubaoBrowserLogin.SignInAsync(service, message => { if (!token.IsCancellationRequested) SetSyncStatus(status, message); }, token);
                 if (token.IsCancellationRequested) return;
                 Change(s => s.DoubaoClipboardSync = true);
                 shell.Window.Close();
@@ -394,7 +400,7 @@ public sealed partial class SettingsWindow
         var view = LanPairView();
         shell.Body.Children.Add(view.Root);
         view.Entry.Loaded += (_, _) => view.Entry.Focus();
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token, service.Lifetime);
         shell.Window.Closed += (_, _) => lifetime.Cancel();
         CancellationTokenSource? hosting = null;
         Task hosted = Task.CompletedTask;

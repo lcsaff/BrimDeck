@@ -42,7 +42,7 @@ public partial class App
         // Pressed with Ctrl, Alt, Shift or Win it belongs to a combination (Ctrl+Shift+Esc, Shift+CapsLock), not to this hotkey.
         if (ModifierKeysDown.Any(PasteInput.KeyDown)) return;
         // The open panel or move mode has Esc for itself (MainWindow.ReservesEscape).
-        if (_holdVk == VkEscape && Decks.Any(deck => deck.ReservesEscape)) return;
+        if (_holdVk == VkEscape && _registeredPanels.Values.Any(panel => panel.Expanded)) return;
         BeginHoldPassThrough();
     }
 
@@ -65,6 +65,6 @@ public partial class App
 
     private void ApplyHoldPassThrough()
     {
-        foreach (var deck in Decks.ToList()) deck.RefreshHoldPassThrough();
+        foreach (var panel in _registeredPanels.Values) panel.RefreshClickThrough();
     }
 }

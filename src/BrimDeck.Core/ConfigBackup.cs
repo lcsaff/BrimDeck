@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using BrimDeck.Core.Notices;
+using BrimDeck.PluginContracts;
 
 namespace BrimDeck.Core;
 
@@ -27,7 +28,7 @@ public static class ConfigBackup
     private const string ManifestEntry = "manifest.json", SettingsEntry = "settings.json", PricesEntry = "prices.json", KeysEntry = "keys.json",
         ProtectedEntry = "secrets.dat", ThemesFolder = "themes/", SoundsFolder = "sounds/";
     // What a package may hold, so that a damaged or hostile file cannot fill the memory. A sound file may be as large as an import
-    // allows (NoticeSounds.MaxFileBytes), and the sounds of one package together MaximumSoundBytes.
+    // allows (NoticeSoundFiles.MaxFileBytes), and the sounds of one package together MaximumSoundBytes.
     private const long MaximumEntryBytes = 16L << 20, MaximumSoundBytes = 128L << 20, MaximumTotalBytes = (64L << 20) + MaximumSoundBytes;
     public const int MaximumThemeBytes = 256 * 1024;
     private const int MaximumEntries = 2000;
@@ -51,15 +52,18 @@ public static class ConfigBackup
         Text(ManifestEntry, JsonSerializer.Serialize(content.Manifest, Indented));
         Text(SettingsEntry, content.Settings);
         foreach (var (path, bytes) in content.Themes.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)) Add(ThemesFolder + path, bytes);
-        foreach (var (path, bytes) in content.Sounds.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)) Add(SoundsFolder + path, bytes);
-        if (content.Prices is { Count: > 0 } prices) Text(PricesEntry, JsonSerializer.Serialize(prices, Indented));
+        foreach (var (path, bytes) in content.Files.OrderBy(pair => pair.Key, StringComparer.Ordinal)) Add(path, bytes);
+        foreach (var (path, bytes) in content.Sounds.Where(pair => !content.Files.ContainsKey(SoundsFolder + pair.Key)).OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)) Add(SoundsFolder + path, bytes);
+        foreach (var (entry, rows) in content.Collections)
+            if (ValidCollectionEntry(entry) && rows.Count > 0) Text(entry, rows.ToJsonString());
+        if (!content.Collections.ContainsKey(PricesEntry) && content.Prices is { Count: > 0 } prices) Text(PricesEntry, JsonSerializer.Serialize(prices, Indented));
         if (content.Keys is { Count: > 0 } keys) Text(KeysEntry, JsonSerializer.Serialize(keys.ToDictionary(pair => pair.Key.ToString(), pair => pair.Value), Indented));
         if (content.ProtectedSecrets is { Length: > 0 } secrets) Add(ProtectedEntry, secrets);
     }
 
     // Reads a package and brings its settings up to the running version (SettingsMigrations). A file that is not a package, or a
     // damaged one, throws BackupException(NotBackup); one from a later version throws BackupException(Newer).
-    public static BackupPackage Read(Stream stream, Version running)
+    public static BackupPackage Read(Stream stream, Version running, IReadOnlyList<PluginBackupFiles>? fileSets = null)
     {
         try
         {
@@ -90,7 +94,9 @@ public static class ConfigBackup
             var root = SettingsMigrations.Parse(Text(SettingsEntry) ?? throw Damaged());
             root.Remove("Snapshots");
             if (SettingsMigrations.VersionOf(root) > running) throw new BackupException(BackupProblem.Newer, SettingsMigrations.VersionOf(root).ToString(3));
-            var settings = SettingsMigrations.Read(root, running, out _);
+            DeckSettings settings;
+            try { settings = SettingsMigrations.Read(root, running, out _); }
+            catch (UnsupportedSettingsFormatException) { throw new BackupException(BackupProblem.Newer, manifest.Version); }
 
             var themes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
             foreach (var entry in zip.Entries)
@@ -100,30 +106,52 @@ public static class ConfigBackup
                 // Only what the themes folder itself would hold; anything else in the folder is left out.
                 if (ThemePath(name[ThemesFolder.Length..]) is { } path && entry.Length <= MaximumThemeBytes) themes[path] = Bytes(entry, MaximumThemeBytes);
             }
+            var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
             var sounds = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-            long soundBytes = 0;
-            foreach (var entry in zip.Entries)
+            long fileBytes = 0;
+            foreach (var spec in fileSets ?? [LegacySounds])
             {
-                var name = entry.FullName.Replace('\\', '/');
-                if (!name.StartsWith(SoundsFolder, StringComparison.OrdinalIgnoreCase) || name.EndsWith('/')) continue;
-                // Only a file a sound can name; one too large for an import, or beyond the sounds' share, is left out.
-                if (SoundPath(name[SoundsFolder.Length..]) is not { } path || entry.Length > NoticeSounds.MaxFileBytes || soundBytes + entry.Length > MaximumSoundBytes) continue;
-                var bytes = Bytes(entry, NoticeSounds.MaxFileBytes);
-                if ((soundBytes += bytes.Length) <= MaximumSoundBytes) sounds[path] = bytes;
+                string prefix = spec.ArchiveFolder + "/";
+                foreach (var entry in zip.Entries)
+                {
+                    var name = entry.FullName.Replace('\\', '/');
+                    if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+                        BackupFiles.PathInGroup(spec, name[prefix.Length..]) is not { } path ||
+                        entry.Length > spec.MaxFileBytes || fileBytes + entry.Length > BackupFiles.MaximumBytes) continue;
+                    var bytes = Bytes(entry, spec.MaxFileBytes);
+                    fileBytes += bytes.Length;
+                    files[prefix + path] = bytes;
+                    if (prefix == SoundsFolder) sounds[path] = bytes;
+                }
             }
-            var prices = Text(PricesEntry) is { } priceText ? JsonSerializer.Deserialize<List<ModelPrice>>(priceText) ?? [] : [];
+            var collections = new Dictionary<string, JsonArray>(StringComparer.Ordinal);
+            foreach (var entry in zip.Entries.Where(entry => ValidCollectionEntry(entry.FullName)))
+            {
+                var rows = JsonNode.Parse(Bytes(entry, MaximumEntryBytes)) as JsonArray ?? throw Damaged();
+                if (!collections.TryAdd(entry.FullName, rows)) throw Damaged();
+            }
+            var prices = collections.GetValueOrDefault(PricesEntry)?.ToJsonString() is { } priceText ? JsonSerializer.Deserialize<List<ModelPrice>>(priceText) ?? [] : [];
             var keys = new Dictionary<Guid, string>();
             if (Text(KeysEntry) is { } keyText)
                 foreach (var (id, key) in JsonSerializer.Deserialize<Dictionary<string, string>>(keyText) ?? [])
                     if (Guid.TryParse(id, out var guid) && !string.IsNullOrEmpty(key)) keys[guid] = key;
             var secrets = zip.GetEntry(ProtectedEntry) is { } protectedEntry ? Bytes(protectedEntry, MaximumEntryBytes) : null;
-            return new BackupPackage(manifest, settings, themes, prices, keys, secrets) { Sounds = sounds };
+            return new BackupPackage(manifest, settings, themes, prices, keys, secrets) { Sounds = sounds, Collections = collections, Files = files };
         }
         catch (Exception ex) when (ex is InvalidDataException or JsonException or IOException or NotSupportedException or ArgumentException or FormatException)
         { throw Damaged(); }
     }
 
     private static BackupException Damaged() => new(BackupProblem.NotBackup, null);
+
+    public static bool ValidCollectionEntry(string name)
+    {
+        if (name == PricesEntry) return true; // v1 archive spelling
+        var parts = name.Split('/');
+        return parts is ["plugin-data", var id, var file] && id.Length > 0 && file.EndsWith(".json", StringComparison.Ordinal)
+            && parts.Skip(1).All(part => part.Length <= 120 && part[0] != '.' &&
+                part.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'));
+    }
 
     // A theme file's path inside the themes folder, as LoadFolder reads it: "name.json", or "folder/theme.json". Anything else,
     // including a path that would leave the folder, is null.
@@ -171,95 +199,20 @@ public static class ConfigBackup
         }
     }
 
-    // An imported sound's path inside the sounds folder, as a sound names it: "flash/bell.mp3" or "stay/alarm.wav". Anything
-    // else, including a path that would leave the folder, is null.
-    public static string? SoundPath(string path)
-        => NoticeSounds.Imported(NoticeSounds.FilePrefix + path.Replace('\\', '/')) is { } file ? NoticeSounds.Group(file.Kind) + "/" + file.Name : null;
+    // v1 backups used a fixed sound-file group before packages could declare their archive entries.
+    internal static readonly PluginBackupFiles LegacySounds = new("sounds", "sounds", "Sound", "file:",
+        ["flash", "stay"], [".wav", ".mp3", ".m4a", ".aac", ".flac", ".wma"], 50L << 20);
 
-    // The imported sound files the settings name anywhere (the notices' levels, the applications' own looks, the coding agents'
-    // styles, every profile), by their path in the sounds folder, once each.
-    public static IReadOnlyList<string> SoundFiles(DeckSettings settings)
-    {
-        var found = new List<string>();
-        void Walk(JsonNode? node)
-        {
-            switch (node)
-            {
-                case JsonObject item:
-                    foreach (var (name, value) in item)
-                    {
-                        if (name == nameof(NoticeStyle.Sound) && value is System.Text.Json.Nodes.JsonValue text && text.TryGetValue(out string? sound)
-                            && sound.StartsWith(NoticeSounds.FilePrefix, StringComparison.Ordinal) && SoundPath(sound[NoticeSounds.FilePrefix.Length..]) is { } path)
-                            found.Add(path);
-                        else Walk(value);
-                    }
-                    break;
-                case JsonArray list:
-                    foreach (var value in list) Walk(value);
-                    break;
-            }
-        }
-        Walk(JsonSerializer.SerializeToNode(settings));
-        return found.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-    }
-
-    // The sound files of the sounds folder that the settings name and that are there, while they fit in a package: their paths.
-    public static IReadOnlyList<string> SoundsToExport(string folder, DeckSettings settings)
-    {
-        var paths = new List<string>();
-        long total = 0;
-        foreach (var path in SoundFiles(settings))
-        {
-            try
-            {
-                var file = new FileInfo(Path.Combine(folder, path.Replace('/', Path.DirectorySeparatorChar)));
-                if (!file.Exists || file.Length > NoticeSounds.MaxFileBytes || total + file.Length > MaximumSoundBytes) continue;
-                paths.Add(path);
-                total += file.Length;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
-        return paths;
-    }
-
-    // Those files, read.
-    public static Dictionary<string, byte[]> ReadSounds(string folder, DeckSettings settings)
-    {
-        var sounds = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        foreach (var path in SoundsToExport(folder, settings))
-        {
-            try
-            {
-                var bytes = File.ReadAllBytes(Path.Combine(folder, path.Replace('/', Path.DirectorySeparatorChar)));
-                if (bytes.Length <= NoticeSounds.MaxFileBytes) sounds[path] = bytes;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
-        return sounds;
-    }
-
-    // Writes sound files into the sounds folder: one with the same path is replaced, the others in the folder stay.
-    public static void WriteSounds(string folder, IReadOnlyDictionary<string, byte[]> sounds)
-    {
-        foreach (var (path, bytes) in sounds)
-        {
-            if (SoundPath(path) is not { } safe) continue;
-            var full = Path.Combine(folder, safe.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-            var temporary = full + ".tmp";
-            File.WriteAllBytes(temporary, bytes);
-            File.Move(temporary, full, true);
-        }
-    }
-
-    // The sound files the settings name that the sounds folder does not have: their names, once each.
-    public static IReadOnlyList<string> SoundsMissing(string folder, DeckSettings settings)
-        => [.. SoundFiles(settings).Where(path => !File.Exists(Path.Combine(folder, path.Replace('/', Path.DirectorySeparatorChar))))
-            .Select(path => path[(path.IndexOf('/') + 1)..]).Distinct(StringComparer.OrdinalIgnoreCase)];
+    public static string? SoundPath(string path) => BackupFiles.PathInGroup(LegacySounds, path);
+    public static IReadOnlyList<string> SoundFiles(DeckSettings settings) => BackupFiles.References(LegacySounds, settings);
+    public static IReadOnlyList<string> SoundsToExport(string folder, DeckSettings settings) => BackupFiles.ToExport(LegacySounds, folder, settings);
+    public static Dictionary<string, byte[]> ReadSounds(string folder, DeckSettings settings) => BackupFiles.Read(LegacySounds, folder, settings);
+    public static void WriteSounds(string folder, IReadOnlyDictionary<string, byte[]> sounds) => BackupFiles.Write(LegacySounds, folder, sounds);
+    public static IReadOnlyList<string> SoundsMissing(string folder, DeckSettings settings) => BackupFiles.Missing(LegacySounds, folder, settings);
 
     // The rows whose "读取消息内容" stays as this PC has it (WeChat's changes the running WeChat, DingTalk's reads its store; both
     // are turned on here only after their own confirmation).
-    public static readonly IReadOnlyList<string> ReadContentKeptHere = [WeChatRows.AppKey, DingTalkStore.AppKey];
+    public static readonly IReadOnlyList<string> ReadContentKeptHere = ["flash:wechat", "flash:dingtalk"];
 
     // The rows of an imported file whose "读取消息内容" differs from this PC's, which the import leaves as it is here.
     public static IReadOnlyList<NoticeAppRule> ReadContentDiffers(DeckSettings imported, DeckSettings current)
@@ -338,32 +291,7 @@ public static class ConfigBackup
     public static IReadOnlyList<AppEntry> KeysToEnter(BackupPackage package, DeckSettings prepared)
         => [.. package.Settings.Apps.Where(app => app.SecretRevision != Guid.Empty && prepared.Entry(app.InstanceId)?.SecretRevision == Guid.Empty)];
 
-    // What is left to do after an import, in the order the import window lists it; a list with no names says nothing.
-    public static List<ImportNote> Notes(IReadOnlyList<string> unmatchedDisplays, IReadOnlyList<string> absentDevices, IReadOnlyList<string> signIns,
-        IReadOnlyList<string> keys, IReadOnlyList<string> mailboxes, IReadOnlyList<string> sync, IReadOnlyList<string> agents,
-        IReadOnlyList<string> readContent, IReadOnlyList<string> sounds)
-    {
-        var notes = new List<ImportNote>();
-        if (unmatchedDisplays.Count > 0)
-            notes.Add(new(Loc.T("这些显示器没有对应，它们的设置会保留，在“显示器与配置”中可以删除：",
-                "These displays were given no counterpart. Their settings are kept and can be removed in Displays and profiles:"), unmatchedDisplays));
-        if (absentDevices.Count > 0)
-            notes.Add(new(Loc.T("这些设备现在没有连接，连接后按导入的名称和颜色显示：",
-                "These devices are not connected now. Once connected, they show with the imported names and colors:"), absentDevices));
-        if (signIns.Count > 0) notes.Add(new(Loc.T("这些来源需要在“配额与统计”中重新登录：", "Sign in again in Quotas and usage for:"), signIns));
-        if (keys.Count > 0) notes.Add(new(Loc.T("这些来源需要在“配额与统计”中重新填写 API 密钥：", "Enter the API key again in Quotas and usage for:"), keys));
-        if (mailboxes.Count > 0)
-            notes.Add(new(Loc.T("这些邮箱需要在“邮箱”中重新填写授权码或重新登录：", "Enter the code again, or sign in again, in Mailboxes for:"), mailboxes));
-        if (sync.Count > 0) notes.Add(new(Loc.T("剪贴板同步需要在“剪贴板同步”中重新连接：", "Connect the clipboard sync again in Clipboard sync:"), sync));
-        if (agents.Count > 0) notes.Add(new(Loc.T("这些工具需要在“Agent”中开启：", "Turn these tools on in Agents:"), agents));
-        if (readContent.Count > 0)
-            notes.Add(new(Loc.T("这些应用需要在“应用”中开启“读取消息内容”：", "Turn on Read message content in Apps for:"), readContent));
-        if (sounds.Count > 0)
-            notes.Add(new(Loc.T("这些提示音文件没有导入，提示时改用默认提示音：", "These sound files were not imported; the default sounds play instead:"), sounds));
-        return notes;
-    }
     public static ImportNote ThemesNotWritten => new(Loc.T("主题文件无法写入主题文件夹，主题没有导入。", "The theme files could not be written to the themes folder; the themes were not imported."), []);
-    public static ImportNote PricesNotWritten => new(Loc.T("手动添加的模型单价无法写入，单价没有导入。", "The model prices added by hand could not be written; the prices were not imported."), []);
 
     // The file name an export is given: "BrimDeck-配置-2026-11-17.brimbackup", "…-含密钥" when it carries keys.
     public static string FileName(DateTime day, bool keys) =>
@@ -399,12 +327,16 @@ public sealed record BackupContent(BackupManifest Manifest, string Settings, IRe
     IReadOnlyList<ModelPrice>? Prices, IReadOnlyDictionary<Guid, string>? Keys, byte[]? ProtectedSecrets = null)
 {
     // The imported sound files the settings name, by their path in the sounds folder (ConfigBackup.ReadSounds).
+    public IReadOnlyDictionary<string, byte[]> Files { get; init; } = new Dictionary<string, byte[]>();
+    public IReadOnlyDictionary<string, JsonArray> Collections { get; init; } = new Dictionary<string, JsonArray>();
     public IReadOnlyDictionary<string, byte[]> Sounds { get; init; } = new Dictionary<string, byte[]>();
 }
 
 public sealed record BackupPackage(BackupManifest Manifest, DeckSettings Settings, IReadOnlyDictionary<string, byte[]> Themes,
     IReadOnlyList<ModelPrice> Prices, IReadOnlyDictionary<Guid, string> Keys, byte[]? ProtectedSecrets)
 {
+    public IReadOnlyDictionary<string, byte[]> Files { get; init; } = new Dictionary<string, byte[]>();
+    public IReadOnlyDictionary<string, JsonArray> Collections { get; init; } = new Dictionary<string, JsonArray>();
     public IReadOnlyDictionary<string, byte[]> Sounds { get; init; } = new Dictionary<string, byte[]>();
 
     // The keys it carries, once the encrypted key file of a backup made before an import has been opened (ConfigBackup.Read leaves

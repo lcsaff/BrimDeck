@@ -20,7 +20,7 @@ namespace ReadmeMedia;
 // replaced by a handler that always fails, and media detection is never started. The panel window stays transparent
 // and off screen; each image is taken from its visual tree with RenderTargetBitmap.
 //
-// The clipboard is never watched (ShelfService.Apply is not called) and no device is asked for its battery (the devices' sources
+// Clipboard recording and synchronization are disabled and no device is asked for its battery (the devices' sources
 // are never made): both pages draw the invented entries below.
 //
 // Usage: ReadmeMedia <output folder> [zh-CN|en-US] [stills,themes,monitor,devices,shelf,hero,settings]  (settings only when named)
@@ -35,7 +35,8 @@ internal static class Program
         var language = args.Length > 1 ? args[1] : Loc.Chinese;
         Directory.CreateDirectory(output);
         int exit = 0;
-        var app = new App();
+        var scratch = Directory.CreateTempSubdirectory("BrimDeck.ReadmeMedia.");
+        var app = (App)Activator.CreateInstance(typeof(App), Any, null, [scratch.FullName, AppContext.BaseDirectory, Guid.NewGuid().ToString("N")], null)!;
         app.InitializeComponent();
         // App raises Startup as soon as the dispatcher runs, even without Application.Run. BrimDeck's OnStartup would
         // start a real instance with real data, or ask the running one to open its settings. OnStartup calls the base
@@ -50,7 +51,8 @@ internal static class Program
             catch (Exception ex) { Console.Error.WriteLine(ex); exit = 1; }
             finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); }
         });
-        Dispatcher.Run();
+        try { Dispatcher.Run(); }
+        finally { scratch.Delete(true); }
         return exit;
     }
 
@@ -98,39 +100,33 @@ internal sealed partial class Renderer(App app, string output, string language, 
     public async Task RunAsync()
     {
         Loc.Use(language); _english = Loc.IsEnglish;
-        var folder = Path.Combine(Path.GetTempPath(), "BrimDeck.ReadmeMedia." + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
+        string folder = AppDataDirectory.Path;
         var offline = new HttpClient(new Offline());
         _settings = BuildSettings();
         Program.SetProperty(app, "Settings", _settings);
         Program.SetProperty(app, "Store", new SettingsStore(folder));
-        Program.SetProperty(app, "Prices", new Pricing(folder, offline));
         Program.SetProperty(app, "Secrets", new ProviderSecrets(folder));
-        Program.SetProperty(app, "Usage", new UsageService(new NoDesktop(), DataLocations.Resolve(folder, folder, folder, folder, folder, folder), offline));
         // The panel subscribes to the lyrics as it is made; this one finds none offline and reads no Apple Music cache.
-        Program.SetProperty(app, "Lyrics", new LyricsService(offline, () => [], Path.Combine(folder, "apple-music-lyrics.json")));
         // The toolbar reads the update notice on every render.
         var backend = Type.GetType("BrimDeck.Updates.GitHubUpdates, BrimDeck")!.GetMethod("Create", [typeof(string)])!.Invoke(null, [folder]);
         Program.SetProperty(app, "Updates", new AppUpdates((IAppUpdateBackend)backend!, folder));
-        // The clipboard and file transfer: the service is made on an empty folder of this run and never told to record.
-        _shelf = Activator.CreateInstance(Type.GetType("BrimDeck.ShelfService, BrimDeck")!, Program.Any, null, [folder, Dispatcher.CurrentDispatcher], null)!;
-        Program.SetProperty(app, "Shelf", _shelf);
+        // This harness skips App.OnStartup. Resolve the views from the same verified
+        // official packages as the application.
+        typeof(App).Assembly.GetType("BrimDeck.WeatherData")!.GetProperty("Offline", Program.Any)!.SetValue(null, true);
+        _settings.UsageAutoSync = false;
+        _settings.ClipboardRecord = false;
+        _settings.LanClipboardSync = _settings.WeTypeClipboardSync = _settings.DoubaoClipboardSync = false;
+        Program.Call(app, "InitializePlugins", []);
+        Program.SetProperty(app, "Prices", new Pricing(folder, offline));
+        Program.SetProperty(app, "Usage", new UsageService(new NoDesktop(), DataLocations.Resolve(folder, folder, folder, folder, folder, folder), offline));
+        _shelf = Program.GetProperty(app, "Shelf")!;
+        Reading = _shelf.GetType().GetProperty("Reading", Program.Any)!;
         FillShelf(folder);
-        // The clipboard page's toolbar asks the clipboard sync whether it is connected on every render. Made on the empty folder of
-        // this run and never applied, it connects to nothing and says it is not connected; ClipboardSyncScene sets up its own.
-        Program.SetProperty(app, "ClipboardSync", Activator.CreateInstance(Type.GetType("BrimDeck.ClipboardSyncService, BrimDeck")!, Program.Any, null, [app, folder], null)!);
-        // The devices: the object the panels read, made without its constructor, so none of its sources exists. Disposed, it
-        // ignores every demand; its roster holds the invented readings.
-        var devices = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(Type.GetType("BrimDeck.Native.DeviceBatteries, BrimDeck")!);
-        var roster = new DeviceRoster();
-        foreach (var group in InventedDevices().GroupBy(device => device.Source)) roster.Set(group.Key, [.. group]);
-        Program.SetField(devices, "_roster", roster);
-        Program.SetField(devices, "_disposed", true);
-        Program.SetProperty(devices, "Settled", true);
-        Program.SetProperty(devices, "Showing", roster.All);
-        _devices = devices; _roster = roster;
-        Program.SetProperty(app, "Devices", devices);
-
+        _roster = new DeviceRoster();
+        foreach (var group in InventedDevices().GroupBy(device => device.Source)) _roster.Set(group.Key, [.. group]);
+        _devices = new CapturedDevices(_roster.All);
+        Program.SetProperty(app, "Devices", _devices);
+        Program.SetProperty(app, "Lyrics", new LyricsService(offline, () => [], Path.Combine(folder, "apple-music-lyrics.json")));
         _deck = new MainWindow(app) { Opacity = 0, IsHitTestVisible = false };
         Program.SetProperty(app, "Deck", _deck);
         // The window's own Loaded handler starts media detection, pointer tracking and the first read of real data;
@@ -142,8 +138,6 @@ internal sealed partial class Renderer(App app, string output, string language, 
         Program.SetField(Program.Field(_deck, "_host")!, "ContextChanged", null);
         // Keep the transparent window off screen; ApplySettings centres it on the primary screen each time.
         _deck.LocationChanged += (_, _) => { if (_deck.Left > -10000) _deck.Left = -20000; };
-        // The one-minute read would overwrite the invented state. The timer itself still runs for the countdown ring.
-        Program.SetField(Program.Field(_deck, "_refresh")!, "Tick", null);
         _deck.ApplySettings();
         await Settle();
         _stage = (FrameworkElement)_deck.Content;
@@ -274,7 +268,10 @@ internal sealed partial class Renderer(App app, string output, string language, 
             if (scenes.Contains("usage-trend")) await UsageTrendScene();
             if (scenes.Contains("line-capsule")) { await LineCapsule(); _settings.Style = CompactStyle.Line; await SettingsPage("line-capsule-settings", 1, 1300, tips: true); }
         }
-        finally { Directory.Delete(folder, true); }
+        finally
+        {
+            (Program.GetProperty(app, "Plugins") as IDisposable)?.Dispose();
+        }
     }
 
     // The notices page at its default and its narrowest size, with invented notices: a chat with several messages (one row in the
@@ -962,7 +959,6 @@ internal sealed partial class Renderer(App app, string output, string language, 
     private async Task ClockStyles()
     {
         const double scale = 2;
-        var face = Type.GetType("BrimDeck.ClockFace, BrimDeck")!;
         var time = new DateTime(2026, 9, 27, 15, 25, 0);
         (ClockStyle Style, ClockColor Color, bool Alone)[] samples =
         [
@@ -978,11 +974,13 @@ internal sealed partial class Renderer(App app, string output, string language, 
             // Alone means no quota rings and no music, so the clock is centred.
             _settings.ClockStyle = style; _settings.ClockColor = color; _settings.NotchSummary = !alone; Refresh();
             await Settle();
-            if (Program.Field(_deck, "_compactClock") is { } clock) Program.SetProperty(clock, "Time", time);
+            var clock = Find(_stage, element => element.GetType().Name == "ClockFace")
+                ?? throw new InvalidOperationException("Clock view missing from the rendered panel.");
+            Program.SetProperty(clock, "Time", time);
             await Settle();
             var name = $"clock-{i}";
             Write(Capture(scale), Path.Combine(output, name + ".png"));
-            string title = alone ? Loc.T("单独显示", "Shown alone") : (string)face.GetMethod("Title")!.Invoke(null, [style])!;
+            string title = alone ? Loc.T("单独显示", "Shown alone") : (string)clock.GetType().GetMethod("Title")!.Invoke(null, [style])!;
             list.Add(new { file = name + ".png", style = style.ToString(), alone, title });
         }
         File.WriteAllText(Path.Combine(output, "clocks.json"), JsonSerializer.Serialize(list, new JsonSerializerOptions { WriteIndented = true }));
@@ -1017,8 +1015,6 @@ internal sealed partial class Renderer(App app, string output, string language, 
     private async Task ClockDatesScene()
     {
         var time = new DateTime(2026, 11, 22, 14, 32, 8);
-        var faceType = Type.GetType("BrimDeck.ClockFace, BrimDeck")!;
-        var dateType = Type.GetType("BrimDeck.ClockDate, BrimDeck")!;
         var list = new List<object>();
         _settings.ClockSeconds = true; _settings.ClockDate = true; _settings.ClockColor = ClockColor.White; _settings.Clock24Hour = true;
         void Render(FrameworkElement element, double scale, string path)
@@ -1030,10 +1026,8 @@ internal sealed partial class Renderer(App app, string output, string language, 
         }
         async Task Shot(string name, double rowScale = 1)
         {
-            object? date = _settings.ClockDate ? Activator.CreateInstance(dateType, _settings.ClockDatePosition, _settings.ClockDateFormat, _settings.ClockWeekday) : null;
-            var colors = (Color[])faceType.GetMethod("Palette")!.Invoke(null, [_settings, null, null])!;
-            var face = (FrameworkElement)Activator.CreateInstance(faceType, BindingFlags.Instance | BindingFlags.Public, null,
-                [_settings.ClockStyle, _settings.Clock24Hour, _settings.ClockSeconds, colors, time, rowScale, null, date], null)!;
+            var face = (FrameworkElement?)Program.Call(_deck, "CreateClockView", [typeof(double), typeof(DateTime?)], rowScale, time)
+                ?? throw new InvalidOperationException("The verified clock plugin is required for clock-date scenes.");
             var card = new System.Windows.Controls.Border { Background = Brushes.Black, CornerRadius = new CornerRadius(8 * rowScale), Padding = new Thickness(12 * rowScale, 5 * rowScale, 12 * rowScale, 5 * rowScale), Child = face };
             await Settle();
             Render(card, 3, Path.Combine(output, $"clock-date-{name}.png"));
@@ -1369,12 +1363,12 @@ internal sealed partial class Renderer(App app, string output, string language, 
         await Settle();
     }
 
-    private object _devices = null!;
+    private CapturedDevices _devices = null!;
     private DeviceRoster _roster = null!;
     // What the panels show (DeviceBatteries.Showing), told to the open page and the collapsed row.
     private void ShowDevices(IReadOnlyList<DeviceBattery> showing)
     {
-        Program.SetProperty(_devices, "Showing", showing);
+        _devices.Showing = showing;
         Program.Call(_deck, "DevicesChanged", []);
     }
 
@@ -1551,7 +1545,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
             App(3304, "Windows PowerShell", "powershell.exe", [9, 8, 9, 8, 9], 160, 2, Path.Combine(system, @"WindowsPowerShell\v1.0\powershell.exe")),
             App(2210, "Microsoft Edge", "msedge.exe", [6, 7, 6, 7, 6], 720, 5)
         ];
-        var processes = new ProcessList(ProcessSample.Folded(apps, ProcessSort.Cpu), ProcessSample.Folded(apps, ProcessSort.Memory), ProcessSample.Folded(apps, ProcessSort.Gpu));
+        var processes = new ProcessList(ProcessRanking.Folded(apps, ProcessSort.Cpu), ProcessRanking.Folded(apps, ProcessSort.Memory), ProcessRanking.Folded(apps, ProcessSort.Gpu));
         double[] History(Func<int, double> reading) => [.. Enumerable.Range(tick - 59, 60).Select(reading)];
         // Two solid-state drives, the first split into two letters; a laptop on mains, charging; and the power the processor and
         // the graphics card report, which the page calls an estimate.
@@ -1722,7 +1716,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
         _settings.Animations = false;
         SelectPage(DeckPage.Clipboard);
         _deck.SetExpanded(true, true);
-        var result = Type.GetType("BrimDeck.PasteResult, BrimDeck")!;
+        var result = typeof(BrimDeck.DesktopContracts.PasteResult);
         foreach (var (width, height) in new (double, double)[] { (440, 140), (620, 220) })
         {
             _settings.ClipboardWidth = width; _settings.ClipboardHeight = height; Refresh();
@@ -2097,8 +2091,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
     // is made on this run's empty folder and never applied, and the names it would read from WeType are set here.
     private async Task ClipboardSyncScene(string folder)
     {
-        var service = Activator.CreateInstance(Type.GetType("BrimDeck.ClipboardSyncService, BrimDeck")!, Program.Any, null, [app, folder], null)!;
-        Program.SetProperty(app, "ClipboardSync", service);
+        var service = Program.GetProperty(app, "ClipboardSync")!;
         // A worker listed as running keeps the page from asking WeType for the names.
         var workers = (System.Collections.IDictionary)Program.Field(service, "_workers")!;
         workers[false] = new CancellationTokenSource();
@@ -2127,7 +2120,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
         await Page("sync-page-empty", 560);
 
         var statuses = (System.Collections.IDictionary)Program.Field(service, "_status")!;
-        var levels = Type.GetType("BrimDeck.SyncLevel, BrimDeck")!;
+        var levels = typeof(BrimDeck.DesktopContracts.SyncLevel);
         object Status(string text, string level) => Activator.CreateInstance(statuses.GetType().GetGenericArguments()[1], text, Enum.Parse(levels, level))!;
         Program.SetProperty(accounts, "Lan", new BrimDeck.Core.ClipboardSync.LanClipboardPeer("192.168.1.20", 50000, new byte[32], new byte[32], null) { DeviceName = "BrimDeck LAPTOP-7QK2M4" });
         var wetype = (BrimDeck.Core.ClipboardSync.WeTypeIdentity)Program.GetProperty(accounts, "WeType")!;
@@ -2334,7 +2327,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
         await Dialog("backup-problem-unreadable", importTitle, ProblemView(fileName, Problem(new IOException())), 460);
 
         string backupPath = Path.Combine(@"C:\Users\me\AppData\Local\BrimDeck\backups", ConfigBackup.BackupName(new DateTime(2026, 11, 17, 21, 42, 5)));
-        var notes = ConfigBackup.Notes(["Samsung Odyssey OLED G9 G95SC 49-inch Super Ultra-Wide"],
+        var notes = BackupNoteFixtures.Notes(["Samsung Odyssey OLED G9 G95SC 49-inch Super Ultra-Wide"],
             ["Logitech G Pro X Superlight 2", "AirPods Pro", _english ? "Xbox Wireless Controller" : "Xbox 无线控制器"],
             ["WorkBuddy", _english ? "Xiaomi MiMo Desktop subscription" : "Xiaomi MiMo 桌面订阅"],
             ["DeepSeek", "OpenRouter", _english ? "Office gateway" : "公司网关"],
@@ -2346,8 +2339,8 @@ internal sealed partial class Renderer(App app, string output, string language, 
         Task Done(string name, IReadOnlyList<ImportNote> list) => Dialog(name, _english ? "Import complete" : "导入完成",
             (FrameworkElement)Call("BackupDoneView", [typeof(string), typeof(IReadOnlyList<ImportNote>), typeof(Action)], backupPath, list, null), 460);
         await Done("backup-done-notes", notes);
-        await Done("backup-done-some", ConfigBackup.Notes([], [], [], ["DeepSeek"], [], [], [], [], []));
-        await Done("backup-done-new", ConfigBackup.Notes([], [], [], [], ["zhang.wei@qq.com"], [], ["Claude Code", "Codex"], wechat, []));
+        await Done("backup-done-some", BackupNoteFixtures.Notes([], [], [], ["DeepSeek"], [], [], [], [], []));
+        await Done("backup-done-new", BackupNoteFixtures.Notes([], [], [], [], ["zhang.wei@qq.com"], [], ["Claude Code", "Codex"], wechat, []));
         await Done("backup-done-clean", []);
         try { window.Close(); } catch (ArgumentOutOfRangeException) { }
     }
@@ -2549,10 +2542,16 @@ internal sealed partial class Renderer(App app, string output, string language, 
 
     private void SetSyncRing(double fraction)
     {
-        // The window never loads here, so ApplySettings stops the timer; the ring is shown only while it runs.
-        ((DispatcherTimer)Program.Field(_deck, "_refresh")!).Start();
-        Program.SetField(_deck, "_syncCycleStart", DateTime.UtcNow.AddSeconds(-60 * fraction));
-        Program.Call(_deck, "RenderSyncButton", []);
+        // Render a fixed point in the cycle without starting the plugin's refresh schedule.
+        bool previous = _settings.UsageAutoSync;
+        try
+        {
+            _settings.UsageAutoSync = true;
+            Program.Call(_deck, "RenderSyncButton", []);
+            var arc = typeof(MainWindow).GetMethod("RingArc", Program.Any)!.Invoke(null, [fraction]);
+            ((System.Windows.Shapes.Path)_deck.FindName("SyncProgress")).Data = (Geometry?)arc;
+        }
+        finally { _settings.UsageAutoSync = previous; }
     }
 
     // Equalizer bars follow an invented signal that flows from left to right, 75 ms per bar, like the real ones.
@@ -2647,6 +2646,19 @@ internal sealed partial class Renderer(App app, string output, string language, 
         for (int i = 0; i < 400 && (int)Pending.GetValue(null)! + (int)Reading.GetValue(null)! > 0; i++) await Task.Delay(15);
         for (int i = 0; i < 3; i++) await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
     }
-    private static readonly PropertyInfo Pending = Type.GetType("BrimDeck.ShelfFiles, BrimDeck")!.GetProperty("Pending", Program.Any)!,
-        Reading = Type.GetType("BrimDeck.ShelfService, BrimDeck")!.GetProperty("Reading", Program.Any)!;
+    private static readonly PropertyInfo Pending = Type.GetType("BrimDeck.ShelfFiles, BrimDeck")!.GetProperty("Pending", Program.Any)!;
+    private static PropertyInfo Reading = null!;
+}
+
+internal sealed class CapturedDevices(IReadOnlyList<DeviceBattery> all) : BrimDeck.DesktopContracts.IDeviceBatteries
+{
+    public IReadOnlyList<DeviceBattery> All => all;
+    public IReadOnlyList<DeviceBattery> Showing { get; set; } = all;
+    public bool Settled => true;
+    public DeviceDemand Demand => DeviceDemand.None;
+    public event Action? Changed { add { } remove { } }
+    public void UsePlan(MemoryPlan plan) { }
+    public void SetDemand(DeviceDemand demand) { }
+    public void Refresh() { }
+    public void Dispose() { }
 }

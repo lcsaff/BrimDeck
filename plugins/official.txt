@@ -1,0 +1,13 @@
+brimdeck.clock
+brimdeck.weather
+brimdeck.notices
+brimdeck.agenda
+brimdeck.mail
+brimdeck.agent
+brimdeck.usage
+brimdeck.music
+brimdeck.monitor
+brimdeck.devices
+brimdeck.shelf
+brimdeck.sync
+brimdeck.themes

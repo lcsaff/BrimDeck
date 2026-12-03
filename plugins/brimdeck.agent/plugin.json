@@ -1,0 +1,16 @@
+{
+  "id": "brimdeck.agent",
+  "name": "编程工具会话",
+  "nameEn": "Coding agent sessions",
+  "version": "1.0.0",
+  "settingsAliases": {"legacy:21":"brimdeck.agent.settings"},
+  "dataPaths": ["agents"],
+  "minHostVersion": "1.4.0",
+  "maxHostVersion": "1.4.0",
+  "releaseFiles": ["helpers/brim.exe"],
+  "entryAssembly": "BrimDeck.Agent.dll",
+  "privateFiles": ["BrimDeck.Notices.Graphics.dll", "BrimDeck.Notices.Presentation.dll", "BrimDeck.Agent.Sessions.dll", "BrimDeck.Notices.History.dll"],
+  "entryType": "BrimDeck.Agent.AgentPlugin",
+  "contributionIds": ["brimdeck.agent.compact", "brimdeck.agent.settings", "brimdeck.agent.pipe"],
+  "dependencies": []
+}

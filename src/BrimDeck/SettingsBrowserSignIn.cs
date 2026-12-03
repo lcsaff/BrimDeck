@@ -85,6 +85,7 @@ public sealed partial class SettingsWindow
     private FrameworkElement BrowserSignInLines(AppEntry entry, string automation, string help, Func<bool> isConnected,
         Func<ProviderId, Func<string, bool>, CancellationToken, Task<bool>> connect, Action<ProviderId> disconnect, Func<Exception, bool> refused, string timedOut)
     {
+        var lifetime = _app.UsagePlugin?.Lifetime ?? new CancellationToken(true);
         var id = entry.QuotaSource;
         string name = ProviderCatalog.Name(id);
         string title = Loc.T(name + " 账号", name + " account");
@@ -109,6 +110,7 @@ public sealed partial class SettingsWindow
 
         void Show()
         {
+            if (lifetime.IsCancellationRequested) return;
             bool waiting = _browserLogins.ContainsKey(id), connected = isConnected();
             state.Text = waiting ? Loc.T("等待在浏览器中登录…", "Waiting for the sign-in in the browser…") : connected ? Loc.T("已登录", "Signed in") : Loc.T("未登录", "Not signed in");
             signIn.Content = waiting ? Loc.T("取消", "Cancel") : connected ? Loc.T("重新登录", "Sign in again") : Loc.T("在浏览器中登录", "Sign in in the browser");
@@ -122,8 +124,9 @@ public sealed partial class SettingsWindow
         }
         signIn.Click += async (_, _) =>
         {
+            if (lifetime.IsCancellationRequested) return;
             if (_browserLogins.TryGetValue(id, out var running)) { running.Cancel(); return; }
-            var login = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token);
+            var login = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token, lifetime);
             _browserLogins[id] = login; note.Text = ""; Show();
             try
             {
@@ -140,6 +143,7 @@ public sealed partial class SettingsWindow
         };
         signOut.Click += (_, _) =>
         {
+            if (lifetime.IsCancellationRequested) return;
             try { disconnect(id); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or System.Text.Json.JsonException)
             { note.Text = Loc.T("登录凭据删除失败，请检查本机设置目录。", "The sign-in could not be removed. Check the local settings folder."); }

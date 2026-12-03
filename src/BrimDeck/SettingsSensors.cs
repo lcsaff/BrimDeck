@@ -109,7 +109,7 @@ public sealed partial class SettingsWindow
                 reading.Text = Loc.T("读取中…", "Reading…");
                 reading.SetResourceReference(TextBlock.ForegroundProperty, "SettingsTextSecondary");
                 // The service is started and asked off the window's thread; a newer fill drops an older answer.
-                _ = Task.Run(Native.SensorClient.ReadOnce).ContinueWith(task =>
+                _ = Task.Run(() => _app.MonitorPlugin?.ReadSensors()).ContinueWith(task =>
                 {
                     if (generation != _sensorsGeneration || !IsLoaded) return;
                     var (text, read) = ReadingText(task.IsCompletedSuccessfully ? task.Result : null);

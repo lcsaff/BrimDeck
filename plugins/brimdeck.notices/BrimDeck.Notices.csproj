@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\Apps\*.png" LogicalName="BrimDeck.Apps.%(Filename)%(Extension)" />
+    <Compile Remove="Engine/**;History/**;Graphics/**;Presentation/**" />
+    <ProjectReference Include="Engine/BrimDeck.Notices.Engine.csproj" />
+    <ProjectReference Include="History/BrimDeck.Notices.History.csproj" />
+    <ProjectReference Include="../../src/BrimDeck.DesktopContracts/BrimDeck.DesktopContracts.csproj" />
+    <ProjectReference Include="../../src/BrimDeck.PluginContracts/BrimDeck.PluginContracts.csproj" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <Compile Include="../../src/BrimDeck/Native/AppIdentity.cs" Link="Native/AppIdentity.cs" />
+    <Compile Include="../../src/BrimDeck/Native/NoticeSenderIds.cs" Link="Native/NoticeSenderIds.cs" />
+    <Compile Include="../../src/BrimDeck.RestoreBanners/NoticeBanners.cs" Link="Native/NoticeBanners.cs" />
+    <Compile Include="../../src/BrimDeck.RestoreBanners/NoticeBannerRegistry.cs" Link="Native/NoticeBannerRegistry.cs" />
+    <Compile Include="../../src/BrimDeck/IslandBorder.cs" Link="Presentation/IslandBorder.cs" />
+    <Compile Include="../../src/BrimDeck/IslandDecor.cs" Link="Presentation/IslandDecor.cs" />
+    <Compile Include="../../src/BrimDeck/PromptTimer.cs" Link="Presentation/PromptTimer.cs" />
+  </ItemGroup>
+</Project>

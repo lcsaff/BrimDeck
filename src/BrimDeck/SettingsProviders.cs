@@ -195,6 +195,8 @@ public sealed partial class SettingsWindow
     private CancellationTokenSource? _mimoSignIn;
     private FrameworkElement MiMoAccountDetails()
     {
+        var account = _app.MiMo;
+        var lifetime = _app.UsagePlugin?.Lifetime ?? new CancellationToken(true);
         var grid = AppColumns(); grid.Margin = new Thickness(0, 0, 0, 12);
         var line = new Grid();
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "SourceLabel" });
@@ -216,19 +218,21 @@ public sealed partial class SettingsWindow
         controls.Children.Add(state); controls.Children.Add(signIn); controls.Children.Add(signOut);
         void Show()
         {
-            bool waiting = _mimoSignIn is not null, signedIn = _app.MiMo.SignedIn;
+            if (lifetime.IsCancellationRequested) return;
+            bool waiting = _mimoSignIn is not null, signedIn = account.SignedIn;
             state.Text = waiting ? Loc.T("请在浏览器窗口中登录", "Sign in in the browser window") : signedIn ? Loc.T("已登录", "Signed in") : Loc.T("未登录", "Not signed in");
             signIn.Content = waiting ? Loc.T("取消", "Cancel") : signedIn ? Loc.T("重新登录", "Sign in again") : Loc.T("登录", "Sign in");
             signOut.Visibility = signedIn && !waiting ? Visibility.Visible : Visibility.Collapsed;
         }
         signIn.Click += async (_, _) =>
         {
+            if (lifetime.IsCancellationRequested) return;
             if (_mimoSignIn is { } running) { running.Cancel(); return; }
-            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token); _mimoSignIn = cancellation;
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token, lifetime); _mimoSignIn = cancellation;
             Show();
             try
             {
-                await Task.Run(() => _app.MiMo.SignInAsync(cancellation.Token));
+                await Task.Run(() => account.SignInAsync(cancellation.Token));
                 SaveStatus(Loc.T("已登录小米账号", "Signed in to the Xiaomi account"));
                 _ = _app.Deck.RefreshAsync();
             }
@@ -238,7 +242,7 @@ public sealed partial class SettingsWindow
             { SaveStatus(Loc.T("登录失败，请重试", "Signing in failed. Try again."), true); }
             finally { if (_mimoSignIn == cancellation) _mimoSignIn = null; cancellation.Dispose(); Show(); }
         };
-        signOut.Click += (_, _) => { _app.MiMo.SignOut(); Show(); _ = _app.Deck.RefreshAsync(); };
+        signOut.Click += (_, _) => { if (lifetime.IsCancellationRequested) return; account.SignOut(); Show(); _ = _app.Deck.RefreshAsync(); };
         Show();
         Grid.SetColumn(controls, 1); line.Children.Add(controls);
         line.Margin = new Thickness(0, 5, 0, 5);
@@ -251,6 +255,8 @@ public sealed partial class SettingsWindow
     private static readonly Dictionary<ProviderId, CancellationTokenSource> _doubaoSignIns = [];
     private FrameworkElement DoubaoQuotaDetails(AppEntry entry)
     {
+        var account = _app.DoubaoQuota;
+        var lifetime = _app.UsagePlugin?.Lifetime ?? new CancellationToken(true);
         var id = entry.QuotaSource;
         var edition = DoubaoQuotaUsage.For(id);
         string name = ProviderCatalog.Name(id);
@@ -283,7 +289,8 @@ public sealed partial class SettingsWindow
         void Failed(string message) { failure.Text = message; failure.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
         void Show()
         {
-            bool waiting = _doubaoSignIns.ContainsKey(id), signedIn = _app.DoubaoQuota.SignedIn(id);
+            if (lifetime.IsCancellationRequested) return;
+            bool waiting = _doubaoSignIns.ContainsKey(id), signedIn = account.SignedIn(id);
             // The Dola session is read once its window is closed (DoubaoQuotaAccount.ReadClosedAsync).
             string waitingText = edition.China ? Loc.T("请在浏览器窗口中登录", "Sign in in the browser window") : Loc.T("登录后关闭浏览器窗口", "Sign in, then close the browser window");
             state.Text = waiting ? waitingText : signedIn ? Loc.T("已登录", "Signed in") : Loc.T("未登录", "Not signed in");
@@ -292,14 +299,15 @@ public sealed partial class SettingsWindow
         }
         signIn.Click += async (_, _) =>
         {
+            if (lifetime.IsCancellationRequested) return;
             if (_doubaoSignIns.TryGetValue(id, out var running)) { running.Cancel(); return; }
-            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token);
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token, lifetime);
             _doubaoSignIns[id] = cancellation;
             Failed("");
             Show();
             try
             {
-                await Task.Run(() => _app.DoubaoQuota.SignInAsync(id, cancellation.Token));
+                await Task.Run(() => account.SignInAsync(id, cancellation.Token));
                 SaveStatus(Loc.T($"已登录 {name} 账号", $"Signed in to {name}"));
                 _ = _app.Deck.RefreshAsync();
             }
@@ -309,7 +317,7 @@ public sealed partial class SettingsWindow
             { Failed(Loc.T("登录失败，请重试", "Signing in failed. Try again.")); }
             finally { if (_doubaoSignIns.TryGetValue(id, out var current) && current == cancellation) _doubaoSignIns.Remove(id); cancellation.Dispose(); Show(); }
         };
-        signOut.Click += (_, _) => { _app.DoubaoQuota.SignOut(id); Failed(""); Show(); _ = _app.Deck.RefreshAsync(); };
+        signOut.Click += (_, _) => { if (lifetime.IsCancellationRequested) return; account.SignOut(id); Failed(""); Show(); _ = _app.Deck.RefreshAsync(); };
         Show();
         Grid.SetColumn(controls, 1); line.Children.Add(controls);
         line.Margin = new Thickness(0, 5, 0, 5);
@@ -690,12 +698,13 @@ public sealed partial class SettingsWindow
             commitScript();
             if (!commitSecret() || S.Entry(entry.InstanceId) is not { } current) return;
             _sourceTestCancellation?.Cancel();
-            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token); _sourceTestCancellation = cancellation;
+            if (_app.UsagePlugin is not { } provider) return;
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token, provider.Lifetime); _sourceTestCancellation = cancellation;
             var configuration = current.ConfigurationKey;
             test.IsEnabled = false; test.Content = Loc.T("正在测试…", "Testing…"); result.Visibility = Visibility.Collapsed;
             try
             {
-                var response = await _app.Usage.TestProviderAsync(current, cancellation.Token);
+                var response = await provider.Reader.TestProviderAsync(current, cancellation.Token);
                 if (cancellation.IsCancellationRequested || S.Entry(entry.InstanceId)?.ConfigurationKey != configuration) return;
                 result.Children.Clear(); result.Visibility = Visibility.Visible;
                 var snapshot = response.Snapshot;

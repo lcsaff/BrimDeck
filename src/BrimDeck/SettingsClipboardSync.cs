@@ -19,17 +19,28 @@ public sealed partial class SettingsWindow
     // What a card shows that changes while the page is open.
     private sealed record SyncCard(Ellipse Dot, TextBlock Status, TextBlock Detail);
     private readonly Dictionary<SyncKind, SyncCard> _syncCards = [];
-    private bool _syncWatching, _syncConnecting, _syncNamesReading;
+    private bool _syncConnecting, _syncNamesReading;
+    private object? _settingsSync;
+    private Action? _releaseSettingsSync;
     private string _syncShape = "";
     private System.Windows.Threading.DispatcherTimer? _syncNameTimer;
 
+    private void WatchSync()
+    {
+        var service = _app.ClipboardSync;
+        if (ReferenceEquals(_settingsSync, service)) return;
+        _releaseSettingsSync?.Invoke(); _releaseSettingsSync = null;
+        _syncNameTimer?.Stop();
+        _settingsSync = service;
+        if (service == null) return;
+        service.Changed += RefreshSyncStatus;
+        _releaseSettingsSync = () => service.Changed -= RefreshSyncStatus;
+    }
+
     private void ClipboardSyncSettings()
     {
-        if (!_syncWatching)
-        {
-            _syncWatching = true; _app.ClipboardSync.Changed += RefreshSyncStatus;
-            Closed += (_, _) => { _app.ClipboardSync.Changed -= RefreshSyncStatus; _syncNameTimer?.Stop(); };
-        }
+        WatchSync();
+        if (_app.ClipboardSync == null) return;
         _syncCards.Clear();
         Target.Children.Add(SyncDeviceName());
         AddSyncCard(SyncKind.Lan); AddSyncCard(SyncKind.WeType); AddSyncCard(SyncKind.Doubao);
@@ -41,6 +52,7 @@ public sealed partial class SettingsWindow
         RefreshSyncStatus();
         // The names the paired WeType devices show can change on those devices at any time.
         _syncNameTimer ??= new System.Windows.Threading.DispatcherTimer(TimeSpan.FromSeconds(15), System.Windows.Threading.DispatcherPriority.Background, async (_, _) => await ReadSyncNamesAsync(), Dispatcher);
+        _syncNameTimer.Start();
         _ = ReadSyncNamesAsync();
     }
 
@@ -277,7 +289,7 @@ public sealed partial class SettingsWindow
 
     private async Task ReadSyncNamesAsync()
     {
-        if (_page != ClipboardSyncSettingsPage || _syncNamesReading || !_app.ClipboardSync.Connected(false)) return;
+        if (_page != ClipboardSyncSettingsPage || _syncNamesReading || _app.ClipboardSync?.Connected(false) != true) return;
         _syncNamesReading = true;
         try { await _app.ClipboardSync.RefreshWeTypeNamesAsync(); }
         catch (Exception ex) when (ex is not OutOfMemoryException) { }
@@ -290,7 +302,7 @@ public sealed partial class SettingsWindow
 
     private void RefreshSyncStatus()
     {
-        if (_page != ClipboardSyncSettingsPage || _syncCards.Count == 0) return;
+        if (_app.ClipboardSync == null || _page != ClipboardSyncSettingsPage || _syncCards.Count == 0) return;
         if (!_syncConnecting && SyncShape() != _syncShape) { ShowPage(ClipboardSyncSettingsPage); return; }
         var service = _app.ClipboardSync;
         foreach (var (kind, card) in _syncCards)

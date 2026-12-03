@@ -191,7 +191,7 @@ An unofficial fan palette. It uses colors only, no artwork, logos or fonts from 
 
 **Check.** Primary text is above 15:1 on both gradient stops and tertiary text above 5:1; the yellow clock and warning are about 15:1 on the violet-black; the magenta progress is about 3:1 on the yellow Indicator. Every rule passes the first time, with no adjustment.
 
-The full file is [`cyberpunk-edgerunners.json`](../../src/BrimDeck.Core/Themes/cyberpunk-edgerunners.json). To start your own theme from it, choose it in settings and press "New from current theme".
+The full file is [`cyberpunk-edgerunners.json`](../../plugins/brimdeck.themes/Themes/cyberpunk-edgerunners.json). To start your own theme from it, choose it in settings and press "New from current theme".
 
 ## Interface font
 

@@ -4,7 +4,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using BrimDeck;
 using BrimDeck.Core;
-using BrimDeck.Core.ClipboardSync;
+using System.Collections;
 
 namespace ReadmeMedia;
 
@@ -14,12 +14,13 @@ internal sealed partial class Renderer
 {
     private async Task WeTypeFileScene(App app, string output, string folder)
     {
-        var service = Activator.CreateInstance(Type.GetType("BrimDeck.ClipboardSyncService, BrimDeck")!, Program.Any, null, [app, folder], null)!;
-        Program.SetProperty(app, "ClipboardSync", service);
+        var service = Program.GetProperty(app, "ClipboardSync")!;
         var accounts = Program.GetProperty(service, "Accounts")!;
         Program.SetProperty(accounts, "DeviceName", _english ? "BrimDeck STUDIO-PC" : "BrimDeck 书房电脑");
-        var wetype = (WeTypeIdentity)Program.GetProperty(accounts, "WeType")!;
-        wetype.Paired = true; wetype.DisplayName = _english ? "Study desktop" : "BrimDeck 书房电脑";
+        var environment = Program.Field(service, "_environment")!;
+        var wetype = Program.GetProperty(accounts, "WeType")!;
+        Program.SetProperty(wetype, "Paired", true);
+        Program.SetProperty(wetype, "DisplayName", _english ? "Study desktop" : "BrimDeck 书房电脑");
 
         string File_(string name, long size)
         {
@@ -33,7 +34,15 @@ internal sealed partial class Renderer
             File_(_english ? "Site photos from the renovation of the second floor, north wing.jpg" : "二楼北侧装修现场照片（第三批，含吊顶与灯带细节）.jpg", 3_912_334),
             File_("budget.xlsx", 48_221), File_("contract-signed.pdf", 1_204_551), File_("notes.txt", 2_310), File_("floor-plan.dwg", 12_884_102),
         };
-        var devices = new List<WeTypeFileDevice> { new(1, "OPPO Find X9 Pro", 1), new(2, "DESKTOP-OFFICE-WORKSTATION-2026-LONG-NAME", 6) };
+        var transport = wetype.GetType().Assembly;
+        Type Model(string name) => transport.GetType("BrimDeck.Core.ClipboardSync." + name, true)!;
+        object Progress(string name, long sent, long total, int index = 1, int count = 1) =>
+            Activator.CreateInstance(Model("WeTypeSendProgress"), [name, sent, total, index, count])!;
+        var device = Model("WeTypeFileDevice");
+        IList DeviceList() => (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(device))!;
+        var devices = DeviceList();
+        devices.Add(Activator.CreateInstance(device, [1UL, "OPPO Find X9 Pro", 1UL]));
+        devices.Add(Activator.CreateInstance(device, [2UL, "DESKTOP-OFFICE-WORKSTATION-2026-LONG-NAME", 6UL]));
 
         async Task Draw(string name, Window window)
         {
@@ -62,13 +71,13 @@ internal sealed partial class Renderer
         void Call(object target, string name, params object?[] args) =>
             Program.Call(target, name, args.Select(a => a switch
             {
-                List<WeTypeFileDevice> => typeof(IReadOnlyList<WeTypeFileDevice>),
+                IList list when list.GetType() == devices.GetType() => typeof(IReadOnlyList<>).MakeGenericType(device),
                 List<string> => typeof(IReadOnlyList<string>),
                 _ => a!.GetType()
             }).ToArray(), args);
-        var shareType = Type.GetType("BrimDeck.WeTypeShareWindow, BrimDeck")!;
-        var receiveType = Type.GetType("BrimDeck.WeTypeReceiveWindow, BrimDeck")!;
-        var shelfFiles = Type.GetType("BrimDeck.ShelfFiles, BrimDeck")!;
+        var shareType = service.GetType().Assembly.GetType("BrimDeck.Sync.WeTypeShareWindow", true)!;
+        var receiveType = service.GetType().Assembly.GetType("BrimDeck.Sync.WeTypeReceiveWindow", true)!;
+        var shelfFiles = Program.GetProperty(app, "Shelf")!.GetType().Assembly.GetType("BrimDeck.Transfer.ShelfFiles", true)!;
         int Pending() => (int)shelfFiles.GetProperty("Pending", Program.Any)!.GetValue(null)!;
 
         foreach (var theme in new[] { SettingsTheme.Dark, SettingsTheme.Light })
@@ -76,14 +85,14 @@ internal sealed partial class Renderer
             string t = theme == SettingsTheme.Dark ? "dark" : "light";
             bool all = theme == SettingsTheme.Dark;
             _settings.Theme = theme;
-            Window Share(string[] paths) => (Window)Activator.CreateInstance(shareType, Program.Any, null, [theme, service, (IReadOnlyList<string>)paths, CancellationToken.None], null)!;
+            Window Share(string[] paths) => (Window)Activator.CreateInstance(shareType, Program.Any, null, [environment, theme, service, (IReadOnlyList<string>)paths, CancellationToken.None], null)!;
 
             var share = Share(single);
             Call(share, "ShowDevices", devices);
             await Draw($"wetype-send-devices-{t}", share);
             share = Share(single);
             Program.SetField(share, "_deviceName", "OPPO Find X9 Pro");
-            Call(share, "ShowSending", new WeTypeSendProgress(Path.GetFileName(single[0]), 2_217_609, 5_280_022));
+            Call(share, "ShowSending", Progress(Path.GetFileName(single[0]), 2_217_609, 5_280_022));
             await Draw($"wetype-send-progress-{t}", share);
             share = Share(single);
             Program.SetField(share, "_deviceName", "OPPO Find X9 Pro");
@@ -93,12 +102,12 @@ internal sealed partial class Renderer
             {
                 share = Share(single); Call(share, "ShowLoading"); await Draw("wetype-send-loading", share);
                 share = Share(many); Call(share, "ShowDevices", devices); await Draw("wetype-send-devices-many", share);
-                share = Share(single); Call(share, "ShowDevices", new List<WeTypeFileDevice>()); await Draw("wetype-send-no-devices", share);
+                share = Share(single); Call(share, "ShowDevices", DeviceList()); await Draw("wetype-send-no-devices", share);
                 share = Share(single); Call(share, "ShowLoadFailed"); await Draw("wetype-send-load-failed", share);
                 share = Share(single); Program.Call(share, "ShowConnecting", [typeof(string)], "OPPO Find X9 Pro"); await Draw("wetype-send-connecting", share);
                 share = Share(single); Call(share, "ShowQr", "https://example.com/wetype-transfer/0123456789abcdef0123456789abcdef"); await Draw("wetype-send-qr", share);
                 share = Share(many);
-                Call(share, "ShowSending", new WeTypeSendProgress(Path.GetFileName(many[0]), 3_100_000, 3_912_334));
+                Call(share, "ShowSending", Progress(Path.GetFileName(many[0]), 3_100_000, 3_912_334));
                 await Draw("wetype-send-progress-many", share);
                 share = Share(single);
                 Call(share, "ShowFailed", Loc.T("发送未完成", "Not sent"), Loc.T("连接中断了。可以重新发送。", "The connection was lost. You can send again."));
@@ -107,8 +116,8 @@ internal sealed partial class Renderer
 
             Window Receive(bool invited = true, string? destination = null)
             {
-                var window = (Window)Activator.CreateInstance(receiveType, Program.Any, null, [app, wetype, service, CancellationToken.None], null)!;
-                if (invited) Program.SetField(window, "_invite", new WeTypeFileInvite("code", 8, "OPPO Find X9 Pro"));
+                var window = (Window)Activator.CreateInstance(receiveType, Program.Any, null, [environment, wetype, service, CancellationToken.None], null)!;
+                if (invited) Program.SetField(window, "_invite", Activator.CreateInstance(Model("WeTypeFileInvite"), ["code", 8UL, "OPPO Find X9 Pro"]));
                 if (destination != null) ((TaskCompletionSource<string>)Program.Field(window, "_destination")!).TrySetResult(destination);
                 return window;
             }
@@ -118,7 +127,7 @@ internal sealed partial class Renderer
             Call(receive, "ShowOffer");
             await Draw($"wetype-receive-offer-{t}", receive);
             receive = Receive(destination: Path.GetDirectoryName(many[0]));
-            Call(receive, "ShowReceiving", new WeTypeSendProgress(Path.GetFileName(many[0]), 1_600_000, 3_912_334, 2, 5));
+            Call(receive, "ShowReceiving", Progress(Path.GetFileName(many[0]), 1_600_000, 3_912_334, 2, 5));
             await Draw($"wetype-receive-progress-{t}", receive);
             receive = Receive(destination: folder);
             Call(receive, "ShowSaved", single.ToList());

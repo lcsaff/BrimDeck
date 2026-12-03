@@ -1,0 +1,17 @@
+{
+  "id": "brimdeck.notices",
+  "name": "通知中心与历史",
+  "nameEn": "Notification center and history",
+  "version": "1.0.0",
+  "settingsAliases": {"legacy:19":"brimdeck.notices.settings","legacy:20":"brimdeck.notices.settings"},
+  "backupFiles": [{"archiveFolder":"sounds","dataFolder":"sounds","field":"Sound","prefix":"file:","groups":["flash","stay"],"extensions":[".wav",".mp3",".m4a",".aac",".flac",".wma"],"maxFileBytes":52428800}],
+  "dataPaths": ["notices","sounds","notices.log"],
+  "minHostVersion": "1.4.0",
+  "maxHostVersion": "1.4.0",
+  "entryAssembly": "BrimDeck.Notices.dll",
+  "releaseFiles": ["helpers/BrimDeck.Notify.exe", "wsl/linux-x64/brimdeck-agent", "wsl/linux-arm64/brimdeck-agent", "wsl/linux-musl-x64/brimdeck-agent", "wsl/linux-musl-arm64/brimdeck-agent"],
+  "privateFiles": ["BrimDeck.Notices.Graphics.dll", "BrimDeck.Notices.Presentation.dll", "BrimDeck.Notices.Engine.dll", "BrimDeck.Notices.History.dll", "NAudio.Core.dll", "NAudio.Wasapi.dll"],
+  "entryType": "BrimDeck.Notices.NoticesPlugin",
+  "contributionIds": ["brimdeck.notices.open-key","brimdeck.notices.pause-tray","brimdeck.notices.page","brimdeck.notices.compact","brimdeck.notices.settings","brimdeck.notices.pipe","brimdeck.notices.windows"],
+  "dependencies": []
+}

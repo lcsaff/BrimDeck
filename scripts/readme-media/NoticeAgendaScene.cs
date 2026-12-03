@@ -24,12 +24,10 @@ internal sealed partial class Renderer
         foreach (var listed in new[] { "Outlook", "QQ", "Claude" })
             if (_settings.NoticeRule("windows:" + listed) is null) _settings.NoticeApps.Add(new NoticeAppRule { Key = "windows:" + listed, Name = listed });
         _settings.NoticeAppsListed = true;
-        var folder = Path.Combine(Path.GetTempPath(), "BrimDeck.ReadmeAgenda." + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
-        var agenda = Activator.CreateInstance(Type.GetType("BrimDeck.AgendaCenter, BrimDeck")!, Program.Any, null, [folder, Dispatcher.CurrentDispatcher], null)!;
-        Program.SetProperty(app, "Agenda", agenda);
+        var agenda = Program.GetProperty(app, "Agenda")!;
         await Settle();
         var book = (AgendaBook)agenda.GetType().GetProperty("Book")!.GetValue(agenda)!;
+        book.Load(new AgendaData());
         var center = Activator.CreateInstance(Type.GetType("BrimDeck.NoticeCenter, BrimDeck")!, Program.Any, null, [app], null)!;
         Program.SetProperty(app, "Notices", center);
         var hub = (NoticeHub)center.GetType().GetProperty("Hub", Program.Any)!.GetValue(center)!;
@@ -152,8 +150,7 @@ internal sealed partial class Renderer
             SelectPage(DeckPage.Usage);
             _deck.SetExpanded(false, true);
             Refresh();
-            ((IDisposable)agenda).Dispose();
-            try { Directory.Delete(folder, true); } catch (IOException) { }
+
         }
     }
 }

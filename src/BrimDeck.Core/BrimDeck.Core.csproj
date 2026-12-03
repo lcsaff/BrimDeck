@@ -7,30 +7,21 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="BrimDeck.Tests" />
+    <InternalsVisibleTo Include="BrimDeck" />
+    <InternalsVisibleTo Include="BrimDeck.Usage.Readers" />
+    <InternalsVisibleTo Include="BrimDeck.Agenda.Storage" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Built-in panel themes and the custom-theme template; see PanelThemes. -->
-    <!-- Fixed resource names: a built-in theme's id is its file name (PanelThemes.BuiltInIndex). -->
+    <!-- The dark and light base themes are available when no theme package is installed. -->
     <EmbeddedResource Include="Themes\*.json" LogicalName="BrimDeck.Core.Themes.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Templates\theme-template.json" LogicalName="BrimDeck.Core.Templates.theme-template.json" />
+    <ProjectReference Include="..\BrimDeck.PluginContracts\BrimDeck.PluginContracts.csproj" />
     <ProjectReference Include="..\BrimDeck.Protocol\BrimDeck.Protocol.csproj" />
-    <!-- NoticeHistory.PlainProtector is for the tests only. -->
+    <Compile Remove="Notices/WeChatGateScan.cs;Notices/DingTalkStore.cs" />
     <InternalsVisibleTo Include="BrimDeck.Tests" />
     <!-- Release notes for the What's new window; see ReleaseHistory. The file name is the version. -->
     <EmbeddedResource Include="..\..\releases\*.md" LogicalName="BrimDeck.Core.Releases.%(Filename)%(Extension)" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="Blake3.Managed" Version="1.10.0" />
-    <PackageReference Include="Grpc.Net.Client" Version="2.71.0" />
-    <PackageReference Include="Grpc.AspNetCore.Server" Version="2.71.0" />
-    <PackageReference Include="Jint" Version="4.16.3" />
-    <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
-    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
-    <!-- IMAP for the mailboxes the user connects (Mail/MailWatch.cs); MIT. -->
-    <PackageReference Include="MailKit" Version="5.0.0" />
   </ItemGroup>
 
 </Project>

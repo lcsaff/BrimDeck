@@ -1,3 +1,4 @@
+using BrimDeck.DesktopContracts;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -1196,7 +1197,7 @@ public partial class MainWindow
     private void TakeKeyboardForWords()
     {
         if (IsActive || !PanelTakesKeyboard) return;
-        if (PanelKeys.Take()) _app.Shelf.TypingTarget = PanelKeys.Previous;
+        if (PanelKeys.Take() && _app.Shelf is { } shelf) shelf.TypingTarget = PanelKeys.Previous;
     }
 
     // The text box of the focus's words that holds an element the pointer is on, or null.

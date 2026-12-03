@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -82,7 +82,11 @@ public sealed partial class SettingsWindow
         var rows = new StackPanel();
         _partOptions.Clear();
         foreach (var part in S.CompactOrder(style))
-            rows.Children.Add(part switch { CompactPart.Clock => ClockRow(style, rows), _ => PartRow(style, part, rows) });
+        {
+            if (_app.Plugins is not null && !_app.HasContribution(ContributionIds.Parts[part])) continue;
+            rows.Children.Add(part == CompactPart.Clock ? ClockRow(style, rows) : PartRow(style, part, rows));
+        }
+        AddRegisteredLayoutRows(rows, style);
         UpdateDividers(rows);
         Group(rows);
     }
@@ -139,8 +143,7 @@ public sealed partial class SettingsWindow
     // row is one line high while they move.
     private void AttachPartDrag(Border handle, string name, CompactStyle style, StackPanel rows) => AttachDrag(handle, name, () => rows, PartRowHeight, list =>
     {
-        var order = list.Children.OfType<Border>().Where(b => b.Tag is CompactPart).Select(b => (CompactPart)b.Tag).ToArray();
-        Change(s => s.SetCompactOrder(style, order));
+        SaveLayoutOrder(list, style);
     }, ClosePartOptions);
     private void ClosePartOptions()
     {
@@ -221,11 +224,11 @@ public sealed partial class SettingsWindow
             if (color == ClockColor.Custom)
             {
                 // Choosing this swatch also opens the picker; each later click opens it again.
-                swatch.Content = Pencil(ClockFace.Parse(custom));
+                swatch.Content = Pencil(SwatchBrushes.Parse(custom));
                 AttachClockPicker(swatch, () => custom, ClockColors.DefaultCustom, value =>
                 {
                     custom = value; save(ClockColor.Custom, value);
-                    swatch.Background = SwatchFill(ClockColor.Custom); swatch.Content = Pencil(ClockFace.Parse(value));
+                    swatch.Background = SwatchFill(ClockColor.Custom); swatch.Content = Pencil(SwatchBrushes.Parse(value));
                 });
             }
             swatches.Children.Add(swatch);
@@ -233,10 +236,10 @@ public sealed partial class SettingsWindow
         return swatches;
         Brush SwatchFill(ClockColor color) => color switch
         {
-            ClockColor.Custom => ClockFace.Fill([ClockFace.Parse(custom)]),
-            ClockColor.Cover => ClockFace.Fill([SampleCover]),
+            ClockColor.Custom => SwatchBrushes.Fill([SwatchBrushes.Parse(custom)]),
+            ClockColor.Cover => SwatchBrushes.Fill([SampleCover]),
             ClockColor.White => theme,
-            _ => ClockFace.Fill([PanelTheme.Readable(ClockFace.Preset(color))])
+            _ => SwatchBrushes.Fill([PanelTheme.Readable(SwatchBrushes.Preset(color))])
         };
     }
     // Settings every player shares: the equalizer, colors, cover and text.
@@ -245,7 +248,7 @@ public sealed partial class SettingsWindow
         // The equalizer's way and color serve the collapsed and the expanded equalizer alike; each keeps its own length, and the
         // collapsed one's switch stays with the collapsed content (PartRow).
         SectionTitle(Loc.T("通用", "General"));
-        var pageBars = SliderRow(Loc.T("展开时律动条长度", "Expanded equalizer length"), S.MusicEqualizerBars, CompactMusicLayout.MinimumBars, CompactMusicLayout.MaximumBars, 1, Loc.T("根", "bars"),
+        var pageBars = SliderRow(Loc.T("展开时律动条长度", "Expanded equalizer length"), S.MusicEqualizerBars, EqualizerOptions.MinimumBars, EqualizerOptions.MaximumBars, 1, Loc.T("根", "bars"),
             v => Change(s => s.MusicEqualizerBars = (int)v));
         pageBars.IsEnabled = S.MusicPage;
         Group(MusicChoice(Loc.T("律动方式", "Equalizer mode"), S.EqualizerMode, [(EqualizerMode.Flow, Loc.T("流动", "Flow")), (EqualizerMode.Spectrum, Loc.T("频谱", "Spectrum"))],
@@ -253,7 +256,7 @@ public sealed partial class SettingsWindow
                     "Flow: the rise and fall of the sound runs from left to right. Spectrum: each bar shows a range of pitch, low on the left.")),
             Row(Loc.T("律动条颜色", "Equalizer color"), ColorSwatches("EqualizerColor", Loc.T("律动条颜色 ", "Equalizer color "), S.EqualizerColor, S.EqualizerCustomColor,
                 UI.Brush(PanelTheme.Hex("equalizer")), (chosen, custom) => Change(s => { s.EqualizerColor = chosen; s.EqualizerCustomColor = custom; }))),
-            SliderRow(Loc.T("收起时律动条长度", "Collapsed equalizer length"), S.EqualizerBars, CompactMusicLayout.MinimumBars, CompactMusicLayout.MaximumBars, 1, Loc.T("根", "bars"),
+            SliderRow(Loc.T("收起时律动条长度", "Collapsed equalizer length"), S.EqualizerBars, EqualizerOptions.MinimumBars, EqualizerOptions.MaximumBars, 1, Loc.T("根", "bars"),
                 v => Change(s => s.EqualizerBars = (int)v)),
             pageBars,
             MusicChoice(Loc.T("收起时律动条显示时机", "Collapsed equalizer shown"), S.EqualizerAlways, [(false, Loc.T("播放音乐时", "While music plays")), (true, Loc.T("始终显示", "Always"))],

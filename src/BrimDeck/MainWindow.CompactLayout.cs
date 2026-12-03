@@ -31,7 +31,7 @@ public partial class MainWindow
     // Runs several times for one change; every value is computed from the shape alone, so repeating it changes nothing.
     partial void ApplyCompactGeometry(CollapsedShape shape)
     {
-        double scale = CompactMusicLayout.SafeScale(shape.Scale), dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double scale = CompactGeometry.SafeScale(shape.Scale), dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         if (ColumnFor(shape.Style))
         {
             // A notch on a side edge: the column across it and its length down the edge (MainWindow.CompactColumn.cs). The content is
@@ -43,7 +43,7 @@ public partial class MainWindow
         {
             Compact.Width = SnapDown(CompactContentWidth(shape), dpi);
             // The content box: the 24 DIP row with a DIP above and below, as at the default height.
-            Compact.Height = Math.Max(1, CompactMusicLayout.Whole(26 * scale));
+            Compact.Height = Math.Max(1, CompactGeometry.Whole(26 * scale));
         }
         if (shape.Style == CompactStyle.Line)
         {

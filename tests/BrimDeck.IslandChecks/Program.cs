@@ -1,54 +1,51 @@
-using System.Reflection;
-using System.Runtime.CompilerServices;
-using System.Windows.Threading;
-using BrimDeck;
-using BrimDeck.Core;
-
-// The notice window's warm-up on the real IslandNotice (IslandNotice.Prepare shows the window once, far off screen and transparent,
-// a few seconds after the panel starts, before any island has been laid out). The App and the MainWindow are not started (their
-// constructors read the user's settings, accounts and monitors); the window needs only the App's settings and notice icons and the
-// MainWindow's default collapsed shape, so those are stood in for.
-//   exit code 0: the warm-up neither throws nor leaves the window shown; 1: it does (the first failure is printed).
 internal static class Checks
 {
     [STAThread]
     private static int Main(string[] args)
     {
+        if(args is ["music-idle-demand",var idleHost,var idleOutput])return MusicIdleDemandChecks.Run(idleHost,idleOutput);
+        if(args is ["interactive-preview",var previewHost,var previewOutput])return InteractivePreviewChecks.Run(previewHost,previewOutput);
+        if(args is ["notice-questions",var questionHost])return NoticeQuestionChecks.Run(questionHost);
+        if (args is ["prompt-lease" or "native-wheel"])
+        {
+            System.Runtime.Loader.AssemblyLoadContext.Default.Resolving += (context, name) =>
+            {
+                string path = System.IO.Path.Combine(AppContext.BaseDirectory, name.Name + ".dll");
+                return System.IO.File.Exists(path) ? context.LoadFromAssemblyPath(path) : null;
+            };
+            return args[0]=="native-wheel"?NativeWheelChecks.Run():PromptLeaseChecks.Run();
+        }
         // "line [folder]": the collapsed row's midline and baseline, measured on its parts drawn offscreen (CompactLineChecks).
+        if (args is ["release-zips" or "restart-zips" or "preview-zips", var packages, var dataDirectory])
+            return StandaloneReleaseChecks.Run(args[0], packages, dataDirectory);
+        if (args is ["clock-baseline" or "clock-rollback" or "clock-fresh" or "clock-legacy" or "clock-upgrade" or "clock-disabled" or "clock-reinstalled",
+            var release, var clockData, var evidence]) return ClockReleaseChecks.Run(args[0], release, clockData, evidence);
         if (args is ["line", ..]) return CompactLineChecks.Run(args.Length > 1 ? args[1] : null);
         // "rings": the round marks' circles and faces at their middles (RoundMarkChecks).
         if (args is ["rings", ..]) return RoundMarkChecks.Run(args.Length > 1 ? args[1] : null);
+        if (args is ["official-host", "shelf" or "sync" or "monitor" or "devices" or "music" or "agent" or "agenda" or "mail" or "default" or "empty" or "clock" or "disabled" or "cycle" or "rules" or "themes" or "weather" or "notices" or "usage" or "hot-plug", var host]) return OfficialHostChecks.Run(args[1], host);
+        if (args is ["business", "install" or "restart" or "remove", var data]) return BusinessFixtureChecks.Run(args[1], data);
+        if (args is ["usage-settings-render",var usageSettingsHost,var usageSettingsOutput]) return SettingsParityChecks.Run(usageSettingsOutput,usageSettingsHost,false,true);
+        if (args is ["settings-lifecycle",var lifecycleHost]) return SettingsParityChecks.Run("settings-lifecycle",lifecycleHost,true);
+        if (args is ["toolbar-integration" or "--toolbar-integration", var toolbarHost]) return ToolbarIntegrationChecks.Run(toolbarHost);
+        if (args is ["settings-parity"]) return SettingsParityChecks.Run();
+        if (args is ["settings-render", var renderSettings]) return SettingsParityChecks.Run(renderSettings);
+        if (args is ["full-settings-render", var settingsHost, var settingsOutput]) return SettingsParityChecks.Run(settingsOutput, settingsHost);
+        if (args is ["panel-render", var panelHost, var renderPanel]) return PanelVisualChecks.Run(panelHost, renderPanel);
+        if (args is ["prompt-render", var promptHost, var renderPrompt]) return PanelVisualChecks.Run(promptHost, renderPrompt, promptsOnly: true);
+        if (args is ["prompt-motion-render", var motionHost, var renderMotion]) return PanelVisualChecks.Run(motionHost, renderMotion, promptsOnly: true, promptMotion: true);
+        if (args is ["music-render", var musicHost, var renderMusic]) return PanelVisualChecks.Run(musicHost, renderMusic, musicOnly: true);
+        if (args is ["attention-render", var attentionHost, var renderAttention])
+            return PanelVisualChecks.Run(attentionHost, renderAttention, attentionOnly: true);
+        if (args is ["search-motion-render", var searchHost, var renderSearch])
+            return PanelVisualChecks.Run(searchHost, renderSearch, searchMotion: true);
+        if (args is ["notice-addon-host", var addonHost, var renderAddon])
+            return PanelVisualChecks.Run(addonHost, renderAddon, noticeAddonOnly: true);
+        if (args is ["notice-focus",var focusHost,var focusOutput]) return NoticeFocusVisualChecks.Run(focusHost,focusOutput);
+        if (args is ["theme-parity", var themeHost]) return ThemeParityChecks.Run(themeHost);
+        if (args is ["settings-relaunch", var relaunchData, var relaunchInstall, var relaunchSuffix]) return SettingsParityChecks.Relaunch(relaunchData, relaunchInstall, relaunchSuffix);
+        if (args is ["shared-notice-pipe"]) return SharedNoticePipeChecks.Run().GetAwaiter().GetResult();
         if (args is ["weather-preview"]) return WeatherPreviewChecks.Run();
-        try
-        {
-            var app = (App)RuntimeHelpers.GetUninitializedObject(typeof(App));
-            Set(app, "Settings", new DeckSettings());
-            var center = (NoticeCenter)RuntimeHelpers.GetUninitializedObject(typeof(NoticeCenter));
-            Set(center, "Icons", new NoticeIcons(Dispatcher.CurrentDispatcher, _ => Task.FromResult<byte[]?>(null), _ => false));
-            Set(app, "Notices", center);
-            var deck = (MainWindow)RuntimeHelpers.GetUninitializedObject(typeof(MainWindow));
-            var window = new IslandNotice(deck, app);
-            try { window.Prepare(); }
-            catch (Exception ex) { return Fail($"warm-up threw {ex.GetType().Name}: {ex.Message}{Environment.NewLine}{ex.StackTrace}"); }
-            Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle, () => { });
-            if (window.IsVisible) return Fail("warm-up left the notice window shown");
-            if (window.Covering) return Fail("warm-up left the notice window covering the island");
-            Console.WriteLine("PASS: the notice window warms up without throwing and ends hidden");
-            window.Close();
-            return 0;
-        }
-        catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        return OfficialHostChecks.Run("default", AppContext.BaseDirectory);
     }
-
-    private static void Set(object target, string property, object value)
-    {
-        for (var type = target.GetType(); type is not null; type = type.BaseType)
-        {
-            var field = type.GetField($"<{property}>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic);
-            if (field is not null) { field.SetValue(target, value); return; }
-        }
-        throw new InvalidOperationException("no backing field for " + property);
-    }
-
-    private static int Fail(string message) { Console.Error.WriteLine("FAIL: " + message); return 1; }
 }

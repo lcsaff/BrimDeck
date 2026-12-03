@@ -6,6 +6,7 @@ internal static class ShelfTests
 {
     internal static void Run(Action<string, bool> check)
     {
+        check("Clipboard classification, retention and layout ship in the shelf package", new[] { typeof(Shelf), typeof(ClipContent), typeof(ShelfRules), typeof(ShelfLayout) }.All(t => t.Assembly.GetName().Name == "BrimDeck.Shelf.Storage"));
         check("Shelf kinds: a single web address is a link, other text is not",
             Shelf.Classify("https://github.com/MoFeng2223/BrimDeck/pull/175") == ClipKind.Link && Shelf.Classify("see https://example.com") == ClipKind.Text
             && Shelf.Classify("ftp://example.com/file") != ClipKind.Link);
@@ -55,9 +56,9 @@ internal static class ShelfTests
         check("Shelf history: what goes on exit is the history and what is only in categories not kept",
             Shelf.History(history).Select(c => c.Text).Order().SequenceEqual(["passing", "t0", "t1", "t2", "t3", "t4"]));
         var made = Shelf.AddCategory(history, ShelfSide.Clipboard, "新", ["#111111"]);
-        var reread = ShelfData.Deserialize(history.Serialize());
+        var reread = ShelfStorage.Deserialize(history.Serialize());
         check("Shelf history: a category made now is cleared on exit; one saved before the choice stays kept; the choice is saved",
-            !made.Keep && ShelfData.Deserialize(System.Text.Encoding.UTF8.GetBytes("{\"ClipCategories\":[{\"Name\":\"a\"}]}")).OwnCategories(ShelfSide.Clipboard).Single().Keep
+            !made.Keep && ShelfStorage.Deserialize(System.Text.Encoding.UTF8.GetBytes("{\"ClipCategories\":[{\"Name\":\"a\"}]}")).OwnCategories(ShelfSide.Clipboard).Single().Keep
             && reread.ClipCategories.Single(c => c.Id == made.Id).Keep == false && reread.ClipCategories.Single(c => c.Id == kept.Id).Keep
             && reread.ClipCategories.Single(c => c.Id == passing.Id).Keep == false);
 
@@ -84,7 +85,7 @@ internal static class ShelfTests
             !new DeckSettings().ClipboardKeepHistory && new DeckSettings().ClipboardKeepFor == HistoryLength.Month && unknown.ClipboardKeepFor == HistoryLength.Month);
 
         // Rich forms live in their own files: a history saved with them in its entries gives them up once, and is saved without them.
-        var withRich = ShelfData.Deserialize(System.Text.Encoding.UTF8.GetBytes(
+        var withRich = ShelfStorage.Deserialize(System.Text.Encoding.UTF8.GetBytes(
             "{\"Clips\":[{\"Text\":\"web\",\"Html\":\"<b>web</b>\",\"Rtf\":\"\"},{\"Text\":\"word\",\"Html\":\"\",\"Rtf\":\"{\\\\rtf1 word}\"},{\"Text\":\"empty\",\"Html\":\"\",\"Rtf\":\"\"},{\"Text\":\"plain\"}]}"));
         var taken = Shelf.TakeRich(withRich);
         string resaved = System.Text.Encoding.UTF8.GetString(withRich.Serialize());
@@ -119,13 +120,13 @@ internal static class ShelfTests
         // Saved data reads back; an entry whose category is gone returns to all.
         data.Clips.Add(new ClipEntry { Kind = ClipKind.Image, PixelWidth = 10, PixelHeight = 5, Copied = now });
         data.Clips.Add(new ClipEntry { Text = "lost", Categories = [Guid.NewGuid()] });
-        var read = ShelfData.Deserialize(data.Serialize());
+        var read = ShelfStorage.Deserialize(data.Serialize());
         check("Shelf data: saved and read back, with a category that is gone dropped",
             read.Clips.Count == data.Clips.Count && read.Clips[0].Categories.SequenceEqual([category.Id]) && read.Clips.Single(c => c.Text == "lost").Categories.Count == 0
             && read.Clips.Any(c => c.Kind == ClipKind.Image && c.PixelWidth == 10) && read.OwnCategories(ShelfSide.Clipboard).Single().Name == "工作");
 
         // "常用": first in every history, old ones included; phrases written before it existed move into it; it is never deleted.
-        var old = ShelfData.Deserialize(System.Text.Encoding.UTF8.GetBytes(
+        var old = ShelfStorage.Deserialize(System.Text.Encoding.UTF8.GetBytes(
             "{\"Clips\":[{\"Text\":\"hi\",\"Manual\":true},{\"Text\":\"copied\"}],\"ClipCategories\":[{\"Id\":\"" + category.Id + "\",\"Name\":\"工作\"}]}"));
         check("Shelf favorites: an older history gains 常用 first, with its phrases in it",
             old.ClipCategories.Count == 2 && old.ClipCategories[0].Id == ShelfData.Favorites && old.ClipCategories[1].Id == category.Id
@@ -163,10 +164,10 @@ internal static class ShelfTests
         // Saved with several categories: the first is also written as "Category" for the versions that know one; their files read in.
         both.Categories.AddRange([category.Id, second.Id]);
         var json = System.Text.Encoding.UTF8.GetString(old.Serialize());
-        var again2 = ShelfData.Deserialize(old.Serialize());
+        var again2 = ShelfStorage.Deserialize(old.Serialize());
         check("Shelf data: several categories read back, and the first is written for older versions",
             json.Contains("\"Category\":\"" + category.Id + "\"") && again2.Clips.Single(c => c.Text == "both").Categories.SequenceEqual([category.Id, second.Id]));
-        var legacy = ShelfData.Deserialize(System.Text.Encoding.UTF8.GetBytes(
+        var legacy = ShelfStorage.Deserialize(System.Text.Encoding.UTF8.GetBytes(
             "{\"Clips\":[{\"Text\":\"one\",\"Category\":\"" + category.Id + "\"}],\"Files\":[{\"Path\":\"C:\\\\a.txt\",\"Category\":\"" + category.Id + "\"}],"
             + "\"ClipCategories\":[{\"Id\":\"" + category.Id + "\",\"Name\":\"工作\"}],\"FileCategories\":[{\"Id\":\"" + category.Id + "\",\"Name\":\"工作\"}]}"));
         check("Shelf data: a history saved with one category per entry reads into the list",
@@ -196,12 +197,12 @@ internal static class ShelfTests
             && ShelfLayout.For(560, 220, 80).ClipColumn == 180 && ShelfLayout.For(440, 140, 10).FileColumn == 170 && ShelfLayout.For(440, 140, 80).FileColumn == 440 - 28 - 24 - 180
             && ShelfLayout.ShareOf(300, 1000) == 30 && ShelfLayout.ShareOf(950, 1000) == 80 && ShelfLayout.ClampShare(double.NaN) == ShelfLayout.DefaultShare);
         var stacked = ShelfLayout.For(620, 220, 40, stacked: true);
-        check("Shelf layout: stacked, the cards reach out past the page's margins so that a column starts where it does side by side",
-            stacked.Stacked && stacked.FileColumn == stacked.ClipColumn && stacked.FileColumn == 620 - 2 * 20 - 50
-            && stacked is { Peek: 50, CardTop: 2, CardBottom: 8, CardPad: 9, CardSide: 10 } && stacked.CardSide + 1 + stacked.CardPad == stacked.Side
-            && ShelfLayout.For(440, 140, 40, stacked: true) is { FileColumn: 440 - 2 * 14 - 44, Peek: 44, CardTop: 2, CardBottom: 6, CardPad: 7, CardSide: 6 }
-            && ShelfLayout.For(860, 320, 40, stacked: true) is { FileColumn: 860 - 2 * 24 - 56, Peek: 56, CardTop: 2, CardBottom: 8, CardPad: 11, CardSide: 12 }
-            && ShelfLayout.For(620, 220) is { Stacked: false, Peek: 0, CardTop: 0, CardBottom: 0, CardPad: 0, CardSide: 0 });
+        check("Shelf layout: stacked reserves a sidebar protruding into the side margin plus hairline divider gaps",
+            stacked.Stacked && stacked.FileColumn == stacked.ClipColumn && stacked.FileColumn == 620 - 2 * 20 - 53
+            && stacked is { Peek: 53, Strip: 36, StripOutset: 8, StripGap: 12 }
+            && ShelfLayout.For(440, 140, 40, stacked: true) is { FileColumn: 440 - 2 * 14 - 47, Peek: 47, Strip: 32, StripOutset: 6, StripGap: 10 }
+            && ShelfLayout.For(860, 320, 40, stacked: true) is { FileColumn: 860 - 2 * 24 - 61, Peek: 61, Strip: 40, StripOutset: 8, StripGap: 14 }
+            && ShelfLayout.For(620, 220) is { Stacked: false, Peek: 0, Strip: 0, StripOutset: 0, StripGap: 0 });
         // One column only: it takes the whole room between the margins, and the page is never stacked.
         check("Shelf layout: one column alone fills the page and is never stacked",
             ShelfLayout.For(620, 220, 40, shown: ShelfShown.Clipboard) is { ClipColumn: 620 - 2 * 20, FileColumn: 0, Stacked: false }
@@ -268,10 +269,10 @@ internal static class ShelfTests
             new DeckSettings() is { ShelfClipView: ClipView.Single, ShelfFileView: FileView.Two } && oddViews is { ShelfClipView: ClipView.Single, ShelfFileView: FileView.Two }
             && chosenViews is { ShelfClipView: ClipView.Blocks, ShelfFileView: FileView.Row }
             && System.Text.Json.JsonSerializer.Deserialize<DeckSettings>("{}")! is { ShelfClipView: ClipView.Single, ShelfFileView: FileView.Two });
-        // Stacked, the card in front leaves the other's strip showing, and the other is that strip and what lies under the card in front.
-        check("Shelf deck: the card in front is the page less the strip, the other the strip and 12 more; the two trade widths",
-            ShelfDeck.Widths(ShelfSide.Clipboard, 580, 50) == (530, 62) && ShelfDeck.Widths(ShelfSide.Files, 580, 50) == (62, 530)
-            && ShelfDeck.Widths(ShelfSide.Files, 40, 50) == (0, 0));
+        check("Shelf deck: left and right divider positions mirror inside the content width",
+            ShelfDeck.Dividers(520, 36, 8, 12) == (40, 479)
+            && ShelfDeck.Dividers(412, 32, 6, 10) == (36, 375)
+            && ShelfDeck.Dividers(60, 36, 8, 12) == (40, 40));
         // A side strip shows what its height has room for under its name: the count goes first, then the icon.
         check("Shelf deck: a side strip too short for all its parts drops its count first, then its icon",
             ShelfDeck.StripParts(148, 19, 7, 16, 56, 15) == (true, true) && ShelfDeck.StripParts(84, 13, 5, 15, 50, 15) == (true, false)
@@ -466,7 +467,7 @@ internal static class ShelfTests
             files.Files.Single(f => f.Path == @"C:\a.pdf").Categories.SequenceEqual([pdfs.Id]) && files.Files.Single(f => f.Path == @"C:\b.txt").Categories.Count == 0);
 
         // Saved and read back, with the summary each row shows.
-        var read = ShelfData.Deserialize(data.Serialize());
+        var read = ShelfStorage.Deserialize(data.Serialize());
         var readRule = read.OwnCategories(ShelfSide.Clipboard).First().Rule!;
         check("Shelf rules: a rule is saved and read back",
             readRule.Conditions.Single().Values.SequenceEqual(["Link", "Image"]) && read.OwnCategories(ShelfSide.Clipboard).Last().Rule is null);

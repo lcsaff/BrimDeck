@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../readings/Palette/BrimDeck.ReadingColors.csproj" />
+    <Compile Remove="Model/**/*.cs" />
+    <ProjectReference Include="Model/BrimDeck.Devices.Model.csproj" />
+    <ProjectReference Include="../../src/BrimDeck.DesktopContracts/BrimDeck.DesktopContracts.csproj" />
+    <ProjectReference Include="../../src/BrimDeck.PluginContracts/BrimDeck.PluginContracts.csproj" />
+    <PackageReference Include="System.IO.Ports" Version="10.0.0" />
+    <Compile Include="../../src/BrimDeck/Native/ProcessSnapshot.cs" Link="Native/ProcessSnapshot.cs" />
+    <Compile Include="../readings/ReadingsDrawing.cs" Link="ReadingsDrawing.cs" />
+    <Compile Include="../../src/BrimDeck/Motion.cs" Link="Motion.cs" />
+    <Compile Include="../../src/BrimDeck/MonitorDraw.cs" Link="MonitorDraw.cs" />
+    <Compile Include="../../plugins/readings/MonitorThemeColors.cs" Link="MonitorThemeColors.cs" />
+    <Compile Include="../../src/BrimDeck/CompactLine.cs" Link="CompactLine.cs" />
+    <Compile Include="../../src/BrimDeck/SpokenPeer.cs" Link="SpokenPeer.cs" />
+  </ItemGroup>
+</Project>

@@ -10,6 +10,7 @@ static class ClipboardSyncTests
 {
     public static void Run(Action<string, bool> check)
     {
+        check("LAN, WeType and Doubao transports ship in the sync package", new[] { typeof(LanClipboardLink), typeof(WeTypeSyncClient), typeof(DoubaoSyncClient) }.All(t => t.Assembly.GetName().Name == "BrimDeck.Sync.Transport"));
         // A captured protocol timestamp, independent from this encoder.
         check("WeType timestamp protobuf fixture", WeTypeWire.Parse(Convert.FromHexString("0880d095ffbc31")).GetNumber(1) == 1700000000000);
         byte[] repeated = [9, 8, (byte)'a', (byte)'b', (byte)'c', 22, 3, 0];
@@ -136,7 +137,7 @@ static class ClipboardSyncTests
     private static async Task LanImagesAsync(Action<string, bool> check)
     {
         byte[] bytes = MakePng(2, 1, [0, 255, 0, 0, 128, 0, 255, 0, 255], metadata: true);
-        var png = LanPng.Validate(bytes);
+        var png = LanPngCodec.Validate(bytes);
         check("LAN validates PNG dimensions and strips metadata", png.Width == 2 && png.Height == 1 && png.Bytes.Length < bytes.Length);
         using var stream = new MemoryStream();
         await LanClipboardLink.WriteTextAsync(stream, "before image", default);
@@ -168,7 +169,7 @@ static class ClipboardSyncTests
         })
         {
             bool rejected = false;
-            try { LanPng.Validate(invalid); }
+            try { LanPngCodec.Validate(invalid); }
             catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException) { rejected = true; }
             check("LAN rejects invalid PNG " + name, rejected);
         }

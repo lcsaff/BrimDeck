@@ -20,12 +20,10 @@ internal sealed partial class Renderer
     private async Task AgendaScene()
     {
         const double scale = 2;
-        var folder = Path.Combine(Path.GetTempPath(), "BrimDeck.AgendaScene." + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
-        var center = Activator.CreateInstance(Type.GetType("BrimDeck.AgendaCenter, BrimDeck")!, Program.Any, null, [folder, Dispatcher.CurrentDispatcher], null)!;
-        Program.SetProperty(app, "Agenda", center);
+        var center = Program.GetProperty(app, "Agenda")!;
         for (int i = 0; i < 200 && Program.GetProperty(center, "ReadState") is null; i++) await Task.Delay(20);
         var book = (AgendaBook)Program.GetProperty(center, "Book")!;
+        book.Load(new AgendaData());
         var now = new DateTime(2026, 11, 22, 14, 20, 0);
         Program.SetProperty(_deck, "AgendaClock", (Func<DateTime>)(() => now));
         var ids = FillAgenda(book, now);
@@ -147,7 +145,7 @@ internal sealed partial class Renderer
         _deck.SetExpanded(false, true);
         _settings.Animations = animations; _settings.NoticesPage = notices; _settings.AgendaView = AgendaView.Events; _settings.AgendaBlocks = false;
         Refresh(); await Settle();
-        try { Directory.Delete(folder, true); } catch (IOException) { }
+
 
         // The form, put in place as a click would, without taking the keyboard.
         void Form(string title, DateTime start, DateTime end, string what, string submit, bool delete, bool startDay, AgendaRepeat repeat = AgendaRepeat.None)

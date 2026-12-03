@@ -252,7 +252,7 @@ internal sealed class ResizeGripLayer : FrameworkElement
     // The bar's edges on whole device pixels, its thickness kept the same in every direction.
     private Rect Snap(Rect bar)
     {
-        double ppd = MonitorDraw.PixelsPerDip(this);
+        double ppd = GripDrawing.PixelsPerDip(this);
         double Px(double dip) => Math.Round(dip * ppd) / ppd;
         double thick = Math.Max(1, Math.Round(HandleWidth * ppd)) / ppd;
         return bar.Width <= bar.Height
@@ -320,8 +320,8 @@ internal sealed class ResizeGripLayer : FrameworkElement
     {
         double opacity = Lit(_badge, now);
         if (opacity < .01 || _label.Length == 0) return;
-        double ppd = MonitorDraw.PixelsPerDip(this), size = _form == Form.Panel ? 12 : 11;
-        var text = MonitorDraw.Text(_label, size, Look.Primary, ppd, strong: true);
+        double ppd = GripDrawing.PixelsPerDip(this), size = _form == Form.Panel ? 12 : 11;
+        var text = GripDrawing.Text(_label, size, Look.Primary, ppd, strong: true);
         double width = Math.Ceiling(text.WidthIncludingTrailingWhitespace) + 16, height = Math.Ceiling(size * 1.7);
         // Turned upright, the chip takes its own width and height on the screen: its place is worked out with them swapped when
         // the frame turns them, and it is then turned about its centre.

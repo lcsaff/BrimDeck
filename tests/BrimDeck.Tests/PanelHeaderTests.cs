@@ -10,14 +10,14 @@ internal static class PanelHeaderTests
         foreach (var e in expected)
         {
             var c = MusicMetrics.At(e.Density);
-            var h = PanelHeader.Music(c);
+            var h = MusicMetrics.Header(c);
             check($"Music header at density {e.Density}: {e.Row} row, switch {e.Switch} at ({e.Side}, {e.Top}), right margin {e.Right}",
                 h.Row == e.Row && h.Row == c.Toolbar + c.Top && h.Height == e.Row && h.Side == e.Side && h.Side == c.Side
                 && h.SwitchHeight == e.Switch && h.ButtonHeight == e.Switch - 4 && h.SwitchTop == e.Top && h.RightMargin == e.Right
                 && h.SettingsHeight == e.Settings && h.RightMargin + PanelHeader.GearInset == c.Side);
         }
         check("The music body keeps its height: the header row replaces the toolbar and the top margin",
-            MusicLayout.Calculate(440, 200, true, true).BodyHeight == 200 - PanelHeader.Music(MusicMetrics.At(1)).Row - MusicMetrics.At(1).Bottom);
+            MusicLayout.Calculate(440, 200, true, true).BodyHeight == 200 - MusicMetrics.Header(MusicMetrics.At(1)).Row - MusicMetrics.At(1).Bottom);
 
         // Usage tiers: toolbar 40/36/36/32/28, content EdgeInset 6 + ColumnPad 20/14/10/10/8.
         var usage = new (double Row, double Side, double Header, double Switch, double Top, double Right, double Settings)[]
@@ -30,14 +30,14 @@ internal static class PanelHeaderTests
         }
 
         check("An odd row centres the controls in its even part", PanelHeader.For(37, 18) is { Row: 37, Height: 36, SwitchTop: 4 });
-        check("Every header value is a whole DIP for any density", Enumerable.Range(0, 301).Select(i => PanelHeader.Music(MusicMetrics.At(i / 100d)))
+        check("Every header value is a whole DIP for any density", Enumerable.Range(0, 301).Select(i => MusicMetrics.Header(MusicMetrics.At(i / 100d)))
             .All(h => new[] { h.Row, h.Height, h.Side, h.SwitchHeight, h.ButtonHeight, h.SwitchTop, h.RightMargin, h.SettingsHeight }.All(v => v == Math.Round(v)) && h.Height % 2 == 0));
         check("Bad input gives an empty row", PanelHeader.For(double.NaN, double.PositiveInfinity) is { Row: 0, Height: 0, SwitchTop: 0 });
         check("The inner buttons are concentric with the switch", PanelHeader.ButtonRadius == PanelHeader.SwitchRadius - PanelHeader.SwitchPadding);
 
         // A rounded top corner (R24, whenever the panel does not start at the monitor's top) never comes closer to the switch,
         // the gear or the settings button's hover background than the top edge does, and never clips them.
-        var headers = Enumerable.Range(0, 301).Select(i => PanelHeader.Music(MusicMetrics.At(i / 100d)))
+        var headers = Enumerable.Range(0, 301).Select(i => MusicMetrics.Header(MusicMetrics.At(i / 100d)))
             .Concat(usage.Select(e => PanelHeader.For(e.Row, e.Side))).Concat([PanelHeader.For(28, 20), PanelHeader.For(36, 14)]).ToList();
         bool Clear(PanelHeader h)
         {
@@ -64,7 +64,7 @@ internal static class PanelHeaderTests
 
         // Both the vertical and horizontal anchors belong to the shared toolbar, while each body keeps its own space.
         var usageHeaders = usage.Select(e => PanelHeader.For(e.Row, e.Side)).ToList();
-        var musicHeaders = Enumerable.Range(0, 301).Select(i => PanelHeader.Music(MusicMetrics.At(i / 100d))).ToList();
+        var musicHeaders = Enumerable.Range(0, 301).Select(i => MusicMetrics.Header(MusicMetrics.At(i / 100d))).ToList();
         static (double, double, double, double, double, double, double) Controls(PanelHeader h) =>
             (h.Height, h.SwitchHeight, h.ButtonHeight, h.SwitchTop, h.SettingsHeight, h.Side, h.RightMargin);
         check("With the usage page's controls, every music header puts the switch, the clock and the right group where the usage page does",
@@ -75,14 +75,14 @@ internal static class PanelHeaderTests
         {
             var panel = PanelHeader.ForPanel(height); // Monitor and devices use these body dimensions.
             var shelf = PanelHeader.For(PanelHeader.ToolbarFor(height), ShelfLayout.For(width, height).Side);
-            var music = PanelHeader.Music(MusicMetrics.At(MusicLayout.DensityFor(width, height)));
+            var music = MusicMetrics.Header(MusicMetrics.At(MusicLayout.DensityFor(width, height)));
             foreach (var shared in usageHeaders.Append(panel))
                 check($"Equal {width}x{height} pages share the toolbar ({shared.Height}, {shared.Side}) and keep their body bounds",
                     new[] { panel, shelf, music }.All(page => page.WithControlsOf(shared) is var applied
                         && Controls(applied) == Controls(shared) && applied.Row == page.Row && applied.ContentSide == page.ContentSide));
         }
         var user = PanelHeader.For(32, 16);
-        var userMusic = PanelHeader.Music(MusicMetrics.At(1)).WithControlsOf(user);
+        var userMusic = MusicMetrics.Header(MusicMetrics.At(1)).WithControlsOf(user);
         check("Floating, both pages' switches sit 10 DIPs below the edge (4 hanging)",
             userMusic.SwitchTop + CollapsedLimits.FloatingHeaderExtra == 10 && user.SwitchTop + CollapsedLimits.FloatingHeaderExtra == 10 && userMusic.SwitchTop == 4);
         var mixed = usageHeaders.SelectMany(u => musicHeaders.Select(m => m.WithControlsOf(u))).ToList();

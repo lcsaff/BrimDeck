@@ -17,7 +17,7 @@ public partial class App
         SystemEvents.PowerModeChanged += PowerModeChanged;
         Updates.Changed += UpdateNoticeChanged;
         _updateEvents = true;
-        _noticeVersion = Updates.NoticeVersion; _notesNotice = Updates.UpdatedFrom is not null; foreach (var deck in Decks) deck.UpdateNotice();
+        _noticeVersion = Updates.NoticeVersion; _notesNotice = Updates.UpdatedFrom is not null; foreach (var panel in _registeredPanels.Values) panel.RefreshUpdateBadge();
     }
 
     private void StopBackgroundUpdates()
@@ -52,7 +52,7 @@ public partial class App
 
     private void PowerModeChanged(object? sender, PowerModeChangedEventArgs e)
     {
-        if (e.Mode == PowerModes.Resume) Dispatcher.BeginInvoke(() => { CheckUpdatesIfDue(); WeatherLive.Wake(); });
+        if (e.Mode == PowerModes.Resume) Dispatcher.BeginInvoke(() => { CheckUpdatesIfDue(); NotifyDesktopPlugins(DesktopContracts.DesktopChange.Resume); });
     }
 
     // Download progress also raises Changed; the panel is touched only when the marked version or the update's notes notice changes.
@@ -60,6 +60,6 @@ public partial class App
     {
         if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(UpdateNoticeChanged); return; }
         if (Updates.NoticeVersion == _noticeVersion && Updates.UpdatedFrom is not null == _notesNotice) return;
-        _noticeVersion = Updates.NoticeVersion; _notesNotice = Updates.UpdatedFrom is not null; foreach (var deck in Decks) deck.UpdateNotice();
+        _noticeVersion = Updates.NoticeVersion; _notesNotice = Updates.UpdatedFrom is not null; foreach (var panel in _registeredPanels.Values) panel.RefreshUpdateBadge();
     }
 }

@@ -22,8 +22,7 @@ internal sealed partial class Renderer
         _settings.Animations = false;
         var notices = Activator.CreateInstance(Type.GetType("BrimDeck.NoticeCenter, BrimDeck")!, Program.Any, null, [app], null)!;
         Program.SetProperty(app, "Notices", notices);
-        var agents = Activator.CreateInstance(Type.GetType("BrimDeck.AgentCenter, BrimDeck")!, Program.Any, null, [notices], null)!;
-        Program.SetProperty(app, "Agents", agents);
+        var agents = FixtureAgent();
         string lang = _english ? "en" : "zh";
         foreach (var (theme, name) in new[] { (SettingsTheme.Light, "light"), (SettingsTheme.Dark, "dark") })
         {

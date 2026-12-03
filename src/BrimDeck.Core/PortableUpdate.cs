@@ -16,6 +16,7 @@ namespace BrimDeck.Core;
 // be replaced, the old files are restored, FailureFile records why, and the old version starts again.
 public static class PortableUpdate
 {
+    public const string CoreMarker = "BrimDeck.core";
     public const string ListFile = "BrimDeck.portable";
     public const string FailureFile = "restart-failure.txt";
     public const string Declined = "declined";
@@ -55,6 +56,25 @@ public static class PortableUpdate
         }
         if (!files.Contains(ListFile, StringComparer.OrdinalIgnoreCase)) files.Add(ListFile);
         return files;
+    }
+
+    // Only listed files are copied by the update helper. Keep the host-only edition and
+    // refresh the exact package sources required by the user's installed selection.
+    public static void SelectPackageSources(string staging, IReadOnlySet<string> installed)
+    {
+        const string fullOnly = "BrimDeck.full-only";
+        string inventory = Path.Combine(staging, fullOnly);
+        var excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { fullOnly };
+        if (File.Exists(inventory)) excluded.UnionWith(File.ReadLines(inventory));
+        var files = Files(staging).Where(file =>
+        {
+            if (excluded.Contains(file)) return false;
+            var parts = file.Split(Path.DirectorySeparatorChar);
+            return parts.Length < 3 || !parts[0].Equals("plugins", StringComparison.OrdinalIgnoreCase)
+                || installed.Contains(parts[1]);
+        }).Append(CoreMarker).Distinct(StringComparer.OrdinalIgnoreCase);
+        File.WriteAllText(Path.Combine(staging, CoreMarker), "");
+        File.WriteAllLines(Path.Combine(staging, ListFile), files.ToArray());
     }
 
     public static bool CanWrite(string directory)

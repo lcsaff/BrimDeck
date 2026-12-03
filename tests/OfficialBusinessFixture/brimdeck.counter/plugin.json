@@ -1,0 +1,6 @@
+{
+  "id": "brimdeck.counter", "version": "1.0.0", "minHostVersion": "1.4.0", "maxHostVersion": "1.4.0",
+  "entryAssembly": "BrimDeck.Counter.dll", "entryType": "Counter",
+  "contributionIds": ["counter.page", "counter.compact", "counter.indicator", "counter.settings", "counter.inspect", "counter.hotkey", "counter.worker"],
+  "dependencies": []
+}

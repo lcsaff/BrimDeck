@@ -1,0 +1,16 @@
+{
+  "id": "brimdeck.music",
+  "name": "音乐与歌词",
+  "nameEn": "Music and lyrics",
+  "version": "1.0.0",
+  "settingsAliases": {"legacy:5":"brimdeck.music.settings","legacy:6":"brimdeck.music.settings","legacy:15":"brimdeck.music.settings"},
+  "dataPaths": ["apple-music-lyrics.json"],
+  "minHostVersion": "1.4.0",
+  "maxHostVersion": "1.4.0",
+  "entryAssembly": "BrimDeck.Music.dll",
+  "privateFiles": ["BrimDeck.Music.Model.dll", "NAudio.Core.dll", "NAudio.Wasapi.dll", "runtimes/win/lib/net10.0/System.Management.dll"],
+  "releaseFiles": ["helpers/BrimDeck.Music.Setup.exe"],
+  "entryType": "BrimDeck.Music.MusicPlugin",
+  "contributionIds": ["brimdeck.music.page","brimdeck.music.compact","brimdeck.music.equalizer","brimdeck.music.indicator","brimdeck.music.settings","brimdeck.music.sessions"],
+  "dependencies": []
+}

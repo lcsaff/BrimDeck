@@ -11,26 +11,14 @@ public partial class MainWindow
     private string _syncSpin = "";
     // The countdown ring shows how far the automatic cycle has run. It is redrawn once a second, and only while the
     // usage page is on screen: an endlessly rotating icon made the layered panel recompose every frame.
-    private DateTime _syncCycleStart = DateTime.UtcNow;
     private PromptTimer? _syncRingTimer;
     private bool _syncCountdown;
-    internal bool AutomaticSyncEnabled => _app.QuotaWantedAnywhere && Settings.UsageAutoSync;
+    internal bool AutomaticSyncEnabled => _app.Usage != null && _app.QuotaWantedAnywhere && Settings.UsageAutoSync;
     // The panel that reads the data; the panels of other monitors show its sync state.
     private MainWindow Lead => _lead ?? this;
     private bool Refreshing => Lead._refreshing;
 
-    private void ApplySyncSchedule()
-    {
-        if (_lead is null && IsLoaded && AutomaticSyncEnabled) { if (!_refresh.IsEnabled) { _refresh.Start(); _syncCycleStart = DateTime.UtcNow; } }
-        else _refresh.Stop();
-    }
-
-    // A read that just finished starts the next full cycle, so the ring always runs from empty to a real sync.
-    private void RestartSyncCycle()
-    {
-        if (_refresh.IsEnabled) { _refresh.Stop(); _refresh.Start(); }
-        _syncCycleStart = DateTime.UtcNow;
-    }
+    private void ApplySyncSchedule() => _app.UsagePlugin?.UpdateSchedule();
 
     internal Task RefreshAutomaticallyAsync(bool queueIfBusy = false, bool backgroundCompletion = false)
         => AutomaticSyncEnabled ? RefreshAsync(queueIfBusy, backgroundCompletion) : Task.CompletedTask;
@@ -75,7 +63,7 @@ public partial class MainWindow
         AutomationProperties.SetName(SyncButton, _details ? tip : Settings.UsageAutoSync ? Loc.T("关闭自动同步", "Turn off automatic sync") : Loc.T("开启自动同步", "Turn on automatic sync"));
 
         bool onScreen = _expanded && IsUsagePage && Settings.UsagePage && !IsSuppressed;
-        _syncCountdown = !_details && Settings.UsageAutoSync && Lead._refresh.IsEnabled;
+        _syncCountdown = !_details && AutomaticSyncEnabled;
         SyncTrack.Visibility = SyncProgress.Visibility = _syncCountdown ? Visibility.Visible : Visibility.Collapsed;
         // Inside the ring the arrows shrink to 13 DIP; the stroke stays 1.24 DIP like the standalone icon. The arrows keep the ring's
         // 24 DIP box and are scaled about its centre: a smaller box centred by layout starts at (24 - 13) / 2 = 5.5 DIP, and layout
@@ -105,7 +93,7 @@ public partial class MainWindow
     private void UpdateSyncRing()
     {
         if (!_syncCountdown) { SyncProgress.Data = null; return; }
-        double fraction = Refreshing ? 1 : Math.Clamp((DateTime.UtcNow - Lead._syncCycleStart).TotalSeconds / Lead._refresh.Interval.TotalSeconds, 0, 1);
+        double fraction = Refreshing ? 1 : Math.Clamp((DateTime.UtcNow - (_app.UsagePlugin?.CycleStarted ?? DateTime.UtcNow)).TotalSeconds / 60, 0, 1);
         SyncProgress.Data = RingArc(fraction);
     }
 

@@ -12,6 +12,9 @@ public partial class App
     private readonly Dictionary<HotkeyKind, HotkeyStatus> _hotkeyStatus = Enum.GetValues<HotkeyKind>().ToDictionary(kind => kind, _ => HotkeyStatus.Unset);
     private Dictionary<HotkeyKind, string> _hotkeyTexts = [];
     private int _hotkeySuspensions;
+    private readonly Dictionary<string, HotkeyStatus> _pluginHotkeyStatus = [];
+    internal Action<string>? PageOpenTiming { get; set; }
+    internal HotkeyStatus PluginHotkeyStatus(string id) => _pluginHotkeyStatus.GetValueOrDefault(id, HotkeyStatus.Unset);
 
     // Raised on the UI thread after the hotkeys are registered again, with any status change.
     public event EventHandler? HotkeysChanged;
@@ -25,12 +28,21 @@ public partial class App
     // status the combinations will have again.
     public HotkeyStatus StatusOf(HotkeyKind kind) => _hotkeyStatus[kind];
 
+    internal string? PluginGesture(PluginHost.RegisteredContribution entry)
+    {
+        if (entry.Contribution.GestureSetting is not { } field) return entry.Contribution.Gesture;
+        return PluginSettings.ReadField(Settings, entry.PluginId, null, field) is System.Text.Json.Nodes.JsonValue value
+            && value.TryGetValue<string>(out var gesture) ? gesture : null;
+    }
+
     // Creates the registrar and registers the saved hotkeys. Call once the main panel exists.
     internal void InitializeHotkeys()
     {
         if (_hotkeys is not null) return;
         _hotkeys = new GlobalHotkeys();
+        _hotkeys.PluginPressed += id => { if (!Exiting && Plugins is { } runtime) _ = runtime.ExecuteAsync(id); };
         _hotkeys.Pressed += HotkeyPressed; _hotkeys.WatchedKeyDown += HoldKeyDown;
+        _hotkeyTexts.Clear();
         ApplyHotkeys();
     }
 
@@ -39,11 +51,13 @@ public partial class App
     // The notices hotkey is registered only while dynamic notices are on.
     public void ApplyHotkeys()
     {
-        var texts = Enum.GetValues<HotkeyKind>().ToDictionary(kind => kind, kind => kind == HotkeyKind.Notices && !Settings.NoticesEnabled ? "" : Settings.Hotkey(kind));
+        var texts = Enum.GetValues<HotkeyKind>().ToDictionary(kind => kind, kind =>
+            kind is HotkeyKind.Refresh or HotkeyKind.Notices ? "" : Settings.Hotkey(kind));
         bool unchanged = texts.All(pair => _hotkeyTexts.TryGetValue(pair.Key, out var text) && text == pair.Value)
             && _hotkeyStatus.Values.All(status => status is HotkeyStatus.Active or HotkeyStatus.Unset);
         _hotkeyTexts = texts;
-        if (unchanged && _hotkeySuspensions == 0 && _hotkeys is not null) return;
+        if (_hotkeySuspensions > 0) return;
+        if (unchanged && _hotkeys is not null) { RegisterPluginHotkeys(); return; }
         RegisterHotkeys();
     }
 
@@ -53,6 +67,7 @@ public partial class App
     {
         if (_hotkeySuspensions++ > 0 || _hotkeys is null) return;
         foreach (var kind in Enum.GetValues<HotkeyKind>()) _hotkeys.Unregister(kind);
+        _hotkeys.UnregisterPlugins();
         StopHoldClickThrough();
     }
 
@@ -74,8 +89,9 @@ public partial class App
     public void SetUserHidden(bool hidden)
     {
         if (UserHidden == hidden) return;
+        EndSettingsPanelPreview();
         UserHidden = hidden;
-        foreach (var deck in Decks.ToList()) deck.UserHiddenChanged();
+        foreach (var panel in _registeredPanels.Values) panel.SetSuppressed(hidden || RuleHidesAll);
         UserHiddenChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -87,7 +103,6 @@ public partial class App
         // The user's choice stays when a rule that turned it on stops holding.
         settings.ClickThroughByRule = false;
         UpdateSettings(settings);
-        _settingsWindow?.ClickThroughChanged();
     }
 
     // Turns the collapsed style to the next one, in the order of CompactStyle: notch, capsule, line, then the notch again.
@@ -97,7 +112,6 @@ public partial class App
         var styles = Enum.GetValues<CompactStyle>();
         settings.Style = styles[(Array.IndexOf(styles, settings.Style) + 1) % styles.Length];
         UpdateSettings(settings);
-        _settingsWindow?.CompactStyleChanged();
     }
 
     // Turns the notch or the capsule into the line, or the line back into the notch or capsule last chosen (DeckSettings.ShapeStyle).
@@ -106,66 +120,44 @@ public partial class App
         var settings = Settings.Copy();
         settings.Style = settings.Style == CompactStyle.Line ? settings.ShapeStyle : CompactStyle.Line;
         UpdateSettings(settings);
-        _settingsWindow?.CompactStyleChanged();
     }
 
-    // Opens the settings window, or closes it when it is open and not minimized.
     private void ToggleSettingsFromHotkey()
     {
-        if (_settingsWindow is { WindowState: not System.Windows.WindowState.Minimized } open) open.Close();
+        if (_settingsWindow is { WindowState: not System.Windows.WindowState.Minimized } open && _manager?.IsActive != true) open.Close();
         else OpenSettings();
     }
 
-    // The panel the hotkeys act on when none is open: the one on the monitor under the pointer, or the main panel.
-    private MainWindow DeckUnderPointer()
+    private RegisteredPanelWindow? HotkeyPanel()
     {
         var monitor = GlobalHotkeys.CursorMonitor();
-        return Decks.FirstOrDefault(deck => deck.HotkeyMonitor == monitor) ?? Deck;
+        return _registeredPanels.Values.FirstOrDefault(panel => panel.IsVisible && panel.Expanded)
+            ?? _registeredPanels.Values.FirstOrDefault(panel => panel.Monitor == monitor)
+            ?? MainWindow as RegisteredPanelWindow;
     }
 
-    // Opens the panel on the monitor under the pointer, or closes the one that is open.
     public void ToggleExpandFromHotkey()
     {
-        if (Decks.FirstOrDefault(deck => deck.IsOpenForHotkey) is { } open) { open.CollapseFromHotkey(); return; }
-        DeckUnderPointer().OpenFromHotkey();
+        if (HotkeyPanel() is { } panel)
+        {
+            if (panel.Expanded) panel.SetExpanded(false); else panel.OpenFromHotkey();
+            panel.TakeHotkeyKeyboard();
+        }
     }
 
-    // The page hotkeys: the shown page at this place in the page switch. An open panel turns to it, or closes when it already
-    // shows it; otherwise the panel under the pointer opens on it.
     public void OpenPageFromHotkey(int place)
     {
-        // Counted in the page switch of the panel it acts on, whose profile may show other pages.
-        var target = Decks.FirstOrDefault(deck => deck.IsOpenForHotkey) ?? DeckUnderPointer();
-        var pages = DeckPages.Visible(target.PanelSettings);
-        if (place < 0 || place >= pages.Count) return;
-        var page = pages[place];
-        if (target.IsOpenForHotkey)
-        {
-            if (target.CurrentPage == page) target.CollapseFromHotkey(); else target.SelectPage(page);
-            return;
-        }
-        target.OpenFromHotkey(page);
+        PageOpenTiming?.Invoke("dispatch");
+        if (HotkeyPanel() is { } panel) panel.OpenPageAt(place);
     }
 
-    // A notice on screen opens its details for the keyboard; otherwise the panel under the pointer opens on the notice history.
-    private void NoticesFromHotkey()
-    {
-        if (!Settings.NoticesEnabled) return;
-        foreach (var deck in Decks) if (deck.NoticeKeyboard()) return;
-        DeckUnderPointer().OpenNoticesPage();
-    }
-
-    // Resizes the open panel, or the collapsed surface on the monitor under the pointer (KeyboardResize).
-    public void ResizeFromHotkey(int arrow)
-    {
-        var target = Decks.FirstOrDefault(deck => deck.IsOpenForHotkey) ?? DeckUnderPointer();
-        target.ResizeFromKeyboard(KeyboardResize.Of(arrow));
-    }
+    public void ResizeFromHotkey(int arrow) => HotkeyPanel()?.ResizeFromKeyboard(KeyboardResize.Of(arrow));
 
     private void RegisterHotkeys()
     {
         // Everything is released first, so a combination one hotkey gives up is free for another this time round.
         foreach (var kind in Enum.GetValues<HotkeyKind>()) _hotkeys?.Unregister(kind);
+        _hotkeys?.UnregisterPlugins();
         StopHoldClickThrough(); _holdVk = 0;
         var plans = HotkeyText.Plan(kind => _hotkeyTexts.GetValueOrDefault(kind), HotkeyGesture.IsKeyName);
         foreach (var kind in HotkeyText.Priority)
@@ -173,7 +165,24 @@ public partial class App
             var (status, text) = plans[kind];
             _hotkeyStatus[kind] = status ?? (HotkeyText.IsArrows(kind) ? RegisterArrows(kind, text) : Register(kind, text, 0, repeat: false));
         }
+        RegisterPluginHotkeys();
         HotkeysChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void RegisterPluginHotkeys()
+    {
+        if (_hotkeys is null || _hotkeySuspensions > 0 || Plugins is null) return;
+        _hotkeys.UnregisterPlugins();
+        _pluginHotkeyStatus.Clear();
+        foreach (var entry in Plugins.Contributions)
+        {
+            var item = entry.Contribution;
+            if (item.Kind != PluginContracts.ContributionKind.Hotkey || PluginGesture(entry) is not { Length: > 0 } gesture ||
+                Plugins.GetProvider<DesktopContracts.IDesktopCommandState>(item.Id, entry.Activation)?.CanExecute(item.Id) == false) continue;
+            _pluginHotkeyStatus[item.Id] = HotkeyGesture.TryParse(gesture, out var modifiers, out var key)
+                && HotkeyGesture.ToNative(modifiers, key, out uint flags, out uint vk)
+                ? _hotkeys.RegisterPlugin(item.Id, flags, vk) : HotkeyStatus.Invalid;
+        }
     }
 
     private HotkeyStatus Register(HotkeyKind kind, string text, int slot, bool repeat)
@@ -211,16 +220,14 @@ public partial class App
             case HotkeyKind.Hide: ToggleHidden(); break;
             case HotkeyKind.Expand: ToggleExpandFromHotkey(); break;
             case HotkeyKind.Resize: ResizeFromHotkey(slot); break;
-            case HotkeyKind.Move: DeckUnderPointer().MoveFromKeyboard(slot); break;
+            case HotkeyKind.Move: HotkeyPanel()?.MoveFromKeyboard(slot); break;
             case HotkeyKind.ClickThrough: ToggleClickThrough(); break;
             case HotkeyKind.HoldClickThrough: BeginHoldPassThrough(); break;
             case HotkeyKind.OpenSettings: ToggleSettingsFromHotkey(); break;
             case >= HotkeyKind.Page1 and <= HotkeyKind.Page10: OpenPageFromHotkey(kind - HotkeyKind.Page1); break;
-            case HotkeyKind.Refresh: Deck.SyncNow(); break;
             case HotkeyKind.CycleStyle: CycleCompactStyle(); break;
             case HotkeyKind.LineStyle: ToggleLineStyle(); break;
             case HotkeyKind.NextProfile: NextProfile(); break;
-            case HotkeyKind.Notices: NoticesFromHotkey(); break;
         }
     }
 }

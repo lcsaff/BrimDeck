@@ -13,7 +13,7 @@ static class TextClarityTests
     };
 
     // What gives a window's root TextClarity: the frame of an ordinary window, or the property set in code or in XAML.
-    private const string Marked = @"SettingsChrome\.Apply\(|TextClarity\.SetClearType\(|TextClarity\.ClearType=""True""";
+    private const string Marked = @"SettingsChrome\.Apply\(|\.ApplyAppearance\(this,|TextClarity\.SetClearType\(|TextClarity\.ClearType=""True""";
 
     public static void Run(Action<string, bool> check)
     {
@@ -21,15 +21,23 @@ static class TextClarityTests
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "BrimDeck.sln"))) root = root.Parent;
         if (root is null) { check("Text clarity: the source tree is found", false); return; }
         string sep = Path.DirectorySeparatorChar.ToString();
-        var files = Directory.EnumerateFiles(Path.Combine(root.FullName, "src", "BrimDeck"), "*.*", SearchOption.AllDirectories)
+        var directories = new[] { Path.Combine(root.FullName, "src", "BrimDeck"), Path.Combine(root.FullName, "plugins") };
+        var files = directories.SelectMany(directory => Directory.EnumerateFiles(directory, "*.*", SearchOption.AllDirectories))
             .Where(file => file.EndsWith(".cs") || file.EndsWith(".xaml"))
             .Where(file => !file.Contains(sep + "obj" + sep) && !file.Contains(sep + "bin" + sep))
-            .ToDictionary(file => Path.GetFileName(file), File.ReadAllText);
+            .Select(file => KeyValuePair.Create(Path.GetFileName(file), File.ReadAllText(file))).ToList();
 
         var hinted = files.Where(file => file.Key != "TextClarity.cs" && Regex.IsMatch(file.Value, @"ClearTypeHint\s*\(|ClearTypeHint\s*=|\.ClearTypeHint\b"))
             .Select(file => file.Key).ToList();
         check("Text clarity: no element sets the ClearType hint itself; TextClarity gives it to a whole tree" + (hinted.Count > 0
             ? $" ({string.Join(", ", hinted)}: set TextClarity.ClearType on the window's root; a pop-up needs nothing)" : ""), hinted.Count == 0);
+
+        check("Text clarity: plugin dialogs receive the ordinary window chrome",
+            files.Any(file => file.Key == "DesktopDialogServices.cs" && file.Value.Contains("SettingsChrome.Apply(window)")));
+
+        check("Text clarity: registered form and view dialogs receive host chrome",
+            files.Any(file => file.Key == "SettingsWindow.Modular.cs" && file.Value.Contains("ShowDialog(Window dialog)") && Regex.IsMatch(file.Value, Marked))
+            && files.Any(file => file.Key == "RegistrationViews.cs" && file.Value.Contains("ShowViewDialog(") && Regex.IsMatch(file.Value, Marked)));
 
         // Every window: a class of a window (its files, and its XAML), and the windows a file makes in code, each of which must be
         // marked there.
@@ -45,7 +53,17 @@ static class TextClarityTests
                 if (!marked && !WithoutText.ContainsKey(name)) unset.Add(name);
             }
             int made = Regex.Matches(text, @"\bnew\s+Window\s*\{").Count;
-            if (made > Regex.Matches(text, Marked).Count) unset.Add(file);
+            // A package's form may create its windows in one partial file and send them through
+            // the containing form's IDesktopSettingsControls adapter in another. That route is
+            // skinned by the two host implementations asserted above; plain ShowDialog alone
+            // does not qualify as a clarity marker.
+            if (made > Regex.Matches(text, Marked).Count)
+            {
+                var owners=Regex.Matches(text,@"\bclass\s+(\w+)").Select(match=>match.Groups[1].Value).ToArray();
+                bool routed=files.Any(part=>Regex.IsMatch(part.Value,@"\b(?:ui|_controls|Controls)\.ShowDialog\(")
+                    && owners.Any(owner=>Regex.IsMatch(part.Value,@"\bclass\s+"+Regex.Escape(owner)+@"\b")));
+                if(!routed)unset.Add(file);
+            }
         }
         check("Text clarity: the windows are found", classes.Contains("MainWindow") && classes.Contains("SettingsWindow") && classes.Contains("IslandNotice"));
         check("Text clarity: every window gives its text ClearType through TextClarity" + (unset.Count > 0

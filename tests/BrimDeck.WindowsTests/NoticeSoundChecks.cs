@@ -150,7 +150,7 @@ internal static class NoticeSoundChecks
     private static void Device(Action<string, bool> check, string folder)
     {
         var failures = new List<Exception>();
-        string flash = Directory.CreateDirectory(NoticeSounds.GroupFolder(folder, NoticeSoundKind.Short)).FullName;
+        string flash = Directory.CreateDirectory(NoticeSoundFiles.GroupFolder(folder, NoticeSoundKind.Short)).FullName;
         File.Copy(Ramp(folder, "device.wav", 44100, 2, 44100), Path.Combine(flash, "bell.wav"));
         using var player = new NoticeSoundPlayer(() => folder, () => 1, error => { lock (failures) failures.Add(error); });
         player.Once(NoticeSounds.DefaultShort);
@@ -162,10 +162,10 @@ internal static class NoticeSoundChecks
         player.Once("ding");
         player.Loop(null);
         Thread.Sleep(600);
-        player.Once(NoticeSounds.ForFile(NoticeSoundKind.Short, "bell.wav"));
+        player.Once(NoticeSoundFiles.ForFile(NoticeSoundKind.Short, "bell.wav"));
         Thread.Sleep(1600);
         // A file that is gone plays the default instead, and says so.
-        player.Loop(NoticeSounds.ForFile(NoticeSoundKind.Loop, "gone.mp3"));
+        player.Loop(NoticeSoundFiles.ForFile(NoticeSoundKind.Loop, "gone.mp3"));
         Thread.Sleep(700);
         player.Loop(null);
         Thread.Sleep(500);

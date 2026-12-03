@@ -212,19 +212,7 @@ internal sealed class NoticeIcons(System.Windows.Threading.Dispatcher dispatcher
 
     // Removes the icons kept in a notices folder (keeping notices switched off, or the folder changed). Only files named as
     // StoredPath names them are touched; the icons folder goes too once it is empty.
-    public static void DeleteStored(string folder)
-    {
-        var icons = Path.Combine(folder, "icons");
-        try
-        {
-            // Not through a link: it would lead to a folder BrimDeck did not fill.
-            if (!Directory.Exists(icons) || NoticeHistory.Linked(icons)) return;
-            foreach (var file in Directory.EnumerateFiles(icons, "*.png"))
-                if (Path.GetFileNameWithoutExtension(file) is { Length: 24 } name && name.All(Uri.IsHexDigit)) File.Delete(file);
-            if (!Directory.EnumerateFileSystemEntries(icons).Any()) Directory.Delete(icons);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-    }
+
 
     // Written to a new file of a random name, then moved into place (sec-M1): a file or link someone placed at the predictable
     // name is replaced, never written through, and the icons folder must not be a link either. The time of last writing marks

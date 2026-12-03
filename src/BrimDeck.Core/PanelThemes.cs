@@ -25,7 +25,7 @@ public sealed record PanelThemeInfo(string Id, PanelThemeKind Kind, PanelThemeFi
 internal sealed partial class PanelThemeJson : JsonSerializerContext;
 
 // The panel's color theme: the collapsed notch, capsule and indicator, the quota notice and the expanded panel with its pop-ups.
-// A theme is a JSON file in the format of PanelThemeFile. The built-in themes are such files embedded in this assembly
+// A theme is a JSON file in the format of PanelThemeFile. The two base themes are embedded in this assembly
 // (Themes/*.json); themes the user adds are files in the data folder's "themes" folder (PanelThemes.Files.cs). Every theme names
 // a base theme and sets only what it changes, so a file of a few colors is a complete theme. Readability does not depend on the
 // theme: a resolved palette is held to the contrast minimums of Tokens, and any color that misses one is moved, along its own
@@ -106,13 +106,6 @@ public static partial class PanelThemes
     ];
     // Applications keyed by the names the "apps" object uses. Sources entered by hand share "manual".
     public static readonly IReadOnlyList<string> AppKeys = ["claude", "codex", "antigravity", "cursor", "zcode", "dsh", "grokBot", "kimi", "opencode", "codeagent", "commandcode", "workbuddy", "mimo", "qoder", "qwenwork", "trae", "doubao", "volcengine", "manual", "other", "warning", "critical"];
-    public static string AppKey(ProviderId id) => id switch
-    {
-        ProviderId.Claude => "claude", ProviderId.Codex => "codex", ProviderId.Antigravity => "antigravity", ProviderId.Cursor => "cursor",
-        ProviderId.ZCode => "zcode", ProviderId.Dsh => "dsh", ProviderId.GrokBot => "grokBot", ProviderId.Kimi => "kimi", ProviderId.OpenCode => "opencode", ProviderId.CodeAgent => "codeagent", ProviderId.CommandCode => "commandcode", ProviderId.WorkBuddy or ProviderId.WorkBuddyAi => "workbuddy", ProviderId.MiMo or ProviderId.MiMoLinked => "mimo", ProviderId.Qoder or ProviderId.QoderCn => "qoder", ProviderId.QwenWorkCn or ProviderId.QwenWork => "qwenwork", ProviderId.Trae or ProviderId.TraeCn => "trae", ProviderId.Doubao or ProviderId.Dola => "doubao", ProviderId.VolcengineArk or ProviderId.BytePlusArk => "volcengine",
-        ProviderId.GlmChina or ProviderId.GlmGlobal or ProviderId.MiMoApi or ProviderId.MiMoTokenPlan or ProviderId.Qianwen or ProviderId.QwenCloud or ProviderId.DeepSeek or ProviderId.KimiApi or ProviderId.KimiPlatform or ProviderId.OpenCodeGo or ProviderId.CommandCodeApi or ProviderId.OpenRouter or ProviderId.NewApi or ProviderId.Sub2Api or ProviderId.Custom => "manual",
-        _ => "other"
-    };
 
     // Source-generated metadata, so the first theme read at startup does not build it by reflection.
     private static readonly JsonSerializerOptions Json = new()
@@ -135,32 +128,40 @@ public static partial class PanelThemes
         return file;
     }
 
-    // Built-in themes are read on demand: startup reads only the chosen theme and its base themes. The id of each is its resource
-    // name, which a test keeps equal to the id inside the file.
-    private const string ThemeResources = ".Themes.";
-    // Dark and light first, then the ported editor themes, then BrimDeck's own extensions with the custom demo last.
-    private static readonly string[] BuiltInOrder = [Dark, Light, "one-dark-pro", "github-dark", "github-light", "dracula", "night-owl", IslandHoliday, IslandHoliday2, PixelBlocks, Demo];
-    private static (string Id, string Resource)[]? _builtInIndex;
-    private static (string Id, string Resource)[] BuiltInIndex => _builtInIndex ??= [.. typeof(PanelThemes).Assembly.GetManifestResourceNames()
-        .Where(name => name.Contains(ThemeResources, StringComparison.Ordinal) && name.EndsWith(".json", StringComparison.Ordinal))
-        .Select(name => (Id: NormalizeId(name[(name.IndexOf(ThemeResources, StringComparison.Ordinal) + ThemeResources.Length)..^".json".Length]), Resource: name))
-        .OrderBy(entry => Array.IndexOf(BuiltInOrder, entry.Id) is var i and >= 0 ? i : int.MaxValue).ThenBy(entry => entry.Id, StringComparer.Ordinal)];
-    private static readonly Dictionary<string, PanelThemeInfo> ParsedBuiltIns = new(StringComparer.Ordinal);
-    public static bool IsBuiltIn(string id) => BuiltInIndex.Any(entry => entry.Id == id);
+    private static readonly string[] BaseIds = [Dark, Light];
+    private static readonly Dictionary<string, PanelThemeInfo> Basic = new(StringComparer.Ordinal);
+    private static Dictionary<string, PanelThemeInfo> _extensions = new(StringComparer.Ordinal);
+
+    public static void UseContributions(IReadOnlyDictionary<string, string> themes)
+    {
+        var available = new Dictionary<string, PanelThemeInfo>(StringComparer.Ordinal);
+        foreach (var (id, json) in themes)
+        {
+            if (id is Dark or Light or SystemId || id.Length == 0 || NormalizeId(id) != id) continue;
+            try
+            {
+                var file = Parse(json);
+                if (file.Id == id) available.Add(id, new PanelThemeInfo(id, PanelThemeKind.Extension, file, null, null));
+            }
+            catch (JsonException) { }
+        }
+        _extensions = available;
+        foreach (var theme in available.Values.ToArray())
+            if (FileProblem(theme.File, theme.Id) is not null) available.Remove(theme.Id);
+        _builtIns = null;
+    }
+
+    private static IEnumerable<string> ThemeIds => BaseIds.Concat(_extensions.Keys);
+    public static bool IsBuiltIn(string id) => id is Dark or Light || _extensions.ContainsKey(id);
     public static PanelThemeInfo? BuiltIn(string id)
     {
-        if (ParsedBuiltIns.TryGetValue(id, out var known)) return known;
-        foreach (var (key, resource) in BuiltInIndex)
-        {
-            if (key != id) continue;
-            // The demo theme sits with the extensions, so the custom section holds only the user's own themes.
-            var kind = id is Dark or Light ? PanelThemeKind.Basic : PanelThemeKind.Extension;
-            return ParsedBuiltIns[id] = new PanelThemeInfo(id, kind, Parse(Resource(resource)), null, null);
-        }
-        return null;
+        if (id is not (Dark or Light)) return _extensions.GetValueOrDefault(id);
+        if (!Basic.TryGetValue(id, out var theme))
+            Basic[id] = theme = new PanelThemeInfo(id, PanelThemeKind.Basic, Parse(Resource($"BrimDeck.Core.Themes.{id}.json")), null, null);
+        return theme;
     }
     private static IReadOnlyList<PanelThemeInfo>? _builtIns;
-    public static IReadOnlyList<PanelThemeInfo> BuiltIns => _builtIns ??= [.. BuiltInIndex.Select(entry => BuiltIn(entry.Id)!)];
+    public static IReadOnlyList<PanelThemeInfo> BuiltIns => _builtIns ??= [.. ThemeIds.Select(id => BuiltIn(id)!)];
     private static string Resource(string name)
     {
         using var stream = typeof(PanelThemes).Assembly.GetManifestResourceStream(name)!;

@@ -249,7 +249,7 @@ public partial class MainWindow
         else
         {
             var (minWidth, maxWidth, minHeight, maxHeight) = PageLimitsOf(CurrentPage);
-            var (width, height) = DeckPages.Size(Settings, CurrentPage);
+            var (width, height) = PageSize(CurrentPage);
             _resizeFrom = compact ? (Collapsed.Surface.Width, 0) : (Math.Clamp(width, minWidth, maxWidth), Math.Clamp(height, minHeight, maxHeight));
             _springWidth = new Spring(_resizeFrom.Width); _springHeight = new Spring(_resizeFrom.Height);
             _resizeChanged = false;
@@ -336,9 +336,9 @@ public partial class MainWindow
         var (minWidth, maxWidth, minHeight, maxHeight) = PageLimits;
         width = Math.Clamp(width, minWidth, maxWidth);
         height = Math.Clamp(height, minHeight, maxHeight);
-        if ((width, height) == DeckPages.Size(Settings, _resizePage)) return;
+        if ((width, height) == PageSize(_resizePage)) return;
         _resizeChanged = true;
-        DeckPages.SetSize(Settings, _resizePage, width, height);
+        SavePageSize(_resizePage, width, height);
         _pageWidth = width;
         SetExpanded(true, instant: true);
         // The surface follows every frame. The monitor page, the usage page's columns and the model details are built again only
@@ -399,7 +399,7 @@ public partial class MainWindow
         var (min, max) = !horizontal ? (limits.MinHeight, limits.MaxHeight)
             : compact ? CollapsedGeometry.WidthRange(EffectiveStyle, MonitorBoundsDip, WorkDip, _scale) : (limits.MinWidth, limits.MaxWidth);
         double current = settling ? horizontal ? _springWidth.Target : _springHeight.Target
-            : Math.Clamp(compact ? Collapsed.Surface.Width : horizontal ? DeckPages.Size(Settings, CurrentPage).Width : DeckPages.Size(Settings, CurrentPage).Height, min, max);
+            : Math.Clamp(compact ? Collapsed.Surface.Width : horizontal ? PageSize(CurrentPage).Width : PageSize(CurrentPage).Height, min, max);
         double next = KeyboardResize.Next(current, direction, min, max);
         // At a limit nothing moves and nothing is saved: a key held there costs nothing, and a collapsed surface that widens to
         // its content keeps doing so.

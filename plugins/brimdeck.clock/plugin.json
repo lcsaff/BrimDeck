@@ -1,0 +1,12 @@
+{
+  "id": "brimdeck.clock",
+  "name": "时钟",
+  "nameEn": "Clock",
+  "version": "1.0.0",
+  "minHostVersion": "1.4.0",
+  "maxHostVersion": "1.4.0",
+  "entryAssembly": "BrimDeck.Clock.dll",
+  "entryType": "BrimDeck.Clock.ClockPlugin",
+  "contributionIds": ["brimdeck.clock.compact", "brimdeck.clock.settings"],
+  "dependencies": []
+}

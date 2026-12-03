@@ -30,10 +30,8 @@ public partial class MainWindow
 
     private void InitializeAgendaStrip()
     {
-        if (_app.Agenda is not { } agenda) return;
-        agenda.Changed += AgendaStripChanged;
         _agendaStripClock = new PromptTimer(Dispatcher, AgendaStripTick);
-        Closed += (_, _) => { agenda.Changed -= AgendaStripChanged; _agendaStripClock?.Stop(); };
+        Closed += (_, _) => _agendaStripClock?.Stop();
     }
 
     private DateTime AgendaStripNow => (_agendaClock ?? (() => DateTime.Now))();
@@ -101,8 +99,8 @@ public partial class MainWindow
         var state = AgendaStripContent();
         _agendaStripShown = AgendaStripKey(state); _compactAgenda = null; _compactAgendaKinds = []; _compactAgendaDown = false;
         ScheduleAgendaStrip();
-        if (state is not var (content, shown, now)) return null;
-        var built = AgendaStripView.Row(content, shown, now, Settings.AgendaStripEventForm, Settings.AgendaStripTodoForm, level, slot, scale, VisualTreeHelper.GetDpi(this).DpiScaleX, Look, _agendaStripRested, inkFade: MarqueeInkFade(compact: true));
+        if (state is not var (content, shown, now) || _app.PlannerPlugin is not { } planner) return null;
+        var built = planner.Row(content, shown, now, Settings.AgendaStripEventForm, Settings.AgendaStripTodoForm, level, slot, scale, VisualTreeHelper.GetDpi(this).DpiScaleX, Look, _agendaStripRested, inkFade: MarqueeInkFade(compact: true));
         if (built.Marquee is { } marquee)
         {
             if (_agendaStripRested != marquee.Text) _agendaStripRested = null;
@@ -117,11 +115,11 @@ public partial class MainWindow
         var state = AgendaStripContent();
         _agendaStripShown = AgendaStripKey(state); _compactAgenda = null; _compactAgendaKinds = []; _compactAgendaDown = true; _agendaStripRested = null;
         ScheduleAgendaStrip();
-        if (state is not var (content, shown, now)) return null;
-        return AgendaStripPart(AgendaStripView.Column(content, shown, now, column, scale, VisualTreeHelper.GetDpi(this).DpiScaleX, Look), content, shown, now);
+        if (state is not var (content, shown, now) || _app.PlannerPlugin is not { } planner) return null;
+        return AgendaStripPart(planner.Column(content, shown, now, column, scale, VisualTreeHelper.GetDpi(this).DpiScaleX, Look), content, shown, now);
     }
 
-    private FrameworkElement AgendaStripPart(AgendaStripView.Built built, AgendaStripContent content, IReadOnlyList<AgendaStripKind> shown, DateTime now)
+    private FrameworkElement AgendaStripPart(BrimDeck.DesktopContracts.AgendaStripVisual built, AgendaStripContent content, IReadOnlyList<AgendaStripKind> shown, DateTime now)
     {
         string tip = AgendaStrip.Describe(content, shown, now);
         built.Element.ToolTip = tip; AutomationProperties.SetName(built.Element, tip.Replace("\n", Loc.T("；", "; ")));
@@ -141,7 +139,7 @@ public partial class MainWindow
             if (level == AgendaStripView.ScrollLevel)
             {
                 // Without the gliding text first, to learn what it leaves.
-                double rest = CompactAgenda(scale, level, 0)?.Width ?? 0, slot = room - rest - CompactMusicLayout.Whole(5 * CompactMusicLayout.SafeScale(scale));
+                double rest = CompactAgenda(scale, level, 0)?.Width ?? 0, slot = room - rest - CompactGeometry.Whole(5 * CompactGeometry.SafeScale(scale));
                 if (slot < AgendaStripView.MinimumSlot(scale)) continue;
                 part = CompactAgenda(scale, level, slot);
             }

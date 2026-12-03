@@ -16,7 +16,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\BrimDeck.Core\CpuSensors.cs" Link="CpuSensors.cs" />
+    <Compile Include="..\BrimDeck.Core\SensorReport.cs" Link="SensorReport.cs" />
+    <Compile Include="../../plugins/brimdeck.monitor/Model/CpuSensorMath.cs" Link="CpuSensorMath.cs" />
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
   </ItemGroup>
 

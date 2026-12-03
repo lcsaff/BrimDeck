@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -23,19 +23,19 @@ public partial class MainWindow
 
     // The column across the notch: its depth less ColumnPad on either side.
     private static double ColumnWidth(CollapsedShape shape)
-        => Math.Max(0, (double.IsFinite(shape.Surface.Height) ? shape.Surface.Height : 0) - 2 * CollapsedLimits.ColumnPad * CompactMusicLayout.SafeScale(shape.Scale));
+        => Math.Max(0, (double.IsFinite(shape.Surface.Height) ? shape.Surface.Height : 0) - 2 * CollapsedLimits.ColumnPad * CompactGeometry.SafeScale(shape.Scale));
 
     private void RenderCompactColumn()
     {
         var shape = Collapsed; _compactRendered = shape;
-        double scale = CompactMusicLayout.SafeScale(shape.Scale), dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double scale = CompactGeometry.SafeScale(shape.Scale), dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         double column = SnapDown(ColumnWidth(shape), dpi), room = SnapDown(CompactContentWidth(shape), dpi);
         bool media = Settings.ShowsMusic(EffectiveStyle) && _mediaTrack is { State: not MediaState.Stopped };
         bool cover = media && !PausedHides(PausedMusicHide.Cover), hideText = PausedHides(PausedMusicHide.Text);
         bool equalizer = CompactEqualizerShown;
         string text = media && !hideText ? CompactMusicLine(_mediaTrack!) : "";
-        var apps = Settings.ShowsSummary(EffectiveStyle) ? Settings.EnabledApps : [];
-        var clock = Settings.ShowsClock(EffectiveStyle) ? new ClockFace(Settings.ClockStyle, Settings.Clock24Hour, Settings.ClockSeconds, ClockFace.Palette(Settings, CoverColor, Look), DateTime.Now, scale, Look, ClockDate.Of(Settings)) : null;
+        var apps = _app.HasContribution("brimdeck.usage.compact") && Settings.ShowsSummary(EffectiveStyle) ? Settings.EnabledApps : [];
+        var clock = Settings.ShowsClock(EffectiveStyle) ? CreateClockView(scale) : null;
         var transfer = TransferBadge(scale);
         var devices = CompactDevices(scale);
         var weather = CompactWeather(scale);
@@ -44,13 +44,13 @@ public partial class MainWindow
         for (int level = 1; level < AttentionLevels && (notices?.Width ?? 0) > column + .5; level++) notices = CompactAttention(scale, level);
         // The planner's part stands its kinds one below the other (AgendaStripView.Column).
         var agenda = CompactAgendaColumn(scale, column);
-        var layout = CompactMusicLayout.Calculate(10000, scale, media, apps.Count, text.Length > 0, FixedFace(scale, clock?.ReservedWidth ?? 0, transfer?.Width ?? 0, devices?.PreferredWidth ?? 0, weather?.Width ?? 0, notices?.Width ?? 0, agenda?.Width ?? 0), 0, equalizer, Settings.EqualizerBars, ring: QuotaRing.Diameter(Settings.QuotaRingStyle));
+        var layout = CompactMusicLayout.Calculate(10000, scale, media, apps.Count, text.Length > 0, FixedFace(scale, clock?.Width ?? 0, transfer?.Width ?? 0, devices?.PreferredWidth ?? 0, weather?.Width ?? 0, notices?.Width ?? 0, agenda?.Width ?? 0), 0, equalizer, Settings.EqualizerBars, ring: QuotaRing.Diameter(Settings.QuotaRingStyle));
         // One strip per reading, each alone on its line and centred in it. The drives show no glyph here: each drive has a line with its
         // letter and its figures, stacked or side by side as chosen in the settings, so any number of drives stand one below the other.
         var strips = new List<MonitorStrip>();
         if (Settings.ShowsMonitor(EffectiveStyle))
         {
-            var colors = MonitorThemeColors.Strip(Settings, Look);
+            var colors = new StripColors(MonitorThemeColors.For(Settings, Look));
             _stripUnavailable = _stripAdmission.Hidden;
             void Line(CompactReading reading, MonitorStrip.DriveParts drives = MonitorStrip.DriveParts.All)
             {
@@ -70,10 +70,10 @@ public partial class MainWindow
         }
         _stripLayout = _stripAdmission.Layout;
         bool animate = Animates;
-        double gap = CompactMusicLayout.Gap(scale), ringGap = CompactMusicLayout.Whole(CompactColumn.RingGap * scale);
+        double gap = CompactGeometry.Gap(scale), ringGap = CompactGeometry.Whole(CompactColumn.RingGap * scale);
         // The devices one below the other, with the gap the readings' lines keep.
         devices?.Stack(gap);
-        double edge = Math.Min(Snap(layout.TextEdge, dpi), CompactMusicLayout.Whole(CollapsedLimits.ColumnPad * scale));
+        double edge = Math.Min(Snap(layout.TextEdge, dpi), CompactGeometry.Whole(CollapsedLimits.ColumnPad * scale));
 
         var lines = new List<(FrameworkElement Element, double Height)>();
         // A line carries what its part opens the panel on, as the row's parts do (HoverPartAt, MainWindow.Hover.cs). The whole line
@@ -119,7 +119,7 @@ public partial class MainWindow
                 case CompactPart.Weather when weather is not null:
                     Add(weather, weather.Height, CompactPart.Weather); break;
                 case CompactPart.Clock when clock is not null:
-                    clock.Width = clock.ReservedWidth; Add(clock, clock.Height, CompactPart.Clock); _compactClock = clock; break;
+                    Add(clock, clock.Height, CompactPart.Clock); break;
                 case CompactPart.Transfer when transfer is not null:
                     Add(transfer, transfer.Height, CompactPart.Transfer); break;
                 case CompactPart.Notices when notices is not null:
@@ -139,13 +139,20 @@ public partial class MainWindow
                     break;
             }
         }
+        var extraParts = CreateRegisteredParts(scale);
+        if (extraParts.Count > 0)
+        {
+            foreach (var part in extraParts) Add(part.View, part.Height, part);
+            var ids = CompactIds(extraParts);
+            lines = lines.OrderBy(line => CompactIndex(ids, line.Element.GetValue(CompactPartOfProperty))).ToList();
+        }
         _columnStrips.AddRange(strips);
         _compactStrip = strips.FirstOrDefault();
 
         // The column's width and length for the shape (CollapsedGeometry.Resolve): the widest fixed part, the readings up to the cap,
         // and every line with the gaps; the surface never shortens below its tallest line.
         var stack = CompactColumn.Stack([.. lines.Select(line => line.Height)], gap);
-        double wantedColumn = CompactColumn.Width(scale, [layout.CoverSize * (cover ? 1 : 0), equalizer ? layout.EqualizerSize : 0, clock?.ReservedWidth ?? 0, transfer?.Width ?? 0, devices?.PreferredWidth ?? 0, weather?.Width ?? 0, notices?.Width ?? 0, apps.Count > 0 ? layout.RingSize : 0],
+        double wantedColumn = CompactColumn.Width(scale, [layout.CoverSize * (cover ? 1 : 0), equalizer ? layout.EqualizerSize : 0, clock?.Width ?? 0, transfer?.Width ?? 0, devices?.PreferredWidth ?? 0, weather?.Width ?? 0, notices?.Width ?? 0, apps.Count > 0 ? layout.RingSize : 0, .. extraParts.Select(part => part.Width)],
             strips.Select(strip => strip.PreferredWidth));
         double wanted = DevicePixels.Up(stack.Length, dpi);
         double required = lines.Count == 0 ? 0 : Math.Ceiling(lines.Max(line => line.Height));

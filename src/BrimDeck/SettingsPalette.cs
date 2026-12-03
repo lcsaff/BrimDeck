@@ -38,7 +38,7 @@ internal sealed record SettingsPalette(bool Dark)
     public void Apply(ResourceDictionary resources)
     {
         void Brush(string key, string color) => resources[key] = UI.Brush(color);
-        Brush("SettingsTextPrimary", Primary); Brush("SettingsTextSecondary", Secondary);
+        Brush("SettingsTextPrimary", Primary); Brush("SettingsTextSecondary", Secondary); Brush("SettingsTextTertiary", Tertiary);
         Brush("SettingsFillHover", Dark ? "#25252B" : "#E8E9EF");
         Brush("SettingsFillPressed", Dark ? "#363640" : "#DDDFE8");
         Brush("SettingsFillSelected", Dark ? "#41414A" : "#FFFFFF");
@@ -62,10 +62,12 @@ internal sealed record SettingsPalette(bool Dark)
         // WPF Track uses half this metric for its minimum thumb length. Setting
         // Thumb.MinHeight alone makes the thumb draw outside Track's allotted slot.
         resources[SystemParameters.VerticalScrollBarButtonHeightKey] = 56d;
+        Brush("SettingsDivider", Divider); Brush("SettingsRowDivider", RowDivider);
         Brush("SettingsInset", Inset); Brush("SettingsSurface", Surface);
         Brush("SettingsSwitchOff", InputBorder); Brush("SettingsInputBorder", InputBorder);
         Brush("SettingsError", Dark ? "#F0A6AA" : "#B12E3A");
         Brush("SettingsCaution", Caution);
+        Brush("SettingsPositive", Positive); Brush("SettingsNegative", Negative);
     }
     public static bool IsDark(SettingsTheme theme)
     {

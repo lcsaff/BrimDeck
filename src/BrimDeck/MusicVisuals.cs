@@ -176,7 +176,7 @@ internal static class MusicVisuals
         return Look.Readable(Color.FromRgb((byte)(r * 255), (byte)(g * 255), (byte)(b * 255)));
     }
     // The state of a move's clock as the scrolling regions plan their turns with it (CycleTurn).
-    internal static MoveClock MoveClockOf(Clock clock) => clock.CurrentState switch
+    internal static MoveClock MoveClockOf(System.Windows.Media.Animation.Clock clock) => clock.CurrentState switch
     {
         ClockState.Active => MoveClock.Active,
         ClockState.Filling => MoveClock.Filling,
@@ -204,7 +204,7 @@ internal sealed class MusicEqualizer : FrameworkElement
     // Bar width in DIPs; the collapsed row scales it with its height.
     public double BarWidth { get; init; } = 3;
     private readonly (double Time, double Peak)[] _history = new (double, double)[64];
-    private readonly double[] _levels = new double[CompactMusicLayout.MaximumBars];
+    private readonly double[] _levels = new double[EqualizerOptions.MaximumBars];
     private readonly DrawingGroup _drawing = new();
     private Size _drawnSize;
     private int _next, _count;
@@ -298,8 +298,9 @@ internal sealed class MusicEqualizer : FrameworkElement
     }
 }
 
-internal sealed class MusicMarquee : FrameworkElement
+internal sealed class MusicMarquee : FrameworkElement, BrimDeck.DesktopContracts.IPanelMarquee
 {
+    FrameworkElement BrimDeck.DesktopContracts.IPanelMarquee.Element => this;
     // The look of the panel this element is drawn in (PanelLook.Of); the main look outside a panel.
     private PanelLook Look => PanelLook.Of(this);
     private FontWeight _weight = FontWeights.Normal;
@@ -850,7 +851,7 @@ internal sealed class MusicMarquee : FrameworkElement
         double Snap(double value) => Math.Round(value * scale) / scale;
         // Whole device pixels for the scroll distance, the centred start and the baseline, so resting glyphs are not split across
         // pixels at 150 %. The small allowance keeps rounding noise from starting a one-pixel scroll. Wrapped lyrics do not scroll.
-        double overflow = Wrap ? 0 : MusicTitleFit.Overflow(text.Width, size.Width, scale);
+        double overflow = Wrap ? 0 : TextOverflow.Overflow(text.Width, size.Width, scale);
         double fadeWidth = overflow > 0 ? size.Width : 0;
         if (_fadeWidth != fadeWidth)
         {
@@ -1077,13 +1078,13 @@ internal sealed class QuotaCarousel : GlideCarousel
     {
         var Look = look ?? PanelTheme.Main;
         int count = Math.Max(1, item.Shares.Count);
-        double gap = Math.Max(.5, BrimDeck.Core.CompactMusicLayout.Half((count >= 3 ? 1 : 2) * scale));
-        if (count >= 3) thickness = Math.Max(.5, BrimDeck.Core.CompactMusicLayout.Half(1.5 * scale));
+        double gap = Math.Max(.5, BrimDeck.Core.CompactGeometry.Half((count >= 3 ? 1 : 2) * scale));
+        if (count >= 3) thickness = Math.Max(.5, BrimDeck.Core.CompactGeometry.Half(1.5 * scale));
         var ring = count == 1 ? UI.Ring(item.Shares.Count == 0 ? 0 : item.Shares[0] ?? 0, item.Color, size, thickness, look: Look) : UI.NestedRings(item.Shares, item.Color, size, thickness, gap, Look);
         double hole = size - 2 * (count * thickness + (count - 1) * gap);
         // Empty without the setting (DeckSettings.QuotaRingLetters): the ring is then as it was without letters.
         if (item.Letter.Length > 0
-            && RingLetter.Create(item.Letter, Math.Max(1, BrimDeck.Core.CompactMusicLayout.Half(7 * scale)), size, Math.Max(1, hole),
+            && RingLetter.Create(item.Letter, Math.Max(1, BrimDeck.Core.CompactGeometry.Half(7 * scale)), size, Math.Max(1, hole),
                 Application.Current?.MainWindow is { } window ? VisualTreeHelper.GetDpi(window).PixelsPerDip : 1, UI.PanelFont, UI.Brush(Look.Secondary)) is { } letter)
             ring.Children.Add(letter);
         // A reading of the previous run (UsageLastSeen) is dimmed until the new one replaces it.

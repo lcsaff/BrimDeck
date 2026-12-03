@@ -38,7 +38,7 @@ public partial class MainWindow
         string cells = string.Join(",", tiles.Select(tile => $"{tile.Item}/{tile.Letter}/{tile.Column}/{tile.Row}/{tile.Columns}/{tile.Rows}"));
         return string.Join("|", "grid", layout, columns, cells, Settings.MonitorPalette,
             Settings.MonitorPalette == MonitorPalette.Custom ? Settings.MonitorCustomColors.Key : "", Loc.Language, Look.Generation,
-            Settings.MonitorTemperatures, Native.BatteryProvider.SystemHasBattery, Settings.MonitorShowFree,
+            Settings.MonitorTemperatures, (_app.MonitorPlugin?.SystemHasBattery == true), Settings.MonitorShowFree,
             Settings.CoreDisplay, Settings.CoreMatrixColumns);
     }
 

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../plugins/brimdeck.agent/BrimDeck.Agent.csproj" />
+    <ProjectReference Include="../../plugins/brimdeck.notices/BrimDeck.Notices.csproj" />
+    <ProjectReference Include="../../src/BrimDeck.PluginHost/BrimDeck.PluginHost.csproj" />
+    <Compile Include="../../src/BrimDeck/Native/SharedNoticePipe.cs" Link="SharedNoticePipe.cs" />
+    <Compile Include="../../src/BrimDeck/Native/NoticePipeServer.cs" Link="NoticePipeServer.cs" />
+    <None Include="../../plugins/brimdeck.agent/plugin.json" Link="agent.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../plugins/brimdeck.notices/plugin.json" Link="notices.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

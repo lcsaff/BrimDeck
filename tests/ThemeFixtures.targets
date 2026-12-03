@@ -1,0 +1,7 @@
+<Project>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)ThemeFixtures.cs" Link="ThemeFixtures.cs" />
+    <Content Include="$(MSBuildThisFileDirectory)../plugins/brimdeck.themes/Themes/*.json"
+             Link="ThemeFixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

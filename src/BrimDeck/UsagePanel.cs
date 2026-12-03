@@ -121,7 +121,7 @@ public partial class MainWindow
     {
         RenderSyncButton();
         RenderPageSwitch();
-        ClockLabel.Text = DateTime.Now.ToString("HH:mm");
+        UpdateClock();
         // The gear shows a tooltip only while it carries the update notice.
         var updates = _app.Updates;
         SettingsButton.ToolTip = updates.NoticeVersion is { } version ? Loc.T($"新版本 {version} 可用", $"Version {version} is available")
@@ -157,6 +157,17 @@ public partial class MainWindow
     public void RenderUsage()
     {
         if (UsageContent is null) return;
+        if (RenderRegisteredPage()) return;
+        PluginPageContent.Visibility = Visibility.Collapsed;
+        if (!Settings.PageOrder.Any(page => DeckPages.Shown(Settings, page)))
+        {
+            foreach (var page in DeckPages.Order) PageContent(page).Visibility = Visibility.Collapsed;
+            ModelToolbar.Visibility = ApplicationPages.Visibility = Visibility.Collapsed;
+            EmptyPanel.Visibility = Visibility.Visible;
+            EmptyPanel.Text = Loc.T("当前没有可用的展开页", "No expanded pages available");
+            return;
+        }
+        EmptyPanel.Visibility = Visibility.Collapsed;
         if (IsWeatherPage) { RenderWeather(); return; }
         if (CurrentPage == DeckPage.Notices) { RenderNoticesPage(); return; }
         if (IsMusicPage) { RenderMusic(); return; }

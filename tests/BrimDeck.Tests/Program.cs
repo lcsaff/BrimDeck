@@ -1,18 +1,48 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using BrimDeck.Core;
 
+ThemeFixtures.Load();
 var passed = 0;
 void Check(string name, bool condition)
 {
     if (!condition) throw new InvalidOperationException("FAIL: " + name);
     Console.WriteLine("PASS: " + name); passed++;
 }
+if (args is ["--only", "panel-interaction"])
+{
+    PanelInteractionTests.Run(Check);
+    Console.WriteLine($"{passed} panel interaction checks passed.");
+    return;
+}
+if (args is ["--only", "compact-regions"])
+{
+    CompactRegionTests.Run(Check);
+    Console.WriteLine($"{passed} compact region checks passed.");
+    return;
+}
+PanelInteractionTests.Run(Check);
+CompactRegionTests.Run(Check);
 JsonElement Json(string value) { using var doc = JsonDocument.Parse(value); return doc.RootElement.Clone(); }
 DeckSettings Only(params ProviderId[] ids) => new() { Apps = ids.Select(id => new AppEntry { Id = id }).ToList() };
 var root = Path.Combine(Path.GetTempPath(), "BrimDeck-Tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 try
 {
+    var core = typeof(DeckSettings).Assembly;
+    Check("Lyrics service, device protocols and charge estimates ship only in plugin models",
+        typeof(LyricsService).Assembly != core && typeof(BrandFamilies).Assembly != core && typeof(DeviceBatteryPace).Assembly != core);
+    Check("Monitor and music layouts ship only in plugin libraries",
+        new[] { typeof(ExpandedLayout), typeof(ExpandedGrid), typeof(MonitorLayout), typeof(CompactMonitor), typeof(CompactColumn), typeof(Temperatures), typeof(MonitorFormat),
+            typeof(MusicLayout), typeof(CompactMusicLayout), typeof(MonitorColors), typeof(BrimDeck.Core.Notices.NoticeGlyphs) }
+            .All(type => type.Assembly != core));
+    Check("Notification intake and history ship in plugin libraries", typeof(BrimDeck.Core.Notices.NoticeHub).Assembly != core
+        && typeof(BrimDeck.Core.Notices.NoticeHistory).Assembly != core);
+    Check("Coding agent sessions ship in the agent plugin library", typeof(BrimDeck.Core.Agents.AgentSessions).Assembly != core);
+    Check("Planner operations and mail/provider services reside in their owning package",
+        typeof(BrimDeck.Core.Agenda.AgendaRecurrence).Assembly.GetName().Name == "BrimDeck.Agenda.Storage" &&
+        typeof(BrimDeck.Core.Mail.MailProviders).Assembly.GetName().Name == "BrimDeck.Mail.Transport" &&
+        typeof(WeatherSecrets).Assembly.GetName().Name == "BrimDeck.Weather.Services" &&
+        typeof(ProviderScripts).Assembly.GetName().Name == "BrimDeck.Usage.Readers");
     LogClockTests.Run(root, Check);
     Check("One full name keeps every level as returned, including the country",
         new City("洪山 · 武汉 · 湖北省 · 中国", 0, 0).Name == "洪山 · 武汉 · 湖北省 · 中国");

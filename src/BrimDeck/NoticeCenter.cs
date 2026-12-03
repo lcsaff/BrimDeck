@@ -5,6 +5,7 @@ using BrimDeck.Core.Agenda;
 using BrimDeck.Core.Agents;
 using BrimDeck.Core.Notices;
 using BrimDeck.Native;
+using BrimDeck.DesktopContracts;
 using BrimDeck.Protocol;
 
 namespace BrimDeck;
@@ -19,9 +20,6 @@ internal sealed partial class NoticeCenter : IDisposable
     private readonly App _app;
     private readonly Dispatcher _dispatcher;
     private readonly PromptTimer _attentionTimer;
-    private readonly DispatcherTimer _saveTimer = new() { Interval = SaveDelay };
-    // A change waits this long before it is saved; a task's progress or notices marked viewed wait longer (perf-7).
-    private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(2), MinorSaveDelay = TimeSpan.FromSeconds(12);
     private readonly DispatcherTimer _maintenance = new() { Interval = TimeSpan.FromMinutes(10) };
     // While notices are held back, checks every 15 seconds whether presentation mode or the pause has ended (neither raises an event).
     private readonly DispatcherTimer _quietCheck = new() { Interval = TimeSpan.FromSeconds(15) };
@@ -30,26 +28,15 @@ internal sealed partial class NoticeCenter : IDisposable
     private readonly DispatcherTimer _resumeLimit = new() { Interval = TimeSpan.FromSeconds(4) };
     private bool _resuming;
     private int _resumeReading;
-    private readonly WindowsNoticeSource _windows = new();
-    private readonly WslNoticeBridge _wsl = new();
-    private readonly NoticeQuiet _quiet;
-    private NoticePipeServer? _pipe;
-    private TaskbarFlashWatch? _flash;
+    private IWindowsNoticeSource? _windows;
+    private INoticesDesktop? _provider;
+    private Action? _detachWindows;
+    internal void NoticeInteraction() => _windows?.Interacted();
+    private IWslNoticeSource? _wsl => _provider?.Wsl;
+    private INoticeQuiet? _quiet;
     // Why the taskbar flash source could not start, for the settings page; null while it runs or is off.
-    public string? ChatFlashError { get; private set; }
-    private volatile NoticeHistory? _history;
-    // Whether notices are kept on disk, for a save finishing on a worker thread (see NoticeHistory.Save).
-    private volatile bool _keepHistory;
-    // _historyLoaded (HistoryLoaded): the folder's file has been read into the list (or there was none); only then is the list
-    // written over it (core-M4).
-    private bool _historyLoaded, _loadingHistory, _saving, _savePending, _enabled, _disposed;
-    // What NoticeStorage.Prepare made of the folder; null until it has been checked, which happens in the background with the
-    // first reading after the folder changed, not on every settings change (C-M2).
-    private NoticeStorage.FolderTrust? _folderTrust;
-    // The folder the notices moved away from; its file goes once the list has been written in the new one.
-    private NoticeHistory? _retired;
-    // A folder whose file, never read, moves into the new folder once that one has been checked (NoticeHistoryStep.MoveOld).
-    private string? _moveFrom;
+    public string? ChatFlashError => _provider?.ChatFlashError;
+    private bool _enabled, _disposed;
     // Changes of the recent notices reach the views at most every ChangeSpacing, and an update that only moves what shows
     // (a task's progress) reaches the shown notice at most as often: a burst of progress rebuilds nothing on every step (perf-7).
     private static readonly TimeSpan ChangeSpacing = TimeSpan.FromMilliseconds(250);
@@ -60,9 +47,6 @@ internal sealed partial class NoticeCenter : IDisposable
     // Reminders dropped beyond NoticeHub.MaxPending and not logged yet, and when the log last heard of some (L3).
     private int _droppedPending;
     private DateTimeOffset _droppedLogged;
-    // Old files removed in the background (L6), one after another; a reading waits for them, so it never reads a file that
-    // is about to go.
-    private Task _deleting = Task.CompletedTask;
     // Messages each link (the pipe, each distribution) may deliver per window; more are refused until the window moves on.
     private const int IntakeLimit = 200;
     private static readonly TimeSpan IntakeWindow = TimeSpan.FromSeconds(10);
@@ -79,22 +63,22 @@ internal sealed partial class NoticeCenter : IDisposable
     public AttentionCoordinator Attention { get; } = new();
     // The notices' sounds (NoticeSounds): a notice of level 2 plays its sound once as an island starts to show it, one of level 3
     // loops for as long as an island shows it. The settings try a chosen sound through it.
-    public NoticeSoundPlayer Sounds { get; }
+    public INoticeSounds? Sounds => _provider?.Sounds;
     private readonly NoticeSoundPace _soundPace = new();
     // Where the imported sounds are: "sounds" in the data folder.
-    public string SoundFolder => Path.Combine(_app.Store.DirectoryPath, NoticeSounds.Folder);
+    public string SoundFolder => Path.Combine(_app.Store.DirectoryPath, NoticeSoundFiles.Folder);
     // Windows' own banner switch of each application (NoticeBanners), read and written by the "应用" settings page.
     internal IBannerRegistry BannerRegistry { get; } = new NoticeBannerRegistry();
     public NoticeIcons Icons { get; }
-    public NoticeHistoryState HistoryState { get; private set; } = NoticeHistoryState.Empty;
-    public NoticeSourceState WindowsState => _enabled ? _windows.State : NoticeSourceState.Off;
+    public NoticeSourceState WindowsState => _enabled ? _windows?.State ?? NoticeSourceState.Off : NoticeSourceState.Off;
     // Why the Windows source failed (the exception's message, never a notice's words); empty while it does not fail.
-    public string WindowsFailure => WindowsState == NoticeSourceState.Failed ? _windows.Detail : "";
-    public string? PipeError => _pipe?.Error;
-    public IReadOnlyDictionary<string, (WslAgentState State, string Detail, bool Conflict)> WslStates => _wsl.States;
+    public string WindowsFailure => WindowsState == NoticeSourceState.Failed ? _windows?.Detail ?? "" : "";
+    public string? PipeError => _app.NoticePipeError;
+    public IReadOnlyDictionary<string, (WslAgentState State, string Detail, bool Conflict)> WslStates => _wsl?.States ?? EmptyWslStates;
+    private static readonly Dictionary<string, (WslAgentState State, string Detail, bool Conflict)> EmptyWslStates = new();
     public bool Enabled => _enabled;
     public bool Quiet { get; private set; }
-    public bool FocusSupported => _quiet.FocusSupported;
+    public bool FocusSupported => _quiet?.FocusSupported ?? false;
     // Counts the changes after which every view words its notices again, although no notice changed (the time zone changed).
     public int Epoch { get; private set; }
     // Raised after the recent notices or a source's state changed; the panels' notices pages and the settings page follow it.
@@ -105,7 +89,6 @@ internal sealed partial class NoticeCenter : IDisposable
     {
         _app = app; _dispatcher = app.Dispatcher;
         Hub = new NoticeHub(key => _app.Settings.NoticeRule(key), key => _app.Settings.NoticeReceives(key));
-        Sounds = new NoticeSoundPlayer(() => SoundFolder, () => _app.Settings.NoticeSoundVolume, Log);
         // Banners an earlier version turned off and could not give back before it stopped (NoticeBanners); the ledger lives in the
         // data folder, next to settings.json, and is gone once everything in it is restored.
         string dataFolder = app.Store.DirectoryPath;
@@ -114,44 +97,79 @@ internal sealed partial class NoticeCenter : IDisposable
             try { NoticeBannerRegistry.RestoreAll(dataFolder); }
             catch (Exception ex) { Log(ex); }
         });
-        Icons = new NoticeIcons(_dispatcher, _windows.LogoAsync, distro => _wsl.States.TryGetValue(distro, out var state) && state.State is WslAgentState.Server or WslAgentState.Monitor or WslAgentState.MonitorDenied);
-        _quiet = new NoticeQuiet(_dispatcher);
-        _quiet.Changed += UpdateQuiet;
+        Icons = new NoticeIcons(_dispatcher, id => _windows?.LogoAsync(id) ?? Task.FromResult<byte[]?>(null), distro => WslStates.TryGetValue(distro, out var state) && state.State is WslAgentState.Server or WslAgentState.Monitor or WslAgentState.MonitorDenied);
         _attentionTimer = new PromptTimer(_dispatcher, () => { _attentionTimer!.Stop(); _attentionAt = null; Apply(Attention.Tick(DateTimeOffset.UtcNow)); });
-        _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); _ = SaveAsync(); };
         // A file that could not be reached at start-up is read once it can be (core-M4).
-        _maintenance.Tick += (_, _) => { Hub.Prune(DateTimeOffset.UtcNow); if (_droppedPending > 0) LogDropped(); UpdateQuiet(); if (HistoryState is NoticeHistoryState.Unavailable or NoticeHistoryState.Denied) LoadHistory(); };
+        _maintenance.Tick += (_, _) => { Hub.Prune(DateTimeOffset.UtcNow); if (_droppedPending > 0) LogDropped(); UpdateQuiet(); if (HistoryState is NoticeHistoryState.Unavailable or NoticeHistoryState.Denied) RetryHistory(); };
         _quietCheck.Tick += (_, _) => UpdateQuiet();
         _resumeLimit.Tick += (_, _) => FinishResume(int.MaxValue);
         _timeDue = new PromptTimer(_dispatcher, FireDue);
         _liveTick = new PromptTimer(_dispatcher, LiveStep);
         _changeTimer = new PromptTimer(_dispatcher, ChangeStep);
         _refreshTimer = new PromptTimer(_dispatcher, RefreshStep);
-        Microsoft.Win32.SystemEvents.TimeChanged += ClockMoved;
-        Microsoft.Win32.SystemEvents.PowerModeChanged += PowerChanged;
         Attention.CanShow = CanShow;
         // A notice gone from the recent list (deleted, cleared, pruned by age or count) no longer waits to be shown.
         Hub.Changed += HubChanged;
-        Hub.Persist += QueueSave;
         // Until the saved file is read, what is deleted or cleared must not come back with it (C-L2).
         Hub.TrackRemovals = true;
         // Counted here and written at most once a minute, in the background (L3): a script looping past the limit drops one with
         // every message.
         Hub.PendingDropped += count => { _droppedPending += count; if (DateTimeOffset.UtcNow - _droppedLogged >= TimeSpan.FromMinutes(1)) LogDropped(); };
-        // A reading still under way when notices or the source were switched off arrives late; it is dropped.
-        // Notifications of Windows' Clock, Outlook, the calendars and Teams are sorted into time kinds here (NoticeTimeSources).
-        _windows.Received += input => _dispatcher.BeginInvoke(() =>
+    }
+
+    private void Attach()
+    {
+        var next = _app.Plugins?.GetProvider<INoticesDesktop>("brimdeck.notices.windows");
+        if (ReferenceEquals(next, _provider)) return;
+        Flush();
+        _detachWindows?.Invoke(); _detachWindows = null;
+        _windows?.Stop();
+        _provider = next; _windows = next?.WindowsSource;
+        Icons.Folder = "";
+        if (next is null || _windows is not { } source) return;
+        next.UseLegacyHub(Hub, Post, Delete);
+        var archive = next.Archive;
+        archive.AgentIcon = AgentIcons.ForNotice;
+        void ArchiveChanged() { Icons.Folder = archive.IconFolder; Changed?.Invoke(); }
+        archive.Changed += ArchiveChanged;
+        void Dispatch(Action work) => _dispatcher.BeginInvoke(() =>
+        { if (_enabled && !_disposed && ReferenceEquals(source, _windows)) work(); });
+        void ReceiveWindows(NoticeInput input) => Dispatch(() => Receive(NoticeTimeSources.Classify(input, TimeZoneInfo.Local)));
+        void MissWindows(NoticeInput input) => Dispatch(() => OnMissed(input));
+        void RemoveWindows(string key) => Dispatch(() => Hub.SourceRemoved(key));
+        void StateChanged() => Dispatch(() => Changed?.Invoke());
+        void Synced(int covers) => Dispatch(() => FinishResume(covers));
+        source.Received += ReceiveWindows; source.Missed += MissWindows; source.Removed += RemoveWindows;
+        source.StateChanged += StateChanged; source.Synced += Synced;
+        void WslReceived(string distro, NoticeMessage message) => Dispatch(() => FromAgent(distro, message));
+        void ReceiveChat(NoticeInput input) { if (_enabled && !_disposed) Receive(WithIcon(input)); }
+        next.ChatReceived += ReceiveChat; next.Wsl.Received += WslReceived; next.Wsl.StateChanged += StateChanged; next.ChatFlash += OnFlash;
+        _detachWindows = () =>
         {
-            if (!_enabled || _disposed) return;
-            Receive(NoticeTimeSources.Classify(input, TimeZoneInfo.Local));
-        });
-        _windows.Missed += input => _dispatcher.BeginInvoke(() => OnMissed(input));
-        _windows.Removed += key => _dispatcher.BeginInvoke(() => { if (!_disposed) Hub.SourceRemoved(key); });
-        _windows.StateChanged += () => _dispatcher.BeginInvoke(() => Changed?.Invoke());
-        // Raised after the notices of a reading were handed over, so they are queued on the dispatcher before this.
-        _windows.Synced += covers => _dispatcher.BeginInvoke(() => FinishResume(covers));
-        _wsl.Received += (distro, message) => _dispatcher.BeginInvoke(() => FromAgent(distro, message));
-        _wsl.StateChanged += () => _dispatcher.BeginInvoke(() => Changed?.Invoke());
+            next.ChatReceived -= ReceiveChat; next.Wsl.Received -= WslReceived; next.Wsl.StateChanged -= StateChanged; next.ChatFlash -= OnFlash;
+            source.Received -= ReceiveWindows; source.Missed -= MissWindows; source.Removed -= RemoveWindows;
+            source.StateChanged -= StateChanged; source.Synced -= Synced;
+            archive.Changed -= ArchiveChanged;
+        };
+    }
+
+    private void ObserveSession(bool enabled)
+    {
+        var next = enabled ? _provider?.QuietSource : null;
+        if (ReferenceEquals(_quiet, next)) return;
+        if (_quiet is not null)
+        {
+            Microsoft.Win32.SystemEvents.TimeChanged -= ClockMoved;
+            Microsoft.Win32.SystemEvents.PowerModeChanged -= PowerChanged;
+            _quiet.Changed -= UpdateQuiet;
+        }
+        _quiet = next;
+        if (_quiet is not null)
+        {
+            _quiet.Changed += UpdateQuiet;
+            Microsoft.Win32.SystemEvents.TimeChanged += ClockMoved;
+            Microsoft.Win32.SystemEvents.PowerModeChanged += PowerChanged;
+        }
     }
 
     // Starts and stops sources to match the settings. Called at start-up and after every settings change.
@@ -159,17 +177,18 @@ internal sealed partial class NoticeCenter : IDisposable
     {
         if (_disposed) return;
         var settings = Settings;
-        _enabled = settings.NoticesEnabled;
-        // BrimDeck's command line reaches it whenever it runs; with notices off only its notices are refused (HandlePipeAsync).
-        if (_pipe is null) { _pipe = new NoticePipeServer(HandlePipeAsync) { Failed = Log }; _pipe.Start(); }
+        Attach();
+        _enabled = _provider is not null && settings.NoticesEnabled;
+        ObserveSession(_enabled);
         Hub.Retention = TimeSpan.FromHours(settings.NoticeHistoryHours);
         Hub.MaxCount = NoticeHub.DefaultMaxCount;
-        UseHistoryFolder(settings);
+        Archive?.Apply();
+        Icons.Folder = Archive?.IconFolder ?? "";
         if (!_enabled)
         {
-            _windows.Stop(); _wsl.Apply([]);
+            _windows?.Stop();
             EndWaits();
-            StopChatFlash(); ApplyWeChat(false); ApplyDingTalk(false); ApplyFeishu(false);
+            ApplyWeChat(false); ApplyDingTalk(false);
             _maintenance.Stop(); _quietCheck.Stop();
             ScheduleDue();
             // Whatever shows ends and nothing waiting shows later; track changes keep working through the coordinator.
@@ -183,15 +202,10 @@ internal sealed partial class NoticeCenter : IDisposable
         // Off for a panel's profile: what shows there ends and nothing waiting shows later; the notices still reach the list.
         var silent = _app.Decks.Where(deck => !deck.ShowsNewNotices).Select(deck => deck.NoticeLane).ToHashSet(StringComparer.Ordinal);
         if (silent.Count > 0) Apply(Attention.Remove(item => item.IsNotice && silent.Contains(item.Lane), DateTimeOffset.UtcNow));
-        LoadHistory();
-        _windows.Start();
-        // The taskbar flash source runs while a chat it watches is listed and received (WeChat is, for a new user).
-        if (ChatFlashApps.All.Any(app => app.Enabled && settings.NoticeRule("flash:" + app.Id) is { Enabled: true })) StartChatFlash(); else StopChatFlash();
+        _windows!.Start();
         // Each one's calls show unless "提示来电" is off (NoticeAppRule.Calls).
         ApplyWeChat(settings.NoticeRule(WeChatRows.AppKey) is { Enabled: true, ReadContent: true }, settings.NoticeRule(WeChatRows.AppKey)?.Calls != false);
         ApplyDingTalk(settings.NoticeRule(DingTalkPopups.AppKey) is { Enabled: true, ReadContent: true }, settings.NoticeRule(DingTalkPopups.AppKey)?.Calls != false);
-        ApplyFeishu(settings.NoticeRule(FeishuBanners.AppKey) is { Enabled: true, ReadContent: true }, settings.NoticeRule(FeishuBanners.AppKey)?.Calls != false);
-        _wsl.Apply(settings.NoticeWslDistros);
         _maintenance.Start();
         Hub.Prune(DateTimeOffset.UtcNow);
         // A level chosen for an application may have ended what stayed on the island until handled.
@@ -202,34 +216,12 @@ internal sealed partial class NoticeCenter : IDisposable
         Changed?.Invoke();
     }
 
-    // The taskbar flash source (ChatFlash): a hook window while a chat it watches is listed, nothing at all otherwise.
-    private void StartChatFlash()
-    {
-        if (_flash is not null) return;
-        try
-        {
-            _flash = new TaskbarFlashWatch(OnFlash);
-            ChatFlashError = null;
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or EntryPointNotFoundException)
-        {
-            ChatFlashError = ex.Message; Log(ex);
-        }
-        Changed?.Invoke();
-    }
-
-    private void StopChatFlash()
-    {
-        bool had = _flash is not null || ChatFlashError is not null;
-        _flash?.Dispose(); _flash = null; ChatFlashError = null;
-        if (had) Changed?.Invoke();
-    }
-
     // Asks Windows for access to its notifications (from the settings page) and reads the list once access is granted.
     public async Task<Windows.UI.Notifications.Management.UserNotificationListenerAccessStatus> RequestWindowsAccessAsync()
     {
-        var status = await WindowsNoticeSource.RequestAccessAsync();
-        _windows.Refresh(baseline: true);
+        if (_windows is not { } source) return Windows.UI.Notifications.Management.UserNotificationListenerAccessStatus.Denied;
+        var status = await source.RequestAccessAsync();
+        source.Refresh(baseline: true);
         Changed?.Invoke();
         return status;
     }
@@ -350,14 +342,14 @@ internal sealed partial class NoticeCenter : IDisposable
     private IReadOnlyList<string> Lanes() =>
         _app.Decks.Where(deck => deck.ShowsNewNotices && deck.CanShowNotices).Select(deck => deck.NoticeLane).Distinct(StringComparer.Ordinal).ToList();
 
-    private async Task<NoticePipeServer.Answer> HandlePipeAsync(NoticeMessage message)
+    internal async Task<NoticePipeReply> HandlePipeAsync(NoticeMessage message, CancellationToken cancellation)
     {
-        if (NoticeProtocol.Validate(message) is { } problem) return new(NoticeProtocol.Reply(NoticeResults.Rejected, problem, message.EventId));
+        cancellation.ThrowIfCancellationRequested();
         // A removal that takes a notice out of Windows' notification center too is answered once Windows has done it.
         if (message.Type == NoticeTypes.Remove)
         {
             var (reply, windows) = await _dispatcher.InvokeAsync(() =>
-                _disposed ? (NoticeProtocol.Reply(NoticeResults.Rejected, "shutting-down", message.EventId), null)
+                _disposed || cancellation.IsCancellationRequested ? (NoticeProtocol.Reply(NoticeResults.Rejected, "shutting-down", message.EventId), null)
                 : !_enabled ? (NoticeProtocol.Reply(NoticeResults.Rejected, "notices-off", message.EventId), null)
                 : !Admit("pipe") ? (NoticeProtocol.Reply(NoticeResults.Rejected, "rate-limited", message.EventId), null)
                 : Remove(NoticeIntake.FromPipe(message), message.EventId));
@@ -366,11 +358,8 @@ internal sealed partial class NoticeCenter : IDisposable
         }
         return await _dispatcher.InvokeAsync(() =>
         {
-            NoticePipeServer.Answer Refuse(string why) => new(NoticeProtocol.Reply(NoticeResults.Rejected, why, message.EventId));
-            if (_disposed) return Refuse("shutting-down");
-            // An agent's session state shows on the collapsed row whether or not notices are on.
-            if (message.Type == NoticeTypes.Agent)
-                return AgentReport is { } report ? (Admit("agent") ? new(report(message)) : Refuse("rate-limited")) : Refuse("unknown-type");
+            NoticePipeReply Refuse(string why) => new(NoticeProtocol.Reply(NoticeResults.Rejected, why, message.EventId));
+            if (_disposed || cancellation.IsCancellationRequested) return Refuse("shutting-down");
             if (!_enabled) return Refuse("notices-off");
             if (message.Type == NoticeTypes.Status) return new(NoticeProtocol.Reply(NoticeResults.Accepted, StatusLine(), message.EventId));
             if (message.Type == NoticeTypes.List) return Admit("pipe") ? new(ListReply(message)) : Refuse("rate-limited");
@@ -380,8 +369,10 @@ internal sealed partial class NoticeCenter : IDisposable
             // A coding agent's approval or question that its hook waits on (AgentShows.Wait; the hook asks no time of its own):
             // only told, its hook hears at once that nobody waits and the tool asks in its own window; else the hook waits as long
             // as the notice is on the island, or, beside the tool's own prompt, as long as a sender may.
-            var agentWait = AgentShows.Wait(Settings, message, Settings.NoticeRule(input.AppKey));
-            if (agentWait?.Kind == AgentWaitKind.Tell) { AgentAsks.Tell(message); input = NoticeIntake.FromPipe(message); }
+            var agentWait = _app.Agents is IAgentDesktop agent
+                ? agent.PlanWait(message, Settings.NoticeRule(input.AppKey), Settings.NoticeStyles, Settings.NoticeStaySeconds)
+                : AgentShows.Wait(Settings, message, Settings.NoticeRule(input.AppKey));
+            if (agentWait?.Kind == AgentWaitKind.Tell) { BrimDeck.Core.Notices.HookNoticeFallback.Tell(message); input = NoticeIntake.FromPipe(message); }
             // A coding agent's hook names no icon: its notices carry the tool's own (AgentIcons).
             if (input.IconRef is null && AgentIcons.ForNotice(input.ReplaceKey) is { } agentIcon) input = input with { IconRef = agentIcon };
             var outcome = Receive(input);
@@ -390,7 +381,7 @@ internal sealed partial class NoticeCenter : IDisposable
             if (!input.Awaited || outcome is not { Notice: { } notice, Receipt: NoticeReceipt.Accepted or NoticeReceipt.Updated }) return new(reply);
             reply.Waiting = true;
             var wait = agentWait is { Kind: not AgentWaitKind.Tell } planned ? BeginWait(notice, planned.For, untilClosed: planned.Kind == AgentWaitKind.Island) : BeginWait(notice);
-            return new NoticePipeServer.Answer(reply, wait.Task, () => _dispatcher.BeginInvoke(() => Abandon(notice.Id, wait)));
+            return new NoticePipeReply(reply, wait.Task, () => _dispatcher.BeginInvoke(() => Abandon(notice.Id, wait)));
         });
     }
 
@@ -421,7 +412,7 @@ internal sealed partial class NoticeCenter : IDisposable
             return (NoticeProtocol.Reply(NoticeResults.Filtered, "not-found", eventId), null);
         EndWait(notice.Id, NoticeWaits.Dismissed);
         Delete(notice);
-        var windows = notice.Origin == NoticeOrigin.Windows && notice.InstanceKey.StartsWith("windows:", StringComparison.Ordinal) ? _windows.RemoveAsync(notice.InstanceKey) : null;
+        var windows = notice.Origin == NoticeOrigin.Windows && notice.InstanceKey.StartsWith("windows:", StringComparison.Ordinal) ? _windows?.RemoveAsync(notice.InstanceKey) : null;
         return (NoticeProtocol.Reply(NoticeResults.Accepted, null, eventId), windows);
     }
 
@@ -496,8 +487,6 @@ internal sealed partial class NoticeCenter : IDisposable
         return true;
     }
 
-    // Takes a coding agent's report of its session (AgentCenter) and gives the reply; set once at start.
-    public Func<NoticeMessage, NoticeMessage>? AgentReport { get; set; }
 
     // A notice its sender waited for was answered here: the button's key, or AnswerKey for its questions.
     public event Action<Notice, string?>? Answered;
@@ -588,7 +577,7 @@ internal sealed partial class NoticeCenter : IDisposable
     // a shortcut: NoticeIntake.Runs) is shown selected in its folder instead: BrimDeck starts nothing a sender names.
     private async Task<bool> OpenTargetAsync(string target)
     {
-        if (target.StartsWith(NoticeIntake.AppTarget, StringComparison.OrdinalIgnoreCase)) return await _windows.LaunchAsync(target[NoticeIntake.AppTarget.Length..], null);
+        if (target.StartsWith(NoticeIntake.AppTarget, StringComparison.OrdinalIgnoreCase)) return _windows is { } windows && await windows.LaunchAsync(target[NoticeIntake.AppTarget.Length..], null);
         try
         {
             bool web = Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
@@ -628,17 +617,17 @@ internal sealed partial class NoticeCenter : IDisposable
         {
             // brim-notify inside the distribution waits for a reply through the agent: it hears why at once (core-M2).
             if (message.Type is NoticeTypes.Notify or NoticeTypes.List or NoticeTypes.Remove && message.Origin == "cli" && message.EventId is { } id)
-                _wsl.Send(distro, NoticeProtocol.Reply(NoticeResults.Rejected, refusal, id));
+                _wsl?.Send(distro, NoticeProtocol.Reply(NoticeResults.Rejected, refusal, id));
             return;
         }
-        bool server = _wsl.States.TryGetValue(distro, out var state) && state.State == WslAgentState.Server;
+        bool server = WslStates.TryGetValue(distro, out var state) && state.State == WslAgentState.Server;
         switch (message.Type)
         {
             case NoticeTypes.Notify:
             {
                 if (!Admit("wsl:" + distro))
                 {
-                    if (message.Origin == "cli" && message.EventId is { } refused) _wsl.Send(distro, NoticeProtocol.Reply(NoticeResults.Rejected, "rate-limited", refused));
+                    if (message.Origin == "cli" && message.EventId is { } refused) _wsl?.Send(distro, NoticeProtocol.Reply(NoticeResults.Rejected, "rate-limited", refused));
                     break;
                 }
                 var input = NoticeIntake.FromAgent(message, distro, server);
@@ -661,26 +650,26 @@ internal sealed partial class NoticeCenter : IDisposable
                             if (_disposed || !done.IsCompletedSuccessfully) return;
                             var result = done.Result;
                             result.EventId = id;
-                            _wsl.Send(distro, result);
+                            _wsl?.Send(distro, result);
                         }), TaskScheduler.Default);
                     }
-                    _wsl.Send(distro, reply);
+                    _wsl?.Send(distro, reply);
                 }
                 break;
             }
             // brim notify list and remove inside the distribution, answered through the agent by the message's id.
             case NoticeTypes.List when message.EventId is { } listed:
-                _wsl.Send(distro, Admit("wsl:" + distro) ? ListReply(message) : NoticeProtocol.Reply(NoticeResults.Rejected, "rate-limited", listed));
+                _wsl?.Send(distro, Admit("wsl:" + distro) ? ListReply(message) : NoticeProtocol.Reply(NoticeResults.Rejected, "rate-limited", listed));
                 break;
             case NoticeTypes.Remove when message.EventId is { } removing:
             {
-                if (!Admit("wsl:" + distro)) { _wsl.Send(distro, NoticeProtocol.Reply(NoticeResults.Rejected, "rate-limited", removing)); break; }
+                if (!Admit("wsl:" + distro)) { _wsl?.Send(distro, NoticeProtocol.Reply(NoticeResults.Rejected, "rate-limited", removing)); break; }
                 var (reply, windows) = Remove(NoticeIntake.FromAgent(message, distro, server), removing);
-                if (windows is null) { _wsl.Send(distro, reply); break; }
+                if (windows is null) { _wsl?.Send(distro, reply); break; }
                 _ = windows.ContinueWith(done => _dispatcher.BeginInvoke(() =>
                 {
                     if (!done.IsCompletedSuccessfully || !done.Result) reply.Detail = WindowsKept;
-                    if (!_disposed) _wsl.Send(distro, reply);
+                    if (!_disposed) _wsl?.Send(distro, reply);
                 }), TaskScheduler.Default);
                 break;
             }
@@ -727,7 +716,7 @@ internal sealed partial class NoticeCenter : IDisposable
     private void PlayOnce(AttentionItem item)
     {
         if (NoticeSounds.For(item) is not { Length: > 0 } sound) return;
-        if (_soundPace.Admit(item.Key + ":" + item.Level, Sounds.Looping, DateTimeOffset.UtcNow)) Sounds.Once(sound);
+        if (Sounds is { } sounds && _soundPace.Admit(item.Key + ":" + item.Level, sounds.Looping, DateTimeOffset.UtcNow)) sounds.Once(sound);
     }
 
     // The loop follows what the islands show, not the steps that led there: it plays while an island shows a notice that stays
@@ -739,7 +728,7 @@ internal sealed partial class NoticeCenter : IDisposable
         if (!_disposed)
             foreach (var deck in _app.Decks)
                 if (Attention.Current(deck.NoticeLane) is { Persistent: true } item && NoticeSounds.For(item) is { Length: > 0 } sound) { loop = sound; break; }
-        Sounds.Loop(loop);
+        Sounds?.Loop(loop);
     }
 
     private void Schedule()
@@ -831,34 +820,16 @@ internal sealed partial class NoticeCenter : IDisposable
     private void ReportDismissed(Notice notice)
     {
         if ((notice.Capabilities & NoticeCapabilities.ReportDismissal) == 0 || notice.Distro is not { } distro) return;
-        if (NoticeProtocol.ToAgent(NoticeTypes.Dismissed, notice.InstanceKey) is { } message) _wsl.Send(distro, message);
+        if (NoticeProtocol.ToAgent(NoticeTypes.Dismissed, notice.InstanceKey) is { } message) _wsl?.Send(distro, message);
     }
 
     public bool CanOpen(Notice notice) => notice.AppKey is WeChatRows.AppKey or FeishuBanners.AppKey || notice.Origin == NoticeOrigin.Windows && (notice.Capabilities & NoticeCapabilities.OpenApp) != 0
         || notice.Actions.Any(action => action.Key == "default") && (notice.Capabilities & NoticeCapabilities.Actions) != 0;
 
-    // The watch of the call window a call's notice was read from, while that call still rings; else null.
-    private CallWindowWatch? RingingWatch(Notice notice)
-        => !notice.Call || !notice.SourcePresent ? null
-            : new[] { _wechatCalls, _dingTalkCalls, _feishuCalls }.FirstOrDefault(watch => watch is not null && watch.Has(notice.InstanceKey));
-
-    // Whether the notices page offers to answer and to decline the call here: its window still rings; and whether it also offers
-    // to answer a video call with voice only.
-    public bool CanAnswer(Notice notice) => RingingWatch(notice) is not null;
-    public bool CanAnswerWithVoice(Notice notice) => RingingWatch(notice) is { } watch && watch.HasVoice(notice.InstanceKey);
-
-    // Answers or declines the call with its window's own button. False when that did not work; the caller says so.
-    public async Task<bool> AnswerAsync(Notice notice, CallAnswer answer)
-    {
-        if (RingingWatch(notice) is not { } watch) return false;
-        try
-        {
-            if (!await watch.Press(notice.InstanceKey, answer)) return false;
-            Hub.MarkViewed(notice.Id);
-            return true;
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { Log(ex); return false; }
-    }
+    public bool CanAnswer(Notice notice) => _provider?.CanAnswer(notice) == true;
+    public bool CanAnswerWithVoice(Notice notice) => _provider?.CanAnswer(notice, true) == true;
+    public Task<bool> AnswerAsync(Notice notice, CallAnswer answer) => _provider?.AnswerAsync(notice, answer) ?? Task.FromResult(false);
+    public bool? FeishuReading => _provider?.FeishuReading;
 
     // Opens the application the notice came from. False when that did not work; the caller keeps the details open and says so.
     // Any failure on the way is recorded (notices.log) and reads as not opened: the notices page's button and the island's do not
@@ -874,7 +845,7 @@ internal sealed partial class NoticeCenter : IDisposable
         Hub.MarkViewed(notice.Id);
         if (notice.AppKey == WeChatRows.AppKey) return await OpenWeChatAsync(notice);
         // Feishu's notices name no toast to replay: its open window is brought forward, else its Start menu entry starts it.
-        if (notice.AppKey == FeishuBanners.AppKey) return await _windows.LaunchAsync(FeishuBanners.StartMenuId);
+        if (notice.AppKey == FeishuBanners.AppKey) return _windows is { } windows && await windows.LaunchAsync(FeishuBanners.StartMenuId);
         if (notice.Origin == NoticeOrigin.Windows)
         {
             if (notice.AppId.Length == 0) return false;
@@ -882,8 +853,8 @@ internal sealed partial class NoticeCenter : IDisposable
             // it, else as the notice kept it (Notice.Launch: its sender withdrew the toast, or BrimDeck restarted). Where there is
             // none or it is not supported, the application alone is opened (LaunchAsync).
             uint? id = ToastActivation.NotificationId(notice.InstanceKey, notice.AppId);
-            WindowsNoticeSource.Replay? replay = id is not null || notice.Launch is not null ? new WindowsNoticeSource.Replay(id, notice.Launch) : null;
-            return await _windows.LaunchAsync(notice.AppId, replay);
+            NoticeReplay? replay = id is not null || notice.Launch is not null ? new NoticeReplay(id, notice.Launch) : null;
+            return _windows is { } windows && await windows.LaunchAsync(notice.AppId, replay);
         }
         if (notice.Actions.Any(action => action.Key == "default")) return Invoke(notice, "default");
         return false;
@@ -894,7 +865,7 @@ internal sealed partial class NoticeCenter : IDisposable
     {
         if ((notice.Capabilities & NoticeCapabilities.Actions) == 0 || notice.Distro is not { } distro
             || NoticeProtocol.ToAgent(NoticeTypes.Action, notice.InstanceKey, key) is not { } message) return false;
-        _wsl.Send(distro, message);
+        _wsl?.Send(distro, message);
         Hub.SourceRemoved(notice.InstanceKey);
         Withdraw(notice.Id);
         return true;
@@ -919,7 +890,7 @@ internal sealed partial class NoticeCenter : IDisposable
         bool On() => _enabled && !_disposed;
         if (!On()) return (WindowsSyncStatus.Off, 0, 0);
         IReadOnlyList<NoticeInput>? present;
-        try { present = await _windows.ReadCenterAsync(); }
+        try { present = _windows is { } source ? await source.ReadCenterAsync() : null; }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or TimeoutException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException)
         {
             Log(ex);
@@ -1039,20 +1010,6 @@ internal sealed partial class NoticeCenter : IDisposable
         if (edit(settings)) _app.UpdateSettings(settings);
     });
 
-    // A session of a coding agent started (AgentCenter): its start shows when the tool's style shows it (AgentStyle.Start), as
-    // a notice of the tool (its name, its icon, the project), under a key of the session's own and waited for by nobody. With
-    // the start not shown, nothing is posted at all.
-    public void PostAgentStart(string harness, string session, string name, string project)
-    {
-        if (!_enabled || _disposed || Settings.AgentStyleFor(harness).Start.Show == AgentShow.None) return;
-        string key = AgentKeys.Start(harness, session);
-        Receive(new NoticeInput
-        {
-            Origin = NoticeOrigin.Cli, AppKey = NoticeKeys.Cli(null, name), AppName = name, InstanceKey = "cli::" + name + ":" + key, ReplaceKey = key,
-            IconRef = AgentIcons.ForNotice(key), Title = Loc.T("会话开始", "Session started"), Context = project, Category = NoticeCategory.Info
-        });
-    }
-
     // ----- Time-kind notices -----
 
     // Waits for the next reminder, at most DueRecheck at a time. Nothing runs while nothing is due.
@@ -1148,8 +1105,9 @@ internal sealed partial class NoticeCenter : IDisposable
     {
         if (!_enabled) return;
         if (Settings.NoticesPausedUntil is { } until && until <= DateTimeOffset.UtcNow) { _app.Settings.NoticesPausedUntil = null; _app.QueueSave(); }
+        if (_quiet is null || _windows is null) return;
         _quiet.Recheck();
-        bool quiet = _quiet.Locked || Paused || Settings.NoticeRespectFocus && (_quiet.FocusActive || NoticeQuiet.PresentationOrQuietTime());
+        bool quiet = _quiet.Locked || Paused || Settings.NoticeRespectFocus && (_quiet.FocusActive || _quiet.PresentationOrQuietTime());
         _windows.SetQuiet(_quiet.Locked || Paused);
         if (quiet) { if (!_quietCheck.IsEnabled) _quietCheck.Start(); } else _quietCheck.Stop();
         if (quiet == Quiet) return;
@@ -1210,7 +1168,7 @@ internal sealed partial class NoticeCenter : IDisposable
     {
         try
         {
-            var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BrimDeck", "notices.log");
+            var path = Path.Combine(AppDataDirectory.Path, "notices.log");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             if (File.Exists(path) && new FileInfo(path).Length > 256 * 1024) File.Move(path, path + ".old", true);
             File.AppendAllText(path, $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}] {ApplicationVersion.Current} {entry}");
@@ -1218,245 +1176,31 @@ internal sealed partial class NoticeCenter : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
-    // ----- History -----
-
-    // The folder the notices are kept in (NoticeStorage).
-    public static string HistoryFolder(DeckSettings settings) => NoticeStorage.Folder;
-
-    // Follows the settings: where the notices are kept and whether (see NoticeHistoryPlan for what that does with the file).
-    private void UseHistoryFolder(DeckSettings settings)
-    {
-        string folder = HistoryFolder(settings);
-        bool keep = settings.NoticeHistory, kept = _keepHistory;
-        // A folder not checked yet (notices were not kept) is left as it was before: only BrimDeck's own file names go, and
-        // never through a link (NoticeHistory.Delete). A refused one is left alone.
-        bool oldTrusted = _folderTrust is null or NoticeStorage.FolderTrust.Trusted;
-        _keepHistory = keep;
-        var old = _history;
-        bool? loaded = _historyLoaded ? true : !_loadingHistory && HistoryState == NoticeHistoryState.Empty ? false : null;
-        var steps = NoticeHistoryPlan.For(old?.DirectoryPath, folder, kept, keep, loaded);
-        if (old is null || !NoticeHistoryPlan.SameFolder(old.DirectoryPath, folder))
-        {
-            _history = new NoticeHistory(folder, new NoticeProtection());
-            SetLoaded(false); HistoryState = NoticeHistoryState.Empty;
-            _folderTrust = null; _moveFrom = null;
-        }
-        // Switched on again: the folder is checked and its file read (the file was removed while off, so the list in memory
-        // is written there next) before anything is saved, as at start-up.
-        else if (keep && !kept && _folderTrust is null) SetLoaded(false);
-        UseIconFolder();
-        foreach (var step in steps)
-            switch (step)
-            {
-                // After a save, the old file goes once the new one is written (SaveAsync); a refused folder is left alone.
-                case NoticeHistoryStep.DeleteOld when steps.Contains(NoticeHistoryStep.Save): _retired = old; break;
-                case NoticeHistoryStep.DeleteOld when oldTrusted: DeleteFiles(old!); break;
-                // Moved in the background, once the new folder has been checked (LoadHistoryAsync).
-                case NoticeHistoryStep.MoveOld when oldTrusted: _moveFrom = old!.DirectoryPath; break;
-                // After a Load, the save follows the reading (LoadHistoryAsync).
-                case NoticeHistoryStep.Save when !steps.Contains(NoticeHistoryStep.Load): QueueSave(); break;
-            }
-        // Not kept: no copy stays behind anywhere.
-        if (!keep && _retired is { } retired) { _retired = null; DeleteFiles(retired); }
-    }
-
-    // Application icons are kept beside the saved notices only while notices are kept (memory only leaves nothing on disk),
-    // and only once the folder was checked and found Trusted (N1): a refused folder is neither written to nor read from, and
-    // one not created yet is created by Prepare, private, never by an icon's write with the parent's rights.
-    private void UseIconFolder()
-        => Icons.Folder = _keepHistory && _folderTrust == NoticeStorage.FolderTrust.Trusted && _history is { } history ? history.DirectoryPath : "";
-
-    private void DeleteFiles(NoticeHistory history) => Remove(() => { history.Delete(); NoticeIcons.DeleteStored(history.DirectoryPath); });
-
-    // Disk work that removes old files, off the UI thread (L6): a folder on a network share that does not answer must not
-    // freeze it. In order, after what was queued before; on exit it is done at once, before the process ends.
-    private void Remove(Action work)
-    {
-        if (_disposed) { work(); return; }
-        _deleting = _deleting.ContinueWith(_ => { try { work(); } catch (Exception ex) { Log(ex); } }, TaskScheduler.Default);
-    }
-
-    // Whether the folder's file has been read; until then the hub remembers what was deleted or cleared (C-L2).
-    private void SetLoaded(bool loaded) { _historyLoaded = loaded; Hub.TrackRemovals = !loaded; }
-
-    private void LoadHistory()
-    {
-        if (_historyLoaded || _loadingHistory || _history is not { } history) return;
-        if (!Settings.NoticeHistory) { Remove(history.Delete); SetLoaded(true); HistoryState = NoticeHistoryState.Empty; return; }
-        // A refused folder stays refused until another is chosen (or the user closes it to other accounts).
-        if (_folderTrust is { } trust && trust is not (NoticeStorage.FolderTrust.Trusted or NoticeStorage.FolderTrust.Unreachable)) { HistoryState = NoticeHistoryState.Refused; return; }
-        _loadingHistory = true;
-        var moveFrom = _moveFrom;
-        _ = LoadHistoryAsync(history, true, moveFrom, check: _folderTrust != NoticeStorage.FolderTrust.Trusted);
-    }
-
-    // Read in the background (perf-9). Notices arriving meanwhile join the list, and nothing is written until the file has
-    // been read: a file that cannot be reached now is read again later instead of being written over (core-M4). The folder
-    // is checked (and the default one created) here too, once per folder, before anything is moved into, read from or
-    // written to it (sec-M1, C-M2): a network folder that does not answer holds up the reading, not the UI.
-    private async Task LoadHistoryAsync(NoticeHistory history, bool moveLegacy, string? moveFrom, bool check)
-    {
-        (NoticeStorage.FolderTrust Trust, NoticeHistoryState State, List<Notice> Notices, List<NoticeKnownApp> Apps, List<AgentSession> Agents) read;
-        bool closable = false;
-        try
-        {
-            // Old files still being removed go first (Remove): the folder may be the one they are removed from.
-            await _deleting;
-            read = await Task.Run(() =>
-            {
-                var trust = check ? NoticeStorage.Prepare(history.DirectoryPath) : NoticeStorage.FolderTrust.Trusted;
-                closable = trust == NoticeStorage.FolderTrust.Shared && NoticeStorage.Closable(history.DirectoryPath);
-                if (trust != NoticeStorage.FolderTrust.Trusted) return (trust, NoticeHistoryState.Refused, new List<Notice>(), new List<NoticeKnownApp>(), new List<AgentSession>());
-                // A file never read moves along with the folder (life-L1).
-                if (moveFrom is not null) NoticeStorage.Move(moveFrom, history.DirectoryPath);
-                // The first time, notices an earlier version kept in the install folder move to the data folder.
-                if (moveLegacy) NoticeStorage.MoveLegacy(history.DirectoryPath);
-                var state = history.Load(out var notices, out var apps, out var agents);
-                return (trust, state, notices, apps, agents);
-            });
-        }
-        finally { _loadingHistory = false; }
-        if (_disposed) return;
-        // The folder changed meanwhile: the new one is read instead.
-        if (_history != history) { if (_enabled) LoadHistory(); return; }
-        // A folder that could not be checked now is checked again with the next reading.
-        _folderTrust = read.Trust == NoticeStorage.FolderTrust.Unreachable ? null : read.Trust;
-        HistoryClosable = closable;
-        UseIconFolder();
-        if (read.Trust == NoticeStorage.FolderTrust.Trusted && _moveFrom == moveFrom) _moveFrom = null;
-        HistoryState = read.Trust == NoticeStorage.FolderTrust.Unreachable ? NoticeHistoryState.Unavailable : read.State;
-        if (read.State is NoticeHistoryState.Loaded or NoticeHistoryState.Empty)
-        {
-            // What arrived while the file was read, or the list that moved here from another folder, is written now.
-            bool arrived = Hub.Notices.Count > 0;
-            if (read.State == NoticeHistoryState.Loaded)
-            {
-                // Agents' notices kept by a version that gave them no icon get the tool's now.
-                foreach (var kept in read.Notices) kept.IconRef ??= AgentIcons.ForNotice(kept.ReplaceKey);
-                Hub.Load(read.Notices, read.Apps, DateTimeOffset.UtcNow);
-                // The coding agents' sessions kept with them come back too (AgentCenter).
-                LoadedAgents = read.Agents;
-                AgentsLoaded?.Invoke(read.Agents);
-            }
-            SetLoaded(true);
-            if (arrived || _retired is not null) QueueSave();
-        }
-        Changed?.Invoke();
-    }
-
-    // Reads a file that could not be reached again now (the settings page), instead of at the next maintenance.
-    public void RetryHistory() { if (_enabled && HistoryState is NoticeHistoryState.Unavailable or NoticeHistoryState.Denied) LoadHistory(); }
-
-    // What made BrimDeck refuse the folder, or null while it is used (or not checked yet).
-    public NoticeStorage.FolderTrust? HistoryRefusal => _folderTrust is { } trust && trust != NoticeStorage.FolderTrust.Trusted ? trust : null;
-
-    // Whether a Shared folder can be made the user's own from the settings page (NoticeStorage.Closable, M3).
-    public bool HistoryClosable { get; private set; }
-
-    // Closes a folder of the user's own that other accounts may write in (the settings page) and reads it again.
-    public async Task CloseHistoryFolderAsync()
-    {
-        if (_history is not { } history || _folderTrust != NoticeStorage.FolderTrust.Shared || !HistoryClosable) return;
-        await Task.Run(() => NoticeStorage.Close(history.DirectoryPath));
-        if (_disposed || _history != history) return;
-        _folderTrust = null; HistoryState = NoticeHistoryState.Empty;
-        UseIconFolder();
-        if (_enabled) LoadHistory();
-        Changed?.Invoke();
-    }
-
-    // Replaces a file that could not be read (damaged, not readable by this account, or a link in a folder BrimDeck uses)
-    // with the current (empty or new) list.
-    public void ResetHistory()
-    {
-        if (_folderTrust != NoticeStorage.FolderTrust.Trusted || _loadingHistory) return;
-        // Off the UI thread like other deletions (Remove); the save that follows waits for it.
-        if (_history is { } history) Remove(history.Delete);
-        HistoryState = NoticeHistoryState.Empty;
-        SetLoaded(true);
-        QueueSave();
-        Changed?.Invoke();
-    }
-
-    // The coding agents' sessions are kept with the notices (AgentCenter): what to save, what was read, and a change to save.
-    public Func<IReadOnlyList<AgentSession>>? AgentHistory { get; set; }
-    public List<AgentSession>? LoadedAgents { get; private set; }
-    public event Action<List<AgentSession>>? AgentsLoaded;
-    public void AgentsChanged() => QueueSave(minor: true);
-
-    private bool CanSave => Settings.NoticeHistory && _history is not null && _historyLoaded && !_loadingHistory && _folderTrust == NoticeStorage.FolderTrust.Trusted;
-
-    // A sooner save replaces a later one; a minor change never puts off one already due.
-    private void QueueSave(bool minor = false)
-    {
-        if (_disposed || !CanSave) return;
-        var wait = minor ? MinorSaveDelay : SaveDelay;
-        if (_saveTimer.IsEnabled && _saveTimer.Interval <= wait) return;
-        _saveTimer.Interval = wait;
-        _saveTimer.Start();
-    }
-
-    // The list is copied here, on the UI thread; encrypting and writing happen in the background, one save at a time.
-    private async Task SaveAsync()
-    {
-        if (_history is not { } history || !CanSave) return;
-        if (_saving) { _savePending = true; return; }
-        _saving = true;
-        bool codes = Settings.CodesHidden;
-        var notices = Hub.Notices.Select(n => NoticeCodes.ForHistory(n, codes).Copy()).ToList();
-        var apps = Hub.KnownApps.ToList();
-        long order = history.NextOrder();
-        bool written = false;
-        var agents = AgentHistory?.Invoke() ?? [];
-        try { await _deleting; written = await Task.Run(() => history.Save(notices, apps, () => _keepHistory && _history == history, order, agents)); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException) { }
-        finally { _saving = false; }
-        if (written) Retire(history);
-        if (_savePending) { _savePending = false; QueueSave(); }
-    }
-
-    // The list is written in its new folder: the file it moved away from goes.
-    private void Retire(NoticeHistory written)
-    {
-        if (_retired is not { } retired || _history != written) return;
-        _retired = null;
-        if (!NoticeHistoryPlan.SameFolder(retired.DirectoryPath, written.DirectoryPath)) DeleteFiles(retired);
-    }
-
-    // On exit: what is not saved yet is written now, and kept on the disk itself. A background save still under way may reach
-    // the file before or after this one; its list was copied earlier, so NoticeHistory.Save skips it if it comes last, and the
-    // newest list is the one left on disk.
-    public void Flush()
-    {
-        if (!_saveTimer.IsEnabled && !_savePending && !_saving) return;
-        _saveTimer.Stop(); _savePending = false;
-        if (_history is not { } history || !CanSave) return;
-        try { if (history.Save(Hub.Notices.Select(n => NoticeCodes.ForHistory(n, Settings.CodesHidden)).ToList(), Hub.KnownApps, agents: AgentHistory?.Invoke())) Retire(history); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException) { }
-    }
+    private INoticeArchive? Archive => _provider?.Archive;
+    public NoticeHistoryState HistoryState => Archive?.HistoryState ?? NoticeHistoryState.Empty;
+    public string? FolderError => Archive?.FolderError;
+    public bool CanRestrictFolder => Archive?.CanRestrictFolder == true;
+    public void RetryHistory() => Archive?.RetryHistory();
+    public void ResetHistory() => Archive?.ResetHistory();
+    public Task CloseHistoryFolderAsync() => Archive?.CloseHistoryFolderAsync() ?? Task.CompletedTask;
+    public void Flush() => Archive?.Flush();
 
     public void Dispose()
     {
         if (_disposed) return;
         // The sources stop first, so nothing arrives after the last save (core-L3).
-        _pipe?.Dispose(); _pipe = null;
-        _flash?.Dispose(); _flash = null;
         _wechat?.Dispose(); _wechat = null;
         _dingTalkMessages?.Dispose(); _dingTalkMessages = null;
-        _dingTalkCalls?.Dispose(); _dingTalkCalls = null;
-        _feishu?.Dispose(); _feishu = null;
-        _windows.Dispose(); _wsl.Dispose();
+        _detachWindows?.Invoke(); _detachWindows = null;
+        _windows?.Stop();
         _disposed = true;
         // BrimDeck exits: the senders that wait hear nothing more (their connections end with the pipe), and no timer of
         // theirs fires afterwards.
         foreach (var waiter in _waits.Values) { waiter.Timer.Stop(); waiter.Result.TrySetCanceled(); }
         _waits.Clear(); _agentWaits.Clear(); _overdue.Clear(); _samples.Clear(); _lookSamples.Clear();
         Flush();
-        _attentionTimer.Stop(); _saveTimer.Stop(); _maintenance.Stop(); _quietCheck.Stop(); _resumeLimit.Stop(); _timeDue.Stop(); _liveTick.Stop();
+        _attentionTimer.Stop(); _maintenance.Stop(); _quietCheck.Stop(); _resumeLimit.Stop(); _timeDue.Stop(); _liveTick.Stop();
         _changeTimer.Stop(); _refreshTimer.Stop();
-        Sounds.Dispose();
-        Microsoft.Win32.SystemEvents.TimeChanged -= ClockMoved;
-        Microsoft.Win32.SystemEvents.PowerModeChanged -= PowerChanged;
-        _quiet.Dispose();
+        ObserveSession(false);
     }
 }

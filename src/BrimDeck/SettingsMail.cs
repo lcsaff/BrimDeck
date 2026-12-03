@@ -47,7 +47,8 @@ public sealed partial class SettingsWindow
         intro.Inlines.Add(new Run(" "));
         intro.Inlines.Add(InlineLink(Loc.T("使用说明 ↗", "How it works ↗"), Updates.GitHubUpdates.RepositoryUrl + Loc.T("/blob/main/docs/zh-CN/mail.md", "/blob/main/docs/en-US/mail.md")));
         _content.Children.Add(intro);
-        NoticesOffRow();
+        if (_app.Mail?.CanNotify != true)
+            _content.Children.Add(TextLine(Loc.T("邮箱可继续连接。启用通知插件和动态通知后可接收新邮件提醒。", "Mailboxes can stay connected. Enable the notifications plugin and dynamic notices to receive new mail alerts."), 12, TextSecondary));
 
         string title = Loc.T("已连接的邮箱", "Connected mailboxes");
         string Help() => Loc.T("只读取收件箱里新到的邮件，不改变已读状态，不发送也不删除邮件。授权码或登录凭据加密保存在本机，只发往邮箱服务商的服务器。",
@@ -75,9 +76,10 @@ public sealed partial class SettingsWindow
 
         // The rows follow their connections, and when mail last came, while the page shows.
         var watcher = new Border();
+        var mail = _app.Mail;
         Action refresh = () => { foreach (var row in _mailRows.ToList()) row(); };
-        watcher.Loaded += (_, _) => { _app.Mail.Changed += refresh; if (_app.Notices is { } center) center.Changed += refresh; };
-        watcher.Unloaded += (_, _) => { _app.Mail.Changed -= refresh; if (_app.Notices is { } center) center.Changed -= refresh; };
+        watcher.Loaded += (_, _) => { if (mail != null) mail.Changed += refresh; if (_app.Notices is { } center) center.Changed += refresh; };
+        watcher.Unloaded += (_, _) => { if (mail != null) mail.Changed -= refresh; if (_app.Notices is { } center) center.Changed -= refresh; };
         Target.Children.Add(watcher);
     }
 
@@ -218,8 +220,7 @@ public sealed partial class SettingsWindow
     private (MailDot Dot, string Text, bool Refused) MailStateLine(MailAccount account)
     {
         if (!account.Enabled) return (MailDot.Waiting, Loc.T("已关闭接收", "Receiving is off"), false);
-        if (!S.NoticesEnabled) return (MailDot.Waiting, Loc.T("未连接", "Not connected"), false);
-        return _app.Mail.Status(account.Id) switch
+        return _app.Mail?.Status(account.Id) switch
         {
             { State: MailState.Watching } => (MailDot.Good, Loc.T("已连接", "Connected"), false),
             { State: MailState.Retrying } => (MailDot.Caution, Loc.T("连接中断，稍后自动重连", "Connection lost; trying again shortly"), false),
@@ -318,7 +319,7 @@ public sealed partial class SettingsWindow
         var againSeparator = Separator();
         var again = Link(provider.SignIn == MailSignIn.Microsoft ? Loc.T("重新登录", "Sign in again") : Loc.T("重新填写", "Enter again"), account.Address, () => ShowMailDialog(account));
         var retrySeparator = Separator();
-        var retry = Link(Loc.T("重试", "Retry"), account.Address, () => _app.Mail.Retry(account.Id));
+        var retry = Link(Loc.T("重试", "Retry"), account.Address, () => _app.Mail?.Retry(account.Id));
         var line = new WrapPanel { Margin = new Thickness(0, 2, 0, 0) };
         // The dot on the middle of the state's letters (StepLine).
         foreach (var part in new FrameworkElement[] { new StepLine(dot, state, 6), tailSeparator, tail, lastSeparator, last, againSeparator, again, retrySeparator, retry }) line.Children.Add(part);
@@ -328,7 +329,7 @@ public sealed partial class SettingsWindow
             state.Text = text;
             state.SetResourceReference(TextBlock.ForegroundProperty, kind == MailDot.Problem ? "SettingsError" : "SettingsTextSecondary");
             // The server's own words, where it gave any, for whoever wants them.
-            state.ToolTip = _app.Mail.Status(account.Id) is { Detail.Length: > 0 } status && account.Enabled ? status.Detail : null;
+            state.ToolTip = _app.Mail?.Status(account.Id) is { Detail.Length: > 0 } status && account.Enabled ? status.Detail : null;
             dot.Fill = kind switch { MailDot.Good => UI.Brush(_palette.Positive), MailDot.Problem => UI.Brush(_palette.Negative), _ => Brushes.Transparent };
             dot.Stroke = kind switch { MailDot.Caution => UI.Brush(CautionColor), MailDot.Waiting => UI.Brush(_palette.InputBorder), _ => null };
             dot.StrokeThickness = kind is MailDot.Caution or MailDot.Waiting ? 1.2 : 0;
@@ -337,7 +338,7 @@ public sealed partial class SettingsWindow
             tail.Visibility = tailSeparator.Visibility = !refused && tail.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             last.Visibility = lastSeparator.Visibility = !refused && last.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             again.Visibility = againSeparator.Visibility = refused ? Visibility.Visible : Visibility.Collapsed;
-            retry.Visibility = retrySeparator.Visibility = refused && _app.Mail.Status(account.Id) is not null ? Visibility.Visible : Visibility.Collapsed;
+            retry.Visibility = retrySeparator.Visibility = refused && _app.Mail?.Status(account.Id) is not null ? Visibility.Visible : Visibility.Collapsed;
         };
         read();
         return line;
@@ -795,7 +796,8 @@ public sealed partial class SettingsWindow
                 if (microsoft)
                 {
                     Wait(Loc.T("等待在浏览器中登录…", "Waiting for the sign-in in the browser…"));
-                    var tokens = await _app.Mail.SignInMicrosoftAsync(existing?.Address, url => { try { UI.OpenUrl(url); return true; } catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; } }, token);
+                    if (_app.Mail is not { } mail) return;
+                    var tokens = await mail.SignInMicrosoftAsync(existing?.Address, url => { try { UI.OpenUrl(url); return true; } catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; } }, token);
                     if (tokens is null) { Say(Loc.T("登录没有完成，请重试。", "The sign-in was not completed. Try again."), true); return; }
                     if (tokens.Address is not { } signedIn)
                     { Say(Loc.T("没有读到这个账户的邮箱地址。请登录一个有 Outlook 邮箱的账户。", "This account's email address could not be read. Sign in to an account that has an Outlook mailbox."), true); return; }

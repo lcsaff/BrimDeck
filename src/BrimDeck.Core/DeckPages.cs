@@ -4,6 +4,8 @@ namespace BrimDeck.Core;
 // and which page the panel falls back to. The panel and the settings window ask here instead of comparing pages themselves.
 public static class DeckPages
 {
+    // Set only by the desktop process. Configuration readers can still interpret layouts
+    // containing pages whose packages are absent on this machine.
     // The page switch, left to right, until the order is changed in the settings (DeckSettings.PageOrder). The clipboard comes
     // before the devices, as their groups do in the settings' list; the recent notices and the planner come last.
     public static readonly IReadOnlyList<DeckPage> Order = [DeckPage.Usage, DeckPage.Music, DeckPage.Monitor, DeckPage.Clipboard, DeckPage.Devices, DeckPage.Weather, DeckPage.Notices, DeckPage.Agenda];
@@ -11,11 +13,11 @@ public static class DeckPages
     public static List<DeckPage> Normalize(IEnumerable<DeckPage>? order) => [.. (order ?? []).Where(page => Enum.IsDefined(page)).Concat(Order).Distinct()];
 
     // The notices page shows while the profile's switch for it is on.
-    public static bool Shown(DeckSettings settings, DeckPage page) => page switch
+    public static bool Shown(DeckSettings settings, DeckPage page) => (page switch
     {
         DeckPage.Usage => settings.UsagePage, DeckPage.Music => settings.MusicPage, DeckPage.Monitor => settings.MonitorPage, DeckPage.Devices => settings.DevicesPage,
         DeckPage.Weather => settings.WeatherPage, DeckPage.Clipboard => settings.ClipboardPage, DeckPage.Notices => settings.NoticesPage, DeckPage.Agenda => settings.AgendaPage, _ => false
-    };
+    });
 
     public static IReadOnlyList<DeckPage> Visible(DeckSettings settings) => settings.PageOrder.Where(page => Shown(settings, page)).ToList();
 

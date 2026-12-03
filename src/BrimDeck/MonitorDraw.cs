@@ -13,7 +13,7 @@ namespace BrimDeck;
 // see ThirdPartyNotices.txt). The page and the collapsed strip lead their figures alike: CPU, memory and GPU with a dial
 // carrying the reading's letter (Dial), the rates with an arrow, the temperatures with a thermometer and the drives with a drive
 // (Arrow).
-internal enum MonitorGlyph { Down, Up, Thermometer, Drive, Screen, DownTotal, UpTotal }
+internal enum MonitorGlyph { Down, Up, Thermometer, Drive, Screen, DownTotal, UpTotal, DriveRead, DriveWrite }
 // What is drawn of a dial (MonitorDraw.Dial): its track and letter, the arc of its share, or both.
 [Flags] internal enum DialParts { Face = 1, Share = 2, All = Face | Share }
 
@@ -34,6 +34,10 @@ internal static class MonitorDraw
         // pair spans 4 to 12 about the box's centre.
         [MonitorGlyph.DownTotal] = Frozen("M4.67,4 L8,7.33 L11.33,4 M4.67,8.67 L8,12 L11.33,8.67"),
         [MonitorGlyph.UpTotal] = Frozen("M4.67,12 L8,8.67 L11.33,12 M4.67,7.33 L8,4 L11.33,7.33"),
+        // A drive's rates: an arrow leaving a line (read) and one coming down onto it (written), so they are not taken for the network's
+        // arrows; after Lucide's arrow-up-from-line and arrow-down-to-line (ISC License), scaled from 24 to 16.
+        [MonitorGlyph.DriveRead] = Frozen("M8,11.33 V2 M4,6 L8,2 L12,6 M3.33,14 H12.67"),
+        [MonitorGlyph.DriveWrite] = Frozen("M8,2 V11.33 M4,7.33 L8,11.33 L12,7.33 M3.33,14 H12.67"),
     };
     private static Geometry Frozen(string data) { var geometry = Geometry.Parse(data); geometry.Freeze(); return geometry; }
 
@@ -108,7 +112,13 @@ internal static class MonitorDraw
         if ((parts & DialParts.Face) != 0) DialArc(drawing, c, radius, ring, 1, Look.Hex("ringTrack"));
         if ((parts & DialParts.Share) != 0 && share is { } value && value > .002) DialArc(drawing, c, radius, ring, Math.Min(1, value), color);
         if ((parts & DialParts.Face) == 0) return;
-        var text = Text(letter, letterSize, Look.Primary, ppd, strong: true);
+        Letter(drawing, c, letter, letterSize, Look.Primary, ppd);
+    }
+
+    // A dial's or a drive box's letter, centred on the point by its own outline.
+    private static void Letter(DrawingContext drawing, Point c, string letter, double letterSize, string color, double ppd)
+    {
+        var text = Text(letter, letterSize, color, ppd, strong: true);
         // Filled as its outline rather than drawn as text: WPF puts a glyph run's baseline on whole device pixels and hints the
         // glyph to them, which at a fractional scale left the letter up to a pixel above the ring's centre (0.7 px at 150 %). The
         // outline is rasterised exactly where it lies, as the ring is, so the two share their centre at any scale. Unhinted, it
@@ -119,12 +129,12 @@ internal static class MonitorDraw
         // counters of a 100 % letter open.
         // The outline, its bounds and its stroke are made once per letter, size, scale and text color (the page and the collapsed
         // row redraw their dials on every reading and every frame of a move).
-        var key = (letter, letterSize, ppd, Look.Primary);
+        var key = (letter, letterSize, ppd, color);
         if (!Letters.TryGetValue(key, out var made))
         {
             var outline = text.BuildGeometry(new Point()); outline.Freeze();
             double pixels = letterSize * ppd;
-            var stroke = new Pen(UI.Brush(Look.Primary), Math.Min(.06 * pixels, .17 * Math.Sqrt(pixels)) / ppd) { LineJoin = PenLineJoin.Round };
+            var stroke = new Pen(UI.Brush(color), Math.Min(.06 * pixels, .17 * Math.Sqrt(pixels)) / ppd) { LineJoin = PenLineJoin.Round };
             stroke.Freeze();
             if (Letters.Count > 64) Letters.Clear();
             Letters[key] = made = (outline, outline.Bounds, stroke);
@@ -132,8 +142,65 @@ internal static class MonitorDraw
         var (glyph, bounds, weight) = made;
         if (bounds.IsEmpty) return;
         drawing.PushTransform(Placed(new Matrix(1, 0, 0, 1, c.X - bounds.X - bounds.Width / 2, c.Y - bounds.Y - bounds.Height / 2)));
-        drawing.DrawGeometry(UI.Brush(Look.Primary), weight, glyph);
+        drawing.DrawGeometry(UI.Brush(color), weight, glyph);
         drawing.Pop();
+    }
+
+    // A drive letter's box: a rounded square, wider for a longer text ("+3"), open in the middle of its bottom edge like a dial, on the
+    // dials' track, its outline traced clockwise from the opening's left end by the share (the space in use or the drive's busy
+    // share), with the text inside. Square where a dial is round, so a drive's "C" is not read as the processor's dial. Without a
+    // share (null) only the track shows and the text is drawn in the tertiary color.
+    public static double DriveBoxWidth(string text, double height, double stroke, double letterSize, double ppd) =>
+        Math.Max(height, Math.Ceiling(Text(text, letterSize, PanelTheme.Main.Primary, ppd, strong: true).WidthIncludingTrailingWhitespace + 2 * stroke + 2 * BoxPad * height));
+    private const double BoxPad = 2.5 / 16, BoxRound = 5 / 16d;
+    public static void DriveBox(DrawingContext drawing, Rect box, double stroke, double letterSize, double? share, string color, string text, double ppd, PanelLook? look = null)
+    {
+        var Look = look ?? PanelTheme.Main;
+        double radius = BoxRound * box.Height, gap = radius;
+        var key = (box, stroke);
+        if (!Boxes.TryGetValue(key, out var track))
+        {
+            track = BoxOutline(box, stroke, radius, gap, 1);
+            if (Boxes.Count > 32) Boxes.Clear();
+            Boxes[key] = track;
+        }
+        drawing.DrawGeometry(null, Stroke(BoxPens, Look.Hex("ringTrack"), stroke, PenLineJoin.Round), track);
+        if (share is { } value && value > .002) drawing.DrawGeometry(null, Stroke(BoxPens, color, stroke, PenLineJoin.Round), BoxOutline(box, stroke, radius, gap, Math.Min(1, value)));
+        Letter(drawing, new Point(box.X + box.Width / 2, box.Y + box.Height / 2), text, letterSize, share is null ? Look.Tertiary : Look.Primary, ppd);
+    }
+
+    // The box's outline on the middle of its stroke, from the left end of the opening along the bottom, up the left side, across the
+    // top and down the right side to the right end of the opening, as far as the fraction of its length.
+    private static Geometry BoxOutline(Rect box, double stroke, double radius, double gap, double fraction)
+    {
+        double gx = box.X + stroke / 2, gy = box.Y + stroke / 2, w = box.Width - stroke, h = box.Height - stroke, r = Math.Max(0, radius - stroke / 2);
+        double cx = gx + w / 2, b = gy + h;
+        // Straight parts (from, to) and quarter circles (centre, starting angle), in order; angles grow clockwise on the screen.
+        var parts = new (bool Arc, Point A, Point B, double Angle)[]
+        {
+            (false, new(cx - gap / 2, b), new(gx + r, b), 0), (true, new(gx + r, b - r), default, Math.PI / 2),
+            (false, new(gx, b - r), new(gx, gy + r), 0), (true, new(gx + r, gy + r), default, Math.PI),
+            (false, new(gx + r, gy), new(gx + w - r, gy), 0), (true, new(gx + w - r, gy + r), default, Math.PI * 1.5),
+            (false, new(gx + w, gy + r), new(gx + w, b - r), 0), (true, new(gx + w - r, b - r), default, 0),
+            (false, new(gx + w - r, b), new(cx + gap / 2, b), 0)
+        };
+        double Length((bool Arc, Point A, Point B, double Angle) part) => part.Arc ? Math.PI / 2 * r : (part.B - part.A).Length;
+        double left = Math.Clamp(fraction, 0, 1) * parts.Sum(Length);
+        var figure = new PathFigure { StartPoint = parts[0].A, IsClosed = false };
+        foreach (var part in parts)
+        {
+            double length = Length(part), t = length > 0 ? Math.Min(1, left / length) : 1;
+            if (part.Arc)
+            {
+                double angle = part.Angle + Math.PI / 2 * t;
+                if (r > 0 && t > 0) figure.Segments.Add(new ArcSegment(new Point(part.A.X + r * Math.Cos(angle), part.A.Y + r * Math.Sin(angle)), new Size(r, r), 0, false, SweepDirection.Clockwise, true));
+            }
+            else if (t > 0) figure.Segments.Add(new LineSegment(part.A + (part.B - part.A) * t, true));
+            left -= length;
+            if (left <= 0) break;
+        }
+        var geometry = new PathGeometry([figure]); geometry.Freeze();
+        return geometry;
     }
 
     private static void DialArc(DrawingContext drawing, Point c, double radius, double thickness, double fraction, string color)
@@ -167,7 +234,8 @@ internal static class MonitorDraw
     // grows past a handful of entries, as when a dial moves across the row.
     private static readonly Dictionary<(string Letter, double Size, double Ppd, string Color), (Geometry Glyph, Rect Bounds, Pen Weight)> Letters = [];
     private static readonly Dictionary<(Point Center, double Radius, double Thickness), Geometry> Tracks = [];
-    private static readonly Dictionary<(string Color, double Thickness), Pen> ArcPens = [], ArrowPens = [];
+    private static readonly Dictionary<(Rect Box, double Stroke), Geometry> Boxes = [];
+    private static readonly Dictionary<(string Color, double Thickness), Pen> ArcPens = [], ArrowPens = [], BoxPens = [];
     private static readonly Dictionary<Matrix, Transform> Places = [];
 
     private static Pen Stroke(Dictionary<(string Color, double Thickness), Pen> pens, string color, double thickness, PenLineJoin join)
@@ -212,7 +280,7 @@ internal static class MonitorDraw
     {
         int count = history.Count;
         if (count < 3 || area.Width < 8 || area.Height < 4 || !(top > 0)) return;
-        double step = area.Width / (Native.SystemSampler.HistoryLength - 1);
+        double step = area.Width / (MonitorSnapshot.HistoryLength - 1);
         var points = new Point[count];
         for (int i = 0; i < count; i++)
             points[i] = new Point(area.Right - (count - 1 - i) * step, area.Bottom - 1 - Math.Clamp(history[i] / top, 0, 1) * (area.Height - 2));
@@ -264,73 +332,5 @@ internal sealed class DrawingCache<TKey> where TKey : struct, IEquatable<TKey>
         group.Freeze();
         _drawing = group; _key = key;
         return group;
-    }
-}
-
-// Redraws the elements whose values are easing, while any is, with the display. Otherwise it is unhooked and the panel costs
-// nothing between readings.
-internal static class Motion
-{
-    private static readonly List<UIElement> Moving = [];
-    private static bool _hooked;
-    // Whether hover and press feedback eases; off with the app's animations. Readings say so with each update (motion).
-    public static bool Enabled { get; set; } = true;
-    private static TimeSpan _last;
-    private static double _period = 1000 / 60.0;
-    private static int _every = 1;
-    private static readonly Dictionary<UIElement, Func<double, bool>> Steps = [];
-
-    // step(now) redraws the element and returns whether it still moves.
-    public static void Start(UIElement element, Func<double, bool> step)
-    {
-        Steps[element] = step;
-        if (!Moving.Contains(element)) Moving.Add(element);
-        if (_hooked) return;
-        _hooked = true; _last = TimeSpan.Zero; (_period, _every) = Pacing(); CompositionTarget.Rendering += Tick;
-    }
-
-    // The display's refresh period in milliseconds, from the desktop compositor, and how many of its frames make one of ours.
-    // DWM_TIMING_INFO is packed to the byte and 292 bytes long; only its refresh rate is read (a ratio, after the size).
-    private static (double Period, int Every) Pacing()
-    {
-        const int Size = 292;
-        double hertz = 0;
-        var info = Marshal.AllocHGlobal(Size);
-        try
-        {
-            for (int i = 0; i < Size; i += 4) Marshal.WriteInt32(info, i, 0);
-            Marshal.WriteInt32(info, 0, Size);
-            if (DwmGetCompositionTimingInfo(IntPtr.Zero, info) == 0)
-            {
-                uint numerator = (uint)Marshal.ReadInt32(info, 4), denominator = (uint)Marshal.ReadInt32(info, 8);
-                if (denominator > 0) hertz = numerator / (double)denominator;
-            }
-        }
-        finally { Marshal.FreeHGlobal(info); }
-        if (!(hertz >= 24 && hertz <= 500)) hertz = 60;
-        return (1000 / hertz, hertz > 180 ? 2 : 1);
-    }
-    [DllImport("dwmapi")] private static extern int DwmGetCompositionTimingInfo(IntPtr window, IntPtr info);
-
-    private static void Tick(object? sender, EventArgs e)
-    {
-        // Every display frame, or every other one above 180 Hz. Drawing only every other frame at 144 Hz looked lighter, but a WPF
-        // frame with nothing to draw lets the render loop fall out of step, and the next frame then came a refresh late: three
-        // steps in ten were uneven, against one in sixteen when every frame draws. What a frame draws is kept small instead
-        // (DrawingCache), so following the display costs little. The rhythm counts from the display's own refresh period.
-        if (e is RenderingEventArgs args)
-        {
-            var time = args.RenderingTime;
-            if (_last != TimeSpan.Zero && (time - _last).TotalMilliseconds < _every * _period - _period / 2) return;
-            _last = time;
-        }
-        double now = Eased.Now;
-        for (int i = Moving.Count - 1; i >= 0; i--)
-        {
-            var element = Moving[i];
-            if (!Steps.TryGetValue(element, out var step) || !step(now)) { Moving.RemoveAt(i); Steps.Remove(element); }
-        }
-        if (Moving.Count > 0) return;
-        _hooked = false; CompositionTarget.Rendering -= Tick;
     }
 }

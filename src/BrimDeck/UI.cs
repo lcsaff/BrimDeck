@@ -47,7 +47,6 @@ internal static class UI
     {
         var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(text)); brush.Freeze(); return brush;
     });
-    public static string ColorFor(ProviderId id) => PanelTheme.DefaultAppColor(id);
     public static TextBlock Text(string text, double size = 13, string color = "#E6E8EF", FontWeight? weight = null)
         => new() { Text = text, FontFamily = TextFont, FontSize = size, Foreground = Brush(color), FontWeight = weight ?? FontWeights.Normal, TextWrapping = TextWrapping.Wrap };
     public static TextBlock Line(string text, double size = 13, string color = "#E6E6E9", FontWeight? weight = null)
@@ -160,56 +159,6 @@ internal static class UI
     }
     public static string Number(long number) => number switch
     { >= 1_000_000_000 => (number / 1_000_000_000d).ToString("0.##", CultureInfo.InvariantCulture) + "B", >= 1_000_000 => (number / 1_000_000d).ToString("0.##", CultureInfo.InvariantCulture) + "M", >= 1000 => (number / 1000d).ToString("0.#", CultureInfo.InvariantCulture) + "K", _ => number.ToString("N0") };
-    public static string Cost(IEnumerable<TokenEntry> entries, Pricing pricing) => Cost(pricing.Summarize(entries));
-    public static string Cost(CostSummary cost) => Amount(cost) + (cost.Unpriced > 0 ? " +" : "");
-    public static string Amount(CostSummary cost) => "$" + cost.Amount.ToString("N2", CultureInfo.InvariantCulture);
-    public static string? CostNote(IEnumerable<TokenEntry> entries, Pricing pricing) => CostNote(pricing.Summarize(entries), pricing);
-    // Null when there is nothing to add to the amount itself, so the cost shows no tooltip.
-    public static string? CostNote(CostSummary cost, Pricing pricing)
-    {
-        if (!cost.HasValue && cost.Unpriced == 0) return Loc.T("无用量记录", "No usage records");
-        if (!cost.HasValue && cost.Unpriced > 0) return pricing.LastError ?? Loc.T("未匹配到完整价格", "Prices could not be matched for every record");
-        var lines = new List<string>();
-        if (cost.IsEstimate && pricing.UpdatedAt is { } time)
-            lines.Add(Loc.T($"价格更新 {time.LocalDateTime:MM-dd HH:mm}", $"Prices updated {time.LocalDateTime:MM-dd HH:mm}") +
-                (pricing.IsStale || pricing.LastError is not null ? Loc.T(" · 缓存", " · cached") : ""));
-        if (cost.Fitted > 0) lines.Add(Loc.T($"{cost.Fitted} 条记录的费用按每周已用金额分摊", Loc.Count(cost.Fitted, "record shares", "records share") + " the weekly amount used"));
-        if (cost.Unpriced > 0) lines.Add(Loc.T($"{cost.Unpriced} 条记录未计价", Loc.Count(cost.Unpriced, "record has", "records have") + " no price"));
-        return lines.Count == 0 ? null : string.Join("\n", lines);
-    }
-    public static string Reset(DateTimeOffset? date)
-    {
-        if (date is null) return Loc.T("重置时间未知", "Reset time unknown");
-        var remaining = date.Value - DateTimeOffset.Now;
-        if (remaining <= TimeSpan.Zero) return Loc.T("已到重置时间，等待更新", "Reset time reached; waiting for an update");
-        if (remaining.TotalDays >= 1) return Loc.T($"{(int)remaining.TotalDays} 天 {remaining.Hours} 小时后重置", $"Resets in {(int)remaining.TotalDays} d {remaining.Hours} h");
-        if (remaining.TotalHours >= 1) return Loc.T($"{remaining.Hours} 小时 {remaining.Minutes} 分后重置", $"Resets in {remaining.Hours} h {remaining.Minutes} min");
-        int minutes = Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes));
-        return Loc.T($"{minutes} 分钟后重置", $"Resets in {minutes} min");
-    }
-    public static string ShortReset(DateTimeOffset? date)
-    {
-        if (date is null) return "";
-        var remaining = date.Value - DateTimeOffset.Now;
-        if (remaining <= TimeSpan.Zero) return Loc.T("待重置", "Reset due");
-        if (remaining.TotalDays >= 1) return Loc.T($"{(int)remaining.TotalDays} 天 {remaining.Hours} 时后", $"in {(int)remaining.TotalDays}d {remaining.Hours}h");
-        if (remaining.TotalHours >= 1) return Loc.T($"{remaining.Hours} 时 {remaining.Minutes} 分后", $"in {remaining.Hours}h {remaining.Minutes}m");
-        int minutes = Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes));
-        return Loc.T($"{minutes} 分后", $"in {minutes}m");
-    }
-    // "Gemini · 5 小时" → group "Gemini", which orders the quota pages. The group stays in the data's words.
-    public static string QuotaGroup(Quota quota) => quota.Label.Contains('·') ? quota.Label.Split('·')[0].Trim() : "";
-    // "5 小时额度" → "5 小时"; "Gemini · 5 小时" → "Gemini 5 小时" and "Claude · 每周" → "Claude 每周", written like
-    // Claude's "Opus 每周", so a grouped quota names its group in its own row. The shown label is translated.
-    public static string QuotaLabel(Quota quota)
-    {
-        var period = (quota.Label.Contains('·') ? quota.Label.Split('·')[^1] : quota.Label).Replace("额度", "", StringComparison.Ordinal).Trim();
-        var group = QuotaGroup(quota);
-        if (group.Length == 0) return Loc.Label(period);
-        return period == "每周" ? Loc.Label(group + " 每周") : group + " " + Loc.Label(period);
-    }
-    public static string DisplayPlan(string plan) => plan.Trim().ToLowerInvariant() switch
-    { "prolite" => "Pro Lite", "pro" or "google ai pro" => "Pro", "google ai ultra" => "Ultra", "plus" => "Plus", "free" => "Free", "max" => "Max", "team" => "Team", "business" => "Business", "ent26" or "enterprise" => "Enterprise", _ => plan.Trim() };
     public static void OpenUrl(string url) => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
 }
 

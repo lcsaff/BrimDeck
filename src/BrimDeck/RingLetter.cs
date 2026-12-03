@@ -10,7 +10,7 @@ namespace BrimDeck;
 // centres its line box, which holds the font's ascent and descent, so a capital sat a device pixel or two below the ring's centre.
 // Here the outline (unhinted, stroked a little to give back the weight hinting would) is scaled to a box of whole device pixels
 // whose width and height have the parity of the ring's, so that the box is centred on the ring's centre exactly
-// (CompactMusicLayout.RingLetterBox); at 12 pixels across, a letter 5 pixels wide could only be half a pixel off.
+// (CompactGeometry.RingLetterBox); at 12 pixels across, a letter 5 pixels wide could only be half a pixel off.
 // The box is centred, but what the eye sees is the drawn pixels: a stem that falls between two columns draws as two faint ones and
 // the letter looks moved toward its solid side. So the outline is drawn a few quarter pixels either way and kept where its drawn
 // pixels are centred (Settle).
@@ -35,7 +35,7 @@ internal static class RingLetter
             double pixels = fontSize * ppd, stroke = Math.Min(.06 * pixels, .17 * Math.Sqrt(pixels)), strokeDip = stroke / ppd;
             var (cx, cy) = Mass(outline, bounds);
             // The box counts the stroke, which reaches half its width past the outline on every side.
-            var box = CompactMusicLayout.RingLetterBox(bounds.Width * ppd + stroke, bounds.Height * ppd + stroke, (int)Math.Round(cell * ppd), cx, cy, Math.Round(inner * ppd) - 1);
+            var box = CompactGeometry.RingLetterBox(bounds.Width * ppd + stroke, bounds.Height * ppd + stroke, (int)Math.Round(cell * ppd), cx, cy, Math.Round(inner * ppd) - 1);
             double sx = (box.Width - stroke) / (bounds.Width * ppd), sy = (box.Height - stroke) / (bounds.Height * ppd);
             // Outline to its origin, scaled to the box less the stroke, moved to the box's corner plus half the stroke; all in DIP.
             var place = new Matrix(sx, 0, 0, sy, (box.Left + stroke / 2) / ppd - bounds.X * sx, (box.Top + stroke / 2) / ppd - bounds.Y * sy);

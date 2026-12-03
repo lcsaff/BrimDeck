@@ -199,11 +199,11 @@ public partial class MainWindow
     // One frame per group of parts, in the order along the surface.
     private void ShowHoverFrame(List<List<FrameworkElement>> groups)
     {
-        double scale = CompactMusicLayout.SafeScale(Collapsed.Scale);
+        double scale = CompactGeometry.SafeScale(Collapsed.Scale);
         // IslandContent stands upright: the row runs along its width, a side edge's column along its height. A frame spans the
         // surface's depth less an inset on either side, and its parts' length with half a gap on either side.
         double width = IslandContent.ActualWidth, height = IslandContent.ActualHeight;
-        double inset = Math.Round(4 * scale), pad = CompactMusicLayout.Gap(scale) / 2;
+        double inset = Math.Round(4 * scale), pad = CompactGeometry.Gap(scale) / 2;
         var inside = new Rect(inset, inset, Math.Max(0, width - 2 * inset), Math.Max(0, height - 2 * inset));
         var dpi = VisualTreeHelper.GetDpi(this);
         var frames = new List<Rect>();

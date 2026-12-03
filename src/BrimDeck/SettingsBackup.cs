@@ -111,7 +111,7 @@ public sealed partial class SettingsWindow
 
     private void ExportBackup()
     {
-        int themes = ConfigBackup.ReadThemes(PanelTheme.Folder).Count, sounds = ConfigBackup.SoundsToExport(_app.SoundFolder, S).Count, prices = _app.Prices.ManualModels.Count, keys = _app.ReadKeys().Count;
+        int themes = ConfigBackup.ReadThemes(PanelTheme.Folder).Count, sounds = ConfigBackup.SoundsToExport(_app.SoundFolder, S).Count, prices = _app.SavedManualPrices().Count, keys = _app.ReadKeys().Count;
         bool customScripts = S.Apps.Any(app => app.QuotaSource == ProviderId.Custom && app.Script.Trim().Length > 0);
         var shell = SyncDialog(Loc.T("导出配置", "Export settings"));
         var view = BackupExportView(themes, sounds, prices, keys, customScripts);
@@ -343,7 +343,7 @@ public sealed partial class SettingsWindow
             var guesses = ConfigBackup.GuessDisplays(missing, [.. displays.Select(d => new BackupDisplay(d.Id, d.Name))], named);
             var shortened = displays.Select(d => d with { Name = ShortName(d.Name) }).ToList();
             var here = shortened.Select(d => new BackupDisplay(d.Id, Native.Displays.Label(d, shortened) + (d.Primary ? Loc.T(" · 主显示器", " · primary") : ""))).ToList();
-            bool keptAgents = App.AgentsToTurnOn(package.Settings).Count > 0;
+            bool keptAgents = _app.AgentsToTurnOn(package.Settings).Count > 0;
             var keptReading = ConfigBackup.ReadContentDiffers(package.Settings, S).Select(rule => rule.Name).ToList();
             var view = BackupImportView(Path.GetFileName(path), package, missing, here, guesses, keptAgents, keptReading);
             view.Import.Click += (_, _) =>

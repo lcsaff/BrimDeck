@@ -24,7 +24,7 @@ internal static class RoundMarkChecks
         var look = PanelTheme.Main;
         foreach (double scale in new[] { .875, 1, 1.125, 1.25, 1.5 })
         {
-            double s = CompactMusicLayout.SafeScale(scale), diameter = CompactStacks.Diameter(s);
+            double s = CompactGeometry.SafeScale(scale), diameter = CompactStacks.Diameter(s);
             var marks = new List<(string Name, FrameworkElement Mark)>
             {
                 ("letter", CompactStacks.Icon(null, diameter, s, look, "Q", Colors.Orange)),

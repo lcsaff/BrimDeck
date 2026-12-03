@@ -35,8 +35,8 @@ internal static partial class AgentHookTests
         var unknown = Tool("my-tool", Asking("PreToolUse")).Ask!;
         check("Asks: a question chosen waits; a tool BrimDeck does not know has no switch and is waited for as it asked",
             !AgentAsks.OnlyTold(settings, asked) && unknown.Holds == true && !AgentAsks.OnlyTold(new DeckSettings(), unknown));
-        AgentAsks.Tell(codex);
-        AgentAsks.Tell(asked);
+        BrimDeck.Core.Notices.HookNoticeFallback.Tell(codex);
+        BrimDeck.Core.Notices.HookNoticeFallback.Tell(asked);
         check("Asks: told only, the notice has no buttons or options, stays until the session moves on, and nobody waits for it",
             codex is { Wait: null, Holds: null, Actions: null, Questions: null, TimeoutMs: null, Level: "persistent", Title: "Wants to run a command", Code: "rm x", ReplaceId: "agent:codex:s" }
             && codex.Body!.Contains("Codex") && asked is { Wait: null, Questions: null, Actions: null, Body: "Q?" }

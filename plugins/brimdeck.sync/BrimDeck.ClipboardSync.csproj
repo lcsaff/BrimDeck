@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Transport/**/*.cs" />
+    <!-- Kestrel and gRPC are private to this plugin. Use the SDK-matched runtime implementation
+         assemblies; the package manifest selects the managed dependency closure. -->
+    <PackageDownload Include="Microsoft.AspNetCore.App.Runtime.win-x64" Version="[$(BundledNETCoreAppPackageVersion)]" />
+    <PackageReference Include="QRCoder" Version="1.7.0" />
+    <ProjectReference Include="Transport/BrimDeck.Sync.Transport.csproj" />
+    <ProjectReference Include="../../src/BrimDeck.DesktopContracts/BrimDeck.DesktopContracts.csproj" />
+    <ProjectReference Include="../../src/BrimDeck.PluginContracts/BrimDeck.PluginContracts.csproj" />
+  </ItemGroup>
+  <Target Name="CopyPrivateWebRuntime" AfterTargets="Build">
+    <ItemGroup>
+      <_PrivateWebAssembly Include="$(NuGetPackageRoot)/microsoft.aspnetcore.app.runtime.win-x64/$(BundledNETCoreAppPackageVersion)/runtimes/win-x64/lib/net10.0/*.dll" />
+    </ItemGroup>
+    <Error Condition="'@(_PrivateWebAssembly)' == ''" Text="Missing the restored ASP.NET Core runtime pack for the sync plugin." />
+    <Copy SourceFiles="@(_PrivateWebAssembly)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

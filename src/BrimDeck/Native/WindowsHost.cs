@@ -413,7 +413,7 @@ public sealed class WindowsHost : IDisposable
     {
         try
         {
-            var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BrimDeck", "zorder.log");
+            var file = Path.Combine(AppDataDirectory.Path, "zorder.log");
             var folder = Path.GetDirectoryName(file);
             if (folder is { Length: > 0 }) Directory.CreateDirectory(folder);
             if (File.Exists(file) && new FileInfo(file).Length >= OrderLogLimit)
@@ -685,6 +685,15 @@ public sealed class WindowsHost : IDisposable
     }
     // WS_EX_NOACTIVATE keeps the window out of Alt+Tab, but makes WGC CreateForWindow fail with E_INVALIDARG, so recording
     // apps cannot capture the window on its own. Capturable drops it (DeckSettings.WindowCapture).
+    public static void SetMouseTransparent(Window window, bool enabled)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        if (handle == IntPtr.Zero) return;
+        long style = GetWindowLongPtr(handle, -20).ToInt64();
+        long wanted = enabled ? style | 0x20L : style & ~0x20L;
+        if (wanted != style) SetWindowLongPtr(handle, -20, new IntPtr(wanted));
+    }
+
     public static void SetCapturable(Window window, bool capturable)
     {
         var handle = new WindowInteropHelper(window).Handle;

@@ -3,6 +3,7 @@ using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using BrimDeck.Core;
+using BrimDeck.DesktopContracts;
 using BrimDeck.Core.Notices;
 using BrimDeck.Protocol;
 
@@ -17,10 +18,6 @@ namespace BrimDeck.Native;
 // frame. A sender that closes the connection first (it ended, Ctrl+C) abandons the wait.
 internal sealed class NoticePipeServer : IDisposable
 {
-    // What the handler makes of a message: the reply, and for a sender that waits the result to come and what to do when
-    // the sender goes away first.
-    internal sealed record Answer(NoticeMessage Reply, Task<NoticeMessage>? Result = null, Action? Abandoned = null);
-
     private const int Instances = 4;
     // Connections that may wait for a result at once; a further one is told so and not kept (dev-docs/brim-cli.md).
     internal const int Waiters = 16;
@@ -34,7 +31,7 @@ internal sealed class NoticePipeServer : IDisposable
     // The previous server's listeners. Switching notices off and on replaces the server; until the old instances are closed,
     // FirstPipeInstance would fail and the channel would be down for a retry (life-L2). Only touched on the UI thread.
     private static Task s_released = Task.CompletedTask;
-    private readonly Func<NoticeMessage, Task<Answer>> _handle;
+    private readonly Func<NoticeMessage, Task<NoticePipeReply>> _handle;
     private readonly CancellationTokenSource _stop = new();
     private readonly List<Task> _listeners = [];
     private readonly object _gate = new();
@@ -52,7 +49,7 @@ internal sealed class NoticePipeServer : IDisposable
     public Action<Exception>? Failed { get; set; }
 
     // name: another name than this user's and session's own, for a check that must not take BrimDeck's pipe.
-    public NoticePipeServer(Func<NoticeMessage, Task<Answer>> handle, string? name = null)
+    public NoticePipeServer(Func<NoticeMessage, Task<NoticePipeReply>> handle, string? name = null)
     {
         _handle = handle;
         using var process = System.Diagnostics.Process.GetCurrentProcess();
@@ -128,7 +125,7 @@ internal sealed class NoticePipeServer : IDisposable
 
     // The connection of a sender that waits: the result goes to it as one more frame, unless the sender closes the connection
     // first, which abandons the wait. Then the connection ends either way.
-    private async Task WaitAsync(NamedPipeServerStream pipe, Answer answer)
+    private async Task WaitAsync(NamedPipeServerStream pipe, NoticePipeReply answer)
     {
         try
         {
@@ -188,7 +185,7 @@ internal sealed class NoticePipeServer : IDisposable
                 return false;
             }
             if (message is null) return false;
-            Answer answer;
+            NoticePipeReply answer;
             if (!_intake.Admit(Environment.TickCount64)) answer = new(NoticeProtocol.Reply(NoticeResults.Rejected, "rate-limited", message.EventId));
             else
             {
@@ -230,10 +227,19 @@ internal sealed class NoticePipeServer : IDisposable
     public void Dispose()
     {
         _stop.Cancel();
-        Task[] waits;
-        lock (_gate) waits = [.. _waits];
-        var all = Task.WhenAll([.. _listeners, .. waits]);
-        s_released = all;
-        _ = all.ContinueWith(_ => _stop.Dispose(), TaskScheduler.Default);
+        s_released = ReleaseAsync();
+    }
+
+    private async Task ReleaseAsync()
+    {
+        try
+        {
+            await Task.WhenAll(_listeners).ConfigureAwait(false);
+            // A listener may have handed its last connection to a waiter during cancellation.
+            Task[] waits;
+            lock (_gate) waits = [.. _waits];
+            await Task.WhenAll(waits).ConfigureAwait(false);
+        }
+        finally { _stop.Dispose(); }
     }
 }

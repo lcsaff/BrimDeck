@@ -2,7 +2,7 @@ namespace BrimDeck.Core;
 
 // Where the collapsed row's parts stand once CompactMusicLayout has given each its share. Every gap between two parts is the
 // same; the quota rings and the system readings keep their own closer spacing inside their part (CompactMusicLayout.RingGap,
-// MonitorStrip), which never widens. The gap starts at one unit (CompactMusicLayout.Gap), and the width the parts leave over is
+// MonitorStrip), which never widens. The gap starts at one unit (CompactGeometry.Gap), and the width the parts leave over is
 // handed out in this order:
 //   1. the title, up to the width it wants but no more than TitleMax;
 //   2. every gap between two parts alike, up to MaxGap units, so the row widens evenly instead of opening one hole;
@@ -50,7 +50,7 @@ public static class CompactSpacing
         double titleRoom = 0;
         if (hasTitle)
         {
-            double cap = Math.Round(Px(double.IsFinite(titleFirst) && titleFirst > 0 ? titleFirst : TitleMax * CompactMusicLayout.SafeScale(scale)));
+            double cap = Math.Round(Px(double.IsFinite(titleFirst) && titleFirst > 0 ? titleFirst : TitleMax * CompactGeometry.SafeScale(scale)));
             titleRoom = Math.Floor(Math.Min(free, Math.Max(shortest, Math.Min(want, cap))));
             double rest = free - titleRoom;
             rest -= Extra(rest) * gaps;

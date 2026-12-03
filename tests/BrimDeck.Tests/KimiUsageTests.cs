@@ -17,7 +17,7 @@ static class KimiUsageTests
             DataLocations.Resolve(profile, root, root, null, null, null, null, "  ").KimiHome == Path.Combine(profile, ".kimi-code"));
         check("Kimi Code is an automatic quota and statistics source keyed kimi", ProviderCatalog.IsBuiltIn(ProviderId.Kimi) && ProviderCatalog.IsUsageSource(ProviderId.Kimi) &&
             ProviderCatalog.Key(ProviderId.Kimi) == "kimi" && ProviderCatalog.Name(ProviderId.Kimi) == "Kimi Code" && (int)ProviderId.Kimi == 15 &&
-            PanelThemes.AppKey(ProviderId.Kimi) == "kimi" && PanelThemes.AppKeys.Contains("kimi"));
+            ProviderAppearance.AppKey(ProviderId.Kimi) == "kimi" && PanelThemes.AppKeys.Contains("kimi"));
 
         // Base address: the environment, then the managed provider in config.toml, then the default.
         check("Without configuration the default coding API is used", KimiUsage.BaseUrl(home, null) == KimiUsage.DefaultBaseUrl);

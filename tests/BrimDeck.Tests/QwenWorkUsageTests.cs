@@ -48,7 +48,7 @@ static class QwenWorkUsageTests
     {
         check("QwenWork CN and QwenWork are automatic quota and statistics sources saved as qwenwork-cn and qwenwork, sharing the qwenwork color",
             new[] { ProviderId.QwenWorkCn, ProviderId.QwenWork }.All(id => ProviderCatalog.IsBuiltIn(id) && ProviderCatalog.IsUsageSource(id) &&
-                ProviderCatalog.Group(id) == Loc.T("自动读取", "Read automatically") && PanelThemes.AppKey(id) == "qwenwork" && AppPresets.ThemeColor(id) == "#1DCA63" &&
+                ProviderCatalog.Group(id) == Loc.T("自动读取", "Read automatically") && ProviderAppearance.AppKey(id) == "qwenwork" && ProviderAppearance.ThemeColor(id) == "#1DCA63" &&
                 JsonSerializer.Deserialize<DeckSettings>(JsonSerializer.Serialize(new DeckSettings { Apps = [new AppEntry { QuotaSource = id }] }))!.Apps.Single().QuotaSource == id) &&
             (int)ProviderId.QwenWorkCn == 35 && (int)ProviderId.QwenWork == 36 && ProviderCatalog.Key(ProviderId.QwenWorkCn) == "qwenwork-cn" && ProviderCatalog.Key(ProviderId.QwenWork) == "qwenwork" &&
             ProviderCatalog.Name(ProviderId.QwenWork) == "QwenWork" && PanelThemes.AppKeys.Contains("qwenwork") &&

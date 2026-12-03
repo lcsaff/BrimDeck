@@ -20,11 +20,9 @@ public partial class MainWindow : Window
     private readonly App _app;
     // Hover timing runs on PromptTimer rather than DispatcherTimer; see PromptTimer for why.
     private readonly PromptTimer _hover, _leave, _pointerTrack, _pageSwitchHold;
-    private readonly DispatcherTimer _refresh = new() { Interval = TimeSpan.FromSeconds(60) };
     // Fires just after each minute boundary, when the clock text and the reset countdowns change.
     private readonly DispatcherTimer _clock = new();
     // Fires just after each second boundary while the collapsed clock shows seconds; it redraws only the clock.
-    private readonly DispatcherTimer _seconds = new();
     // Compact hover follows the cursor position rather than window mouse messages, which reach
     // this per-pixel transparent window unreliably over the nearly invisible strip around the surface.
     private bool _cursorInCompact, _trackPointer;
@@ -146,7 +144,7 @@ public partial class MainWindow : Window
         }) { Interval = TimeSpan.FromSeconds(1) };
         InitializeComponent();
         CompactRings.IsVisibleChanged += (_, _) => UpdateWeatherDemand();
-        Closed += (_, _) => { _liveWeather?.Release(CompactWeatherChanged); _liveWeather = null; ReleaseWeatherView(); };
+        Closed += (_, _) => { _liveWeather?.Dispose(); _liveWeather = null; ReleaseWeatherView(); };
         MenuDismissal.Attach(this);
         // Out of sight until the boot (or, without animations, until it has its place): the window shows before it is placed.
         HoverZone.Opacity = 0;
@@ -173,9 +171,7 @@ public partial class MainWindow : Window
         InitializeThemeFade();
         InitializeMotion();
         Island.Background = _surface;
-        _refresh.Tick += async (_, _) => await RefreshAutomaticallyAsync();
         _clock.Tick += (_, _) => { UpdateClock(); ScheduleClock(); if (_expanded) RenderUsage(); else { if (OffPeakChanged()) RenderCompact(); QueueNoticePrebuild(PrebuildAfterClosing); } if (_lead is null) _app.CheckUpdatesIfDue(); };
-        _seconds.Tick += (_, _) => { if (_compactClock is not null) _compactClock.Time = DateTime.Now; _seconds.Interval = SecondDelay(DateTime.Now); };
         // An open panel closes as a closing, after the new context is laid out, so the notices' coordinator and the hotkey hear
         // of it (DeckExpanded, HotkeyPanelCollapsed) and what follows a closing is done (PanelClosed); clearing _expanded first
         // made it a relayout in place.
@@ -222,7 +218,7 @@ public partial class MainWindow : Window
             if (_lead is null) { _app.AssignDisplays(); RestoreLastSeen(); await RefreshAutomaticallyAsync(); }
         };
         Closing += (_, e) => { if (!_app.Exiting && !_retiring) { e.Cancel = true; SetExpanded(false); } };
-        Closed += (_, _) => { CancelMove(); _escapeDismissal?.Dispose(); _virtualDesktops?.Dispose(); _host.Dispose(); _taskbarMirror.Dispose(); _hover.Stop(); _leave.Stop(); _pointerTrack.Stop(); _pageSwitchHold.Stop(); _clock.Stop(); _seconds.Stop(); _refresh.Stop(); _clipSettle?.Stop(); };
+        Closed += (_, _) => { CancelMove(); _escapeDismissal?.Dispose(); _virtualDesktops?.Dispose(); _host.Dispose(); _taskbarMirror.Dispose(); _hover.Stop(); _leave.Stop(); _pointerTrack.Stop(); _pageSwitchHold.Stop(); _clock.Stop(); _clipSettle?.Stop(); };
         StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) { WindowState = WindowState.Normal; SetExpanded(false); } };
         // The collapsed island opens on hover, so a right click there does nothing, except leave move mode.
         MouseWheel += PanelWheel;
@@ -374,13 +370,6 @@ public partial class MainWindow : Window
         return true;
     }
     internal static TimeSpan ClockDelay(DateTime now) => TimeSpan.FromMilliseconds(60_000 - now.Second * 1000 - now.Millisecond + 50);
-    private static TimeSpan SecondDelay(DateTime now) => TimeSpan.FromMilliseconds(1000 - now.Millisecond + 20);
-    private void ApplySecondClock()
-    {
-        bool run = Settings.ClockSeconds && Settings.ShowsClock(EffectiveStyle);
-        if (run && !_seconds.IsEnabled) { _seconds.Interval = SecondDelay(DateTime.Now); _seconds.Start(); }
-        else if (!run && _seconds.IsEnabled) _seconds.Stop();
-    }
     // Hidden or held open by a preview, the surface cannot be hovered, so the checks stop instead of returning early 25 times a
     // second. A collapsed preview keeps them running: hovering the island ends the preview (see TrackPointer).
     private void UpdatePointerTracking()
@@ -392,8 +381,7 @@ public partial class MainWindow : Window
     private void UpdateClock()
     {
         var now = DateTime.Now;
-        ClockLabel.Text = now.ToString("HH:mm");
-        if (_compactClock is not null) _compactClock.Time = now;
+        ClockLabel.Text = _app.HasContribution(ClockViews.CompactId) ? now.ToString("HH:mm") : "";
     }
     public void ApplySettings() => ApplySettings(false);
     // animatePage also animates the collapsed shape, which is how a screen-context change (maximized window, full screen)
@@ -423,7 +411,6 @@ public partial class MainWindow : Window
         if (Topmost != KeepsAbove) { Topmost = KeepsAbove; if (!Topmost && !_expanded) _host.Front(false); }
         ApplySyncSchedule();
         ApplyMusicSettings();
-        ApplySecondClock();
         ApplyScale();
         var (bounds, work, scale) = WindowsHost.MonitorScreen(MonitorHandle) ?? WindowsHost.PrimaryScreen();
         UpdateCollapsedGeometry(bounds, work, scale);
@@ -433,7 +420,7 @@ public partial class MainWindow : Window
         NoteCollapsedWidth(shapeBefore, dipBefore);
         // Page widths are unscaled; drawn at the panel's scale they fit the work area less 12 DIP each side.
         double Fit(double width) => Math.Max(240, Math.Min(width, (work.Width / scale - 24) / _scale));
-        _pageWidth = Fit(DeckPages.Size(Settings, CurrentPage).Width);
+        _pageWidth = Fit(PageSize(CurrentPage).Width);
         // The widest shown page as it fits this monitor, measured as _pageWidth is (SetExpanded centres on it). A drag resizes
         // only the page that shows, which SetExpanded takes from _pageWidth; this is set again when the size is saved (ApplySettings).
         _widestPage = Fit(DeckPages.Largest(Settings).Width);
@@ -773,7 +760,9 @@ public partial class MainWindow : Window
     // a few milliseconds at most (its size is capped), and a missing or damaged one holds nothing.
     private void RestoreLastSeen()
     {
+        if (_app.Usage is null) return;
         // Usage that is not wanted keeps nothing on disk.
+        if (_app.LastSeen is null) return;
         if (!Settings.QuotaWanted) { try { _app.LastSeen.Clear(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); } return; }
         if (Snapshots.Count > 0) return;
         List<ProviderSnapshot> restored;
@@ -816,7 +805,7 @@ public partial class MainWindow : Window
             if (_columnCarousel is not null) { _columnElapsed = _columnCarousel.Elapsed; _columnCarousel.SetRunning(false, false); }
             if (_columnReadings.Count > 0) _stripElapsed = _columnReadings[0].Elapsed;
             foreach (var reading in _columnReadings) reading.SetRunning(false, false);
-            _compactEqualizer = null; _compactMarquee = null; _quotaCarousel = null; _stripCarousel = null; _compactClock = null; _compactStrip = null;
+            _compactEqualizer = null; _compactMarquee = null; _quotaCarousel = null; _stripCarousel = null; _compactStrip = null;
             _columnCarousel = null; _columnReadings.Clear(); _columnStrips.Clear();
             // A notch on a side edge stands its content in a column (MainWindow.CompactColumn.cs).
             if (CompactColumnMode) RenderCompactColumn(); else RenderCompactMusic();
@@ -897,7 +886,7 @@ public partial class MainWindow : Window
         bool stale = Settings.ShowsNotices(style) && NoticeStripContent() is var (count, apps) && NoticeStripKey(count, apps) != _noticeStripShown
             || Settings.ShowsAgents(style) && AgentStripKey(AgentStripContent()) != _agentStripShown
             || Settings.ShowsAgenda(style) && AgendaStripKey(AgendaStripContent()) != _agendaStripShown
-            || Settings.ShowsTransfer(style) && ShelfData.Files.Count != _transferShown;
+            || Settings.ShowsTransfer(style) && (_app.Shelf?.Data.Files.Count ?? 0) != _transferShown;
         if (stale) RenderCompact();
         else ResumeAgentClock();
     }
@@ -942,7 +931,7 @@ public partial class MainWindow : Window
         // whether the surface was last laid out as the line is kept apart.
         bool fromIndicator = _laidOutIndicator && !expanded && !line;
         _laidOutIndicator = indicator;
-        double wantedHeight = DeckPages.Size(Settings, CurrentPage).Height;
+        double wantedHeight = PageSize(CurrentPage).Height;
         var panel = PanelFor(wantedHeight);
         double panelTop = panel.Top, headerExtra = panel.HeaderExtra;
         double pageHeight = PageHeight(wantedHeight, panel);
@@ -1312,7 +1301,7 @@ public partial class MainWindow : Window
         // Dragging an edge may take the pointer outside; the panel stays open until the drag ends.
         if (!inside && Resizing) return;
         // A pointer reaching the island means someone is at the screen: a notice is looked for briskly again (C-L8).
-        if (inside && !_pointerInside) BrimDeck.Native.WindowsNoticeSource.Interacted();
+        if (inside && !_pointerInside) _app.Notices?.NoticeInteraction();
         // A pointer on the island means the display is on, whatever Windows last reported (DisplayPower).
         if (inside) DisplayPower.InputSeen();
         _pointerInside = inside; UpdateQuotaCarousel();
@@ -1364,14 +1353,6 @@ public partial class MainWindow : Window
         else if (_app.Updates.UpdatedFrom is not null) _app.OpenReleaseNotes();
         else _app.OpenSettings();
     }
-    // The usage read never waits for the price catalog: the amounts show as soon as the usage is in, and again when prices arrive.
-    private BackgroundPrices? _prices;
-    private void RefreshPrices()
-    {
-        _prices ??= new BackgroundPrices(cancellation => _app.Prices.RefreshAsync(cancellation: cancellation),
-            () => Dispatcher.BeginInvoke(() => { foreach (var deck in _app.Decks) deck.PricesChanged(); }));
-        _prices.Start(_app.Lifetime.Token);
-    }
     internal void PricesChanged()
     {
         if (Snapshots.Count == 0 || !_firstReadEnded) return;
@@ -1379,9 +1360,8 @@ public partial class MainWindow : Window
     }
     private Task<List<ProviderSnapshot>> LoadSnapshotsAsync(DateTime? historyStart, bool backgroundCompletion, Action<IReadOnlyList<ProviderSnapshot>> progress)
     {
-        var settings = _app.DataSettings();
-        RefreshPrices();
-        return Task.Run(() => _app.Usage.RefreshAsync(settings, _app.Lifetime.Token, historyStart, progress, backgroundCompletion));
+        return _app.UsagePlugin?.CollectAsync(_app.DataSettings(), historyStart, progress, backgroundCompletion)
+            ?? Task.FromResult(new List<ProviderSnapshot>());
     }
     // The finished round is kept for the next start, off the UI thread; the snapshots are not changed once published.
     private void KeepLastSeen(IReadOnlyList<ProviderSnapshot> round)
@@ -1394,6 +1374,8 @@ public partial class MainWindow : Window
     // Only the main panel reads; every panel shows the result. The history goes back as far as any panel's model details need.
     public async Task RefreshAsync(bool queueIfBusy = true, bool backgroundCompletion = false)
     {
+        if (_app.Usage is null) return;
+        var owner = _app.Usage;
         if (_lead is { } lead) { await lead.RefreshAsync(queueIfBusy, backgroundCompletion); return; }
         // Timer requests reuse the current read. Changed settings or a wider
         // date range still require one follow-up, and automatic requests must not clear it.
@@ -1409,8 +1391,9 @@ public partial class MainWindow : Window
                 // Background priority keeps input and animation ahead of the partial renders; one that runs after the whole result, or
                 // after the next read began, is of an older round and does nothing.
                 Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,
-                    () => { if (_round == round && !whole) foreach (var deck in _app.Decks) deck.SetSnapshots(UsageLastSeen.Display(partial, _app.RestoredUsage, false), true); }));
+                    () => { if (ReferenceEquals(_app.Usage, owner) && _round == round && !whole) foreach (var deck in _app.Decks) deck.SetSnapshots(UsageLastSeen.Display(partial, _app.RestoredUsage, false), true); }));
             whole = true;
+            if (!ReferenceEquals(_app.Usage, owner)) return;
             // The whole result replaces what the previous run showed, source by source or not at all.
             _app.RestoredUsage = [];
             foreach (var deck in _app.Decks) deck.SetSnapshots(result);
@@ -1423,7 +1406,6 @@ public partial class MainWindow : Window
         finally
         {
             _refreshing = false; _syncAsked = false; foreach (var deck in _app.Decks) deck.FirstReadEnded();
-            RestartSyncCycle();
             foreach (var deck in _app.Decks) { deck.RenderUsage(); deck.RenderSyncButton(); }
             if (_refreshRequested)
             {

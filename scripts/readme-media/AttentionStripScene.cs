@@ -13,6 +13,16 @@ namespace ReadmeMedia;
 // Start menu (QQ, 钉钉, 飞书 and the coding tools' desktop applications) where installed. For checking.
 internal sealed partial class Renderer
 {
+    private BrimDeck.DesktopContracts.IAgentDesktop FixtureAgent()
+    {
+        var runtime = (BrimDeck.PluginHost.PluginRuntime)app.GetType().GetProperty("Plugins", Program.Any)!.GetValue(app)!;
+        var agent = runtime.GetProvider<BrimDeck.DesktopContracts.IAgentDesktop>("brimdeck.agent.pipe") ?? throw new InvalidOperationException("The agent fixture requires the official Agent package.");
+        agent.Bind(new(((SettingsStore)app.GetType().GetProperty("Store")!.GetValue(app)!).DirectoryPath, () => 24, () => false, _ => { }, _ => { }));
+        ((BrimDeck.Core.Agents.AgentSessions)agent.GetType().GetField("_sessions", Program.Any)!.GetValue(agent)!).Clear();
+        Program.SetProperty(app, "Agents", agent);
+        return agent;
+    }
+
     private async Task AttentionStripScene()
     {
         const double scale = 3;
@@ -22,8 +32,7 @@ internal sealed partial class Renderer
         var occupied = _settings.Occupied; _settings.Occupied = WindowBehavior.Normal;
         var center = Activator.CreateInstance(Type.GetType("BrimDeck.NoticeCenter, BrimDeck")!, Program.Any, null, [app], null)!;
         Program.SetProperty(app, "Notices", center);
-        var agents = Activator.CreateInstance(Type.GetType("BrimDeck.AgentCenter, BrimDeck")!, Program.Any, null, [center], null)!;
-        Program.SetProperty(app, "Agents", agents);
+        var agents = FixtureAgent();
         var sessions = (BrimDeck.Core.Agents.AgentSessions)agents.GetType().GetField("_sessions", Program.Any)!.GetValue(agents)!;
         var hub = (NoticeHub)center.GetType().GetProperty("Hub", Program.Any)!.GetValue(center)!;
         int serial = 0;

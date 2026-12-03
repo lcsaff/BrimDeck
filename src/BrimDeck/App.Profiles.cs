@@ -31,48 +31,8 @@ public partial class App
         if (profile is not { } id || id == Settings.CurrentProfile || Profiles.Find(Settings, id) is null) UpdateSettings(edited);
         else UpdateSettings(Profiles.Store(Settings, id, edited));
     }
-    // A panel changed its settings in place (the page it shows, the monitor page's sorting): a panel of another profile stores them
-    // in that profile. Nothing else changes, so no panel is rebuilt.
-    internal void PanelSettingsEdited(MainWindow deck)
-    {
-        if (deck.Profile is { } id && id != Settings.CurrentProfile && _profileSettings.TryGetValue(id, out var own))
-        {
-            Settings = Profiles.Store(Settings, id, own);
-            _profileSettings[id] = own;
-        }
-        QueueSave();
-    }
-
-    // A page chosen on one panel is the page of every panel that shows the same settings: they remember one page between them
-    // (LastPage), and the panel of another display otherwise kept the page it had until it was restarted. A panel that shows
-    // another profile keeps its own page, as it keeps its own settings.
-    internal void PageChosen(MainWindow from, DeckPage page)
-    {
-        foreach (var deck in Decks.ToList())
-            if (deck != from && ReferenceEquals(deck.PanelSettings, from.PanelSettings)) deck.FollowPage(page);
-    }
-
-    // The panel that shows the profile in use, for the settings window's previews (the settings window changes the profile in use):
-    // the main panel when none does.
-    internal MainWindow PreviewDeck => Decks.FirstOrDefault(deck => (deck.Profile ?? Settings.CurrentProfile) == Settings.CurrentProfile) ?? Deck;
-
-    // The settings of every panel on screen; each profile once.
-    internal IEnumerable<DeckSettings> ShownSettings => Decks.Select(deck => deck.PanelSettings).Distinct();
-    internal bool QuotaWantedAnywhere => ShownSettings.Any(settings => settings.QuotaWanted);
-    // The settings the usage is read with: the applications are shared, and they are read when any panel shows quotas.
-    internal DeckSettings DataSettings()
-    {
-        var settings = Settings.Copy();
-        if (!settings.QuotaWanted && QuotaWantedAnywhere) settings.UsagePage = true;
-        return settings;
-    }
-    private string DataKey()
-    {
-        var settings = DataSettings();
-        bool antigravityCli = settings.EnabledApps.Any(e => e.QuotaSource == ProviderId.Antigravity && e.AntigravityCli);
-        return string.Join("|", settings.IncludeWsl, antigravityCli, string.Join(",", settings.RequiredProviders.Order()), string.Join(",", settings.EnabledApps.Select(e => e.ConfigurationKey).Order()));
-    }
-
+    internal IEnumerable<DeckSettings> ShownSettings =>
+        _registeredPanels.Values.Where(panel => panel.IsVisible).Select(panel => panel.Settings).Distinct();
     // Makes another profile current, by the user's choice (the profiles page, the tray, the hotkey). A rule that holds no longer
     // brings the profile it replaced back.
     internal void ChooseProfile(Guid id)
@@ -162,7 +122,7 @@ public partial class App
     }
     private void CheckProfileRules()
     {
-        if (Exiting || Deck is null) return;
+        if (Exiting || _registeredPanels.Count == 0) return;
         var rules = Settings.ProfileRules;
         ProfileRule? holding = null;
         if (rules.Any(rule => rule.Enabled))
@@ -177,17 +137,11 @@ public partial class App
             if (holding is not null && holding.ClickThrough != _appliedRule!.ClickThrough)
             {
                 _appliedRule = holding;
-                if (Profiles.RuleClickThrough(Settings, null, holding) is { } changed) UseRuleSettings(changed);
+                if (Profiles.RuleClickThrough(Settings, null, holding) is { } changed) UpdateSettings(changed);
             }
             return;
         }
         RuleChanged(holding);
-    }
-    private void UseRuleSettings(DeckSettings settings)
-    {
-        bool throughChanged = settings.ClickThrough != Settings.ClickThrough;
-        UpdateSettings(settings);
-        if (throughChanged) _settingsWindow?.ClickThroughChanged();
     }
     // The rule last acted on: a rule that keeps holding is not acted on again, so a profile the user picked meanwhile stays.
     private ProfileRule? _appliedRule;
@@ -209,41 +163,15 @@ public partial class App
             settings.ReturnProfile = back;
         }
         settings = Profiles.RuleClickThrough(Settings, settings, next);
-        if (settings is not null) UseRuleSettings(settings);
+        if (settings is not null) UpdateSettings(settings);
         else ArrangePanels();
-        _settingsWindow?.ProfilesChanged();
+        _manager?.Refresh(true);
     }
 
     // The displays and their profiles again, after a rule changed them; every panel takes its settings.
     private void ArrangePanels()
     {
-        var styles = Decks.ToDictionary(deck => deck, deck => deck.PanelSettings.Style);
-        bool data = _dataKey != DataKey();
-        AssignDisplays();
-        ApplyToDecks(styles);
-        StartMedia(); UpdateMonitorExtras();
-        Shelf.Apply(ShelfSettings());
-        if (data) { _dataKey = DataKey(); _ = Deck.RefreshAutomaticallyAsync(queueIfBusy: true); }
-    }
-    private string _dataKey = "";
-    // Each panel takes its settings again; one whose collapsed style changed morphs into it (MainWindow.MorphShape).
-    private void ApplyToDecks(IReadOnlyDictionary<MainWindow, CompactStyle> styles)
-    {
-        foreach (var deck in Decks.ToList())
-        {
-            deck.UseLook();
-            if (styles.TryGetValue(deck, out var style) && style != deck.PanelSettings.Style) deck.MorphShape();
-            else deck.ApplySettings();
-        }
-        // A panel's own look may have a night look with hours of its own.
-        ScheduleDaylight();
-    }
-    // The clipboard is recorded while any panel shows its page.
-    private DeckSettings ShelfSettings()
-    {
-        if (Settings.ClipboardPage || Deck is null || !ShownSettings.Any(settings => settings.ClipboardPage)) return Settings;
-        var settings = Settings.Copy(); settings.ClipboardPage = true;
-        return settings;
+        ArrangePluginShell();
     }
 
     // The app whose window is in front: its process name and executable.

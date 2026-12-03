@@ -25,6 +25,14 @@ public static class SettingsMigrations
     public static DeckSettings Read(JsonObject root, Version running, out Version saved)
     {
         saved = VersionOf(root);
+        if (PluginSettings.ReadFormat(root))
+        {
+            PluginSettings.MigrateClockVisibility(root);
+            var current = root.Deserialize<DeckSettings>() ?? new();
+            current.PackageValidation = null;
+            current.Normalize();
+            return current;
+        }
         // Every profile other than the current one keeps its settings in the same form (DeckProfile.Values), so each step changes
         // them as it changes the ordinary settings. A step must therefore accept an object that holds only some of the members.
         var profiles = (root[nameof(DeckSettings.Profiles)] as JsonArray ?? []).OfType<JsonObject>()
@@ -37,8 +45,13 @@ public static class SettingsMigrations
         AgentNoticeRules(root);
         WeatherWithoutPerCity(root);
         WeatherDefaultSize(root);
+        PluginSettings.Import(root);
+        PluginSettings.MigrateClockVisibility(root);
         var settings = root.Deserialize<DeckSettings>() ?? new();
+        bool migratingToPackages = running >= new Version(1, 4, 0);
+        if (migratingToPackages) settings.PackageValidation = DeckSettings.NormalizeImportedPackages;
         settings.Normalize();
+        if (migratingToPackages) settings.PackageValidation = null;
         return settings;
     }
 
@@ -59,10 +72,10 @@ public static class SettingsMigrations
         Split(root, "CompactMusic", "NotchMusic", "CapsuleMusic");
         // Earlier builds were Chinese only. Language now defaults to English, so a file without it keeps Chinese.
         if (!root.ContainsKey("Language")) root["Language"] = Loc.Chinese;
-        // Four on/off switches preceded the ordered application list; their order matches ProviderCatalog.BuiltIns.
+        // Four on/off switches preceded the ordered application list; their order matches LegacyUsageSchema.BuiltIns.
         string[] switches = ["Claude", "Codex", "Antigravity", "Cursor"];
         if (root["Apps"] is not JsonArray && switches.Any(root.ContainsKey))
-            root["Apps"] = new JsonArray(ProviderCatalog.BuiltIns.Select((id, i) =>
+            root["Apps"] = new JsonArray(LegacyUsageSchema.BuiltIns.Select((id, i) =>
                 JsonSerializer.SerializeToNode(new AppEntry { QuotaSource = id, UsageSource = id, Enabled = Flag(root, switches[i]) })).ToArray());
         foreach (var name in switches) root.Remove(name);
         if (root["Apps"] is not JsonArray apps) return;
@@ -161,7 +174,10 @@ public static class SettingsMigrations
     private static void AgentNoticeRules(JsonObject root)
     {
         if (root[nameof(DeckSettings.NoticeApps)] is not JsonArray rules) return;
-        var keys = Agents.AgentHarnesses.All.Select(harness => Notices.NoticeKeys.Cli(null, harness.Name)).ToHashSet(StringComparer.Ordinal);
+        // Freeze the pre-1.3.3 names here so running the migration never needs the agent package.
+        string[] names = ["Claude Code", "Codex", "Antigravity", "Cursor", "CodeAgent", "Qoder", "Qoder CN", "WorkBuddy",
+            "WorkBuddy AI", "OpenCode", "Kimi Code", "Command Code", "MiMo Code", "TRAE", "TRAE CN", "ZCode"];
+        var keys = names.Select(name => Notices.NoticeKeys.Cli(null, name)).ToHashSet(StringComparer.Ordinal);
         foreach (var rule in rules.OfType<JsonObject>().Where(rule => rule["Key"] is NodeValue key && key.TryGetValue(out string? text) && keys.Contains(text!)).ToList())
             rules.Remove(rule);
     }

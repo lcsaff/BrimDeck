@@ -1,0 +1,19 @@
+{
+  "id": "brimdeck.mail",
+  "name": "邮件",
+  "nameEn": "Mail",
+  "version": "1.0.0",
+  "settingsAliases": {"legacy:22":"brimdeck.mail.settings"},
+  "credentialCollection": {"collection": "MailAccounts", "key": "Id"},
+  "dataPaths": [],
+  "minHostVersion": "1.4.0",
+  "maxHostVersion": "1.4.0",
+  "entryAssembly": "BrimDeck.Mail.dll",
+  "privateFiles": ["BrimDeck.Mail.Transport.dll", "MailKit.dll", "MimeKit.Core.dll"],
+  "entryType": "BrimDeck.Mail.MailPlugin",
+  "contributionIds": [
+    "brimdeck.mail.settings",
+    "brimdeck.mail.background"
+  ],
+  "dependencies": []
+}

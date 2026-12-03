@@ -106,7 +106,7 @@ internal sealed partial class Renderer
         // switch reads the snapshot from the disk again; "view only" lets go of the view and keeps the snapshots.
         var weatherFolder = Path.Combine(Path.GetTempPath(), "BrimDeck.PageSwitchWeather." + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(weatherFolder);
-        WeatherFiles.UseRoot(weatherFolder);
+        UseWeatherFolder(weatherFolder);
         Type.GetType("BrimDeck.WeatherData, BrimDeck")!.GetProperty("Offline", Program.Any)!.SetValue(null, true);
         _settings.WeatherPage = true;
         var weatherCity = new City(Loc.T("五常街道 · 余杭区 · 杭州市 · 浙江省 · 中国", "Wuchang · Yuhang · Hangzhou · Zhejiang · China"), 30.29, 120.0);

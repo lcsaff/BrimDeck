@@ -10,7 +10,7 @@ internal static class MusicTitleMarqueeTests
         var metrics = MusicMetrics.At(1);
         double five = MusicTitleFit.EqualizerWidth(metrics.Equalizer, 5);
         check("Music title: five bars keep the width the page always gave them", five == Math.Round(Math.Max(27, Math.Round(metrics.Equalizer * 1.7))));
-        var widths = Enumerable.Range(CompactMusicLayout.MinimumBars, CompactMusicLayout.MaximumBars - CompactMusicLayout.MinimumBars + 1)
+        var widths = Enumerable.Range(EqualizerOptions.MinimumBars, EqualizerOptions.MaximumBars - EqualizerOptions.MinimumBars + 1)
             .Select(bars => MusicTitleFit.EqualizerWidth(metrics.Equalizer, bars)).ToList();
         check("Music title: more bars are wider, from three to twenty", widths.Zip(widths.Skip(1), (a, b) => b > a).All(x => x) && widths[0] < five && widths[^1] > five);
         check("Music title: a bar count out of range counts as the nearest allowed one",
@@ -21,17 +21,17 @@ internal static class MusicTitleMarqueeTests
         const double room = 258;
         foreach (double scale in new[] { 1, 1.25, 1.5, 2 })
         {
-            check($"Music title: text as wide as its room does not overhang at {scale * 100:0}%", MusicTitleFit.Overflow(room, room, scale) == 0);
-            check($"Music title: text a device pixel wider than its room overhangs at {scale * 100:0}%", MusicTitleFit.Overflow(room + 1 / scale, room, scale) > 0);
-            check($"Music title: rounding noise does not start a one-pixel scroll at {scale * 100:0}%", MusicTitleFit.Overflow(room + 1e-4, room, scale) == 0);
-            double over = MusicTitleFit.Overflow(room + 10.3, room, scale);
+            check($"Music title: text as wide as its room does not overhang at {scale * 100:0}%", TextOverflow.Overflow(room, room, scale) == 0);
+            check($"Music title: text a device pixel wider than its room overhangs at {scale * 100:0}%", TextOverflow.Overflow(room + 1 / scale, room, scale) > 0);
+            check($"Music title: rounding noise does not start a one-pixel scroll at {scale * 100:0}%", TextOverflow.Overflow(room + 1e-4, room, scale) == 0);
+            double over = TextOverflow.Overflow(room + 10.3, room, scale);
             check($"Music title: the overhang is whole device pixels at {scale * 100:0}%", over >= 10.3 && Math.Abs(over * scale - Math.Round(over * scale)) < 1e-9);
         }
         check("Music title: no text, no room or no scale never overhangs and never fails",
-            MusicTitleFit.Overflow(0, 100, 1) == 0 && MusicTitleFit.Overflow(50, 0, 0) == 0 && MusicTitleFit.Overflow(double.NaN, 10, 1) == 0 && MusicTitleFit.Overflow(10, double.NaN, 1) == 0);
+            TextOverflow.Overflow(0, 100, 1) == 0 && TextOverflow.Overflow(50, 0, 0) == 0 && TextOverflow.Overflow(double.NaN, 10, 1) == 0 && TextOverflow.Overflow(10, double.NaN, 1) == 0);
         // The room the grid leaves beside the equalizer shrinks as the bars grow, so the same title goes from fitting to overhanging.
         const double line = 320;
-        var overhangs = Enumerable.Range(3, 18).Select(bars => MusicTitleFit.Overflow(250, line - MusicTitleFit.EqualizerWidth(metrics.Equalizer, bars) - MusicTitleFit.EqualizerGap, 1.5) > 0).ToList();
+        var overhangs = Enumerable.Range(3, 18).Select(bars => TextOverflow.Overflow(250, line - MusicTitleFit.EqualizerWidth(metrics.Equalizer, bars) - MusicTitleFit.EqualizerGap, 1.5) > 0).ToList();
         check("Music title: a title that fits few bars overhangs with more", !overhangs[0] && overhangs[^1] && overhangs.Zip(overhangs.Skip(1), (a, b) => !a || b).All(x => x));
 
         // Centred without the cover, the title leaves the equalizer's width and gap free at both ends of the line, so its room is
@@ -49,7 +49,7 @@ internal static class MusicTitleMarqueeTests
             for (double height = DeckPages.MinHeight; height <= DeckPages.MaxHeight; height += 20)
             {
                 var page = MusicLayout.Calculate(width, height, lyrics: true, timeline: true);
-                double titleRoom = MusicTitleFit.CenteredRoom(page.BodyWidth, MusicTitleFit.EqualizerWidth(page.Metrics.Equalizer, CompactMusicLayout.MaximumBars));
+                double titleRoom = MusicTitleFit.CenteredRoom(page.BodyWidth, MusicTitleFit.EqualizerWidth(page.Metrics.Equalizer, EqualizerOptions.MaximumBars));
                 least = Math.Min(least, titleRoom / page.Metrics.Title);
             }
         check($"Music title: centred, twenty bars leave room for five characters of the title at every page size (least {least:0.0})", least >= 5);

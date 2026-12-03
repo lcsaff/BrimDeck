@@ -2,6 +2,7 @@
 
   <!-- Checks the notice glyphs as WPF draws them and renders previews; not part of BrimDeck.sln (see Program.cs). -->
   <ItemGroup>
+    <ProjectReference Include="../../plugins/brimdeck.notices/Graphics/BrimDeck.Notices.Graphics.csproj" />
     <ProjectReference Include="..\..\src\BrimDeck\BrimDeck.csproj" />
     <ProjectReference Include="..\..\src\BrimDeck.Core\BrimDeck.Core.csproj" />
   </ItemGroup>

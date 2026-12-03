@@ -171,17 +171,18 @@ public sealed class WeatherSettings
     public bool CompactCity { get; set; }
     public bool CompactCondition { get; set; }
     public bool CompactFeelsLike { get; set; }
-    // 「Key 是否已配置」只有一个来源：密钥存储本身，不另存布尔值，避免两者失同步。
-    [JsonIgnore]
-    public bool HeFengKeyConfigured => WeatherSecrets.HasKey;
     public string HeFengHost { get; set; } = "";
-    [JsonIgnore]
-    public bool HeFengReady => HeFengKeyConfigured && HeFengHost.Trim().Length > 0;
     // The source asked for: the chosen one, or "auto", which the weather data turns per place into Xiaomi Weather (a place in
     // China) or Open-Meteo (WeatherRoute). The place does not change the answer: the snapshots of a place are kept under it.
     public string SourceFor(City? city) => Source is "hefeng" ? Source : AutoSource;
 
-    public WeatherSettings Copy() => (WeatherSettings)MemberwiseClone();
+    [JsonExtensionData] public Dictionary<string, JsonElement>? AdditionalValues { get; set; }
+    public WeatherSettings Copy()
+    {
+        var copy=(WeatherSettings)MemberwiseClone();
+        if(AdditionalValues is not null)copy.AdditionalValues=AdditionalValues.ToDictionary(pair=>pair.Key,pair=>pair.Value.Clone());
+        return copy;
+    }
     public void Normalize()
     {
         Source = Source is "hefeng" ? Source : AutoSource;
@@ -280,10 +281,24 @@ public static class ClockColors
 public sealed class AppEntry
 {
     private ProviderId? _usageSource;
+    // The nested rings' choice by place (AppEntry.RingQuotas): at most three, an empty string for a place left out, a quota that
+    // shows twice left out the second time, places left out at the end dropped; nothing chosen at all is the default rings ([]).
+    public static List<string> RingSlots(IEnumerable<string>? quotas)
+    {
+        var slots = new List<string>();
+        foreach (var quota in (quotas ?? []).Take(3))
+        {
+            var id = quota?.Trim() ?? "";
+            slots.Add(id.Length > 500 || slots.Contains(id) ? "" : id);
+        }
+        while (slots.Count > 0 && slots[^1].Length == 0) slots.RemoveAt(slots.Count - 1);
+        return slots;
+    }
+
     public Guid InstanceId { get; set; } = Guid.NewGuid();
     [JsonConverter(typeof(QuotaSourceConverter))]
     public ProviderId QuotaSource { get; set; }
-    public ProviderId UsageSource { get => _usageSource ?? (ProviderCatalog.IsUsageSource(QuotaSource) ? QuotaSource : QuotaSource == ProviderId.MiMoLinked ? ProviderId.MiMo : ProviderId.Claude); set => _usageSource = value; }
+    public ProviderId UsageSource { get => _usageSource ?? (LegacyUsageSchema.IsUsageSource(QuotaSource) ? QuotaSource : QuotaSource == ProviderId.MiMoLinked ? ProviderId.MiMo : ProviderId.Claude); set => _usageSource = value; }
     public string Site { get; set; } = "";
     public string Script { get; set; } = "";
     public Guid SecretRevision { get; set; }
@@ -302,18 +317,15 @@ public sealed class AppEntry
     // the warning and critical levels of any quota, and 0% while the balance is above the target. New rows start at 100;
     // null, saved when the field is cleared, shows the bare amount.
     public decimal? BalanceTarget { get; set; } = 100;
-    [JsonIgnore] public string ConfigurationKey => ProviderCatalog.ConfigurationKey(this);
     // Shorthand for QuotaSource in code. The "Id" member of old files is converted by SettingsMigrations.
     [JsonIgnore] public ProviderId Id { get => QuotaSource; set => QuotaSource = value; }
     // Empty means the automatically supplied quota-source name.
     public string DisplayName { get; set; } = "";
-    [JsonIgnore] public string Name => string.IsNullOrWhiteSpace(DisplayName) ? AppPresets.Name(QuotaSource) : DisplayName;
     public bool Enabled { get; set; } = true;
     public string ThemeColor { get; set; } = "";
     public string WarningColor { get; set; } = "";
     public string CriticalColor { get; set; } = "";
     // The chosen color or the application's preset, before any panel theme; the panel draws PanelTheme.AppTheme and friends.
-    [JsonIgnore] public string Theme => ThemeColor.Length > 0 ? ThemeColor : AppPresets.ThemeColor(QuotaSource);
     [JsonIgnore] public string Warning => WarningColor.Length > 0 ? WarningColor : AppPresets.WarningColor;
     [JsonIgnore] public string Critical => CriticalColor.Length > 0 ? CriticalColor : AppPresets.CriticalColor;
     // Daily off-peak periods in local time. Inside one, the panel draws this row's quotas in the off-peak colors: below the
@@ -326,7 +338,7 @@ public sealed class AppEntry
     // This row's collapsed quota ring (QuotaRing.For). SingleRingQuota: the quota (UsageMetric.Id) the single ring shows; empty
     // shows the default. RingQuotas: the quotas the nested rings show by place, outer, middle and inner, an empty string for a ring
     // left out (QuotaRing.Slots); an empty list shows the default rings. The letter inside always comes from the display name
-    // (CompactMusicLayout.RingLetterFor).
+    // (CompactGeometry.RingLetterFor).
     // QuotaTargets: the amount that counts as 100% for each other balance or amount spent (UsageMetric.Id → amount), such as a gift
     // balance, a key's balance or today's spending, as BalanceTarget is for the account balance; the rings, the panel's bars and the
     // notices all follow it (DashboardUsage.Quota).
@@ -345,6 +357,7 @@ public sealed class AppEntry
             .Select(boundary => local.Date.AddMinutes(boundary)).Select(at => at <= minute ? at.AddDays(1) : at)
             .Order().Cast<DateTime?>().FirstOrDefault(at => IsOffPeak(at!.Value) != now);
     }
+    [JsonExtensionData] public Dictionary<string, JsonElement>? AdditionalValues { get; set; }
     public AppEntry Copy()
     {
         var copy = (AppEntry)MemberwiseClone();
@@ -352,15 +365,14 @@ public sealed class AppEntry
         copy.OffPeak = [.. (OffPeak ?? []).Select(period => period.Copy())];
         copy.RingQuotas = [.. RingQuotas ?? []];
         copy.QuotaTargets = new(QuotaTargets ?? []);
+        if(AdditionalValues is not null)copy.AdditionalValues=AdditionalValues.ToDictionary(pair=>pair.Key,pair=>pair.Value.Clone());
         return copy;
     }
     public void Normalize()
     {
-        UsageSource = ProviderCatalog.IsUsageSource(UsageSource) ? UsageSource : ProviderId.Claude;
-        Site = ProviderCatalog.NormalizeSite(Site ?? "", QuotaSource != ProviderId.Custom);
+        UsageSource = LegacyUsageSchema.IsUsageSource(UsageSource) ? UsageSource : ProviderId.Claude;
+        Site = LegacyUsageSchema.NormalizeSite(Site ?? "", QuotaSource != ProviderId.Custom);
         Script ??= "";
-        // A custom row always starts from the template, which is the only place its return format is described.
-        if (QuotaSource == ProviderId.Custom && Script.Trim().Length == 0) Script = ProviderScripts.Example;
         DisplayName = Regex.Replace(DisplayName ?? "", @"\s+", " ").Trim();
         if (DisplayName.Length > 64) DisplayName = DisplayName[..64];
         ThemeColor = AppPresets.NormalizeColor(ThemeColor);
@@ -373,7 +385,7 @@ public sealed class AppEntry
         OffPeakCriticalColor = AppPresets.NormalizeColor(OffPeakCriticalColor);
         SingleRingQuota = (SingleRingQuota ?? "").Trim();
         if (SingleRingQuota.Length > 500) SingleRingQuota = "";
-        RingQuotas = QuotaRing.Slots(RingQuotas);
+        RingQuotas = RingSlots(RingQuotas);
         QuotaTargets = (QuotaTargets ?? []).Where(pair => pair.Key.Length is > 0 and <= 500 && pair.Value > 0 && pair.Value <= AppPresets.MaximumBalanceTarget).Take(32)
             .ToDictionary(pair => pair.Key, pair => decimal.Round(pair.Value, 2, MidpointRounding.AwayFromZero));
     }
@@ -425,13 +437,7 @@ public static class AppPresets
         "#E5A385", "#F0B37E", "#E5C890", "#98DBB0", "#7FD1C4", "#9CB9FF",
         "#B9A8FF", "#E7A0D0", "#E78284", "#D4D5DF", "#8E8E93", "#F5F5F7"
     ];
-    public static string Name(ProviderId id) => ProviderCatalog.Name(id);
     // The original preset colors: coral for Claude, mint for Codex, periwinkle for Antigravity, light gray for Cursor.
-    public static string ThemeColor(ProviderId id) => id switch
-    { ProviderId.Claude => "#E5A385", ProviderId.Codex => "#98DBB0", ProviderId.Antigravity => "#9CB9FF", ProviderId.ZCode => "#3A538D", ProviderId.Dsh => "#6081DA", ProviderId.Kimi => "#68CDEB", ProviderId.OpenCode => "#8E8E93", ProviderId.CodeAgent => "#22D3C5", ProviderId.CommandCode => "#7A60E3", ProviderId.WorkBuddy or ProviderId.WorkBuddyAi => "#98DBB0", ProviderId.MiMo or ProviderId.MiMoLinked => "#FF6900", ProviderId.Qoder or ProviderId.QoderCn => "#27BD51", ProviderId.QwenWorkCn or ProviderId.QwenWork => "#1DCA63", ProviderId.Trae or ProviderId.TraeCn => "#32F08C", ProviderId.Doubao or ProviderId.Dola => "#5BA4FF", ProviderId.VolcengineArk or ProviderId.BytePlusArk => "#4F8CFF",
-      ProviderId.GlmChina or ProviderId.GlmGlobal or ProviderId.MiMoApi or ProviderId.MiMoTokenPlan or ProviderId.Qianwen or ProviderId.QwenCloud or ProviderId.DeepSeek or ProviderId.KimiApi or ProviderId.KimiPlatform or ProviderId.OpenCodeGo or ProviderId.CommandCodeApi or ProviderId.OpenRouter or ProviderId.NewApi or ProviderId.Sub2Api or ProviderId.Custom => ManualColor, _ => "#D4D5DF" };
-    // Sources entered by hand share one purple by default.
-    public const string ManualColor = "#CC9EED";
     public static int Level(double usedPercent) => usedPercent >= CriticalPercent ? 2 : usedPercent >= WarningPercent ? 1 : 0;
     public static bool IsColor(string value) => Regex.IsMatch(value, "^#[0-9A-Fa-f]{6}$");
     public static string NormalizeColor(string? value)
@@ -484,20 +490,24 @@ public static class MonitorSizes
     { PanelSize.Compact => (480, 160), PanelSize.Spacious => (860, 320), _ => Default };
 }
 
-public sealed class DeckSettings
+public sealed partial class DeckSettings
 {
-    private List<AppEntry>? _apps;
-    private List<CompactReading>? _readings;
-    private List<ExpandedReading>? _expanded;
     private List<CompactPart> _notchOrder = [.. CompactParts.Default], _capsuleOrder = [.. CompactParts.Default];
     private List<DeckPage> _pageOrder = [.. DeckPages.Order];
-    private int _equalizerBars = CompactMusicLayout.DefaultBars, _musicEqualizerBars = 5;
-    private EqualizerMode _equalizerMode = EqualizerMode.Flow;
-    private PausedMusicHide _musicPausedHide;
-    private MusicGestureAction _musicDragLeft = MusicGestureAction.PreviousTrack, _musicDragRight = MusicGestureAction.NextTrack, _musicDragUp, _musicDragDown,
-        _musicSwipeLeft = MusicGestureAction.PreviousTrack, _musicSwipeRight = MusicGestureAction.NextTrack;
     // Version of the BrimDeck that last saved settings.json; see SettingsMigrations. Empty in files saved before 0.1.0.
     public string AppVersion { get; set; } = "";
+    // Canonical package data. Legacy typed accessors address these same JSON fields.
+    public JsonObject PluginGlobals { get; set; } = [];
+    public JsonObject PluginValues { get; set; } = [];
+    public JsonObject ContributionLayout { get; set; } = [];
+    public List<string> DisabledPlugins { get; set; } = [];
+    public bool IsPluginEnabled(string id) => !DisabledPlugins.Contains(id, StringComparer.Ordinal);
+    public void SetPluginEnabled(string id, bool enabled)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        if (enabled) DisabledPlugins.RemoveAll(value => value == id);
+        else if (IsPluginEnabled(id)) DisabledPlugins.Add(id);
+    }
     public bool LaunchAtStartup { get; set; }
     // Off, the notification area has no BrimDeck icon. Starting BrimDeck again then shows the panels and the settings
     // (App.ShowFromRelaunch), and the settings window has its own exit button.
@@ -584,7 +594,11 @@ public sealed class DeckSettings
     public string Page8Hotkey { get; set; } = "";
     public string Page9Hotkey { get; set; } = "";
     public string Page10Hotkey { get; set; } = "";
-    public string RefreshHotkey { get; set; } = "";
+    public string RefreshHotkey
+    {
+        get => UsageGlobalOptions.Get<string>("RefreshHotkey", static () => "");
+        set => UsageGlobalOptions.Set("RefreshHotkey", value);
+    }
     public string CycleStyleHotkey { get; set; } = "";
     public string LineStyleHotkey { get; set; } = "";
     public string NextProfileHotkey { get; set; } = "";
@@ -638,117 +652,365 @@ public sealed class DeckSettings
     public bool ClickThroughByRule { get; set; }
     public bool ClickThroughPanel { get; set; }
     public bool ClickThroughKeyboard { get; set; }
-    public bool MusicPage { get; set; } = true;
-    public double MusicWidth { get; set; } = 440;
-    public double MusicHeight { get; set; } = 200;
+    public bool MusicPage
+    {
+        get => MusicProfileOptions.Get<bool>("page.visible", static () => true);
+        set => MusicProfileOptions.Set("page.visible", value);
+    }
+    public double MusicWidth
+    {
+        get => MusicProfileOptions.Get<double>("page.width", static () => 440);
+        set => MusicProfileOptions.Set("page.width", value);
+    }
+    public double MusicHeight
+    {
+        get => MusicProfileOptions.Get<double>("page.height", static () => 200);
+        set => MusicProfileOptions.Set("page.height", value);
+    }
     // The notch and the capsule each keep their own choices; the indicator only offers the playback progress.
-    public bool NotchSummary { get; set; } = true;
-    public bool NotchMusic { get; set; } = true;
-    public bool CapsuleSummary { get; set; } = true;
+    public bool NotchSummary
+    {
+        get => UsageProfileOptions.Get<bool>("NotchSummary", static () => true);
+        set => UsageProfileOptions.Set("NotchSummary", value);
+    }
+    public bool NotchMusic
+    {
+        get => MusicProfileOptions.Get<bool>("NotchMusic", static () => true);
+        set => MusicProfileOptions.Set("NotchMusic", value);
+    }
+    public bool CapsuleSummary
+    {
+        get => UsageProfileOptions.Get<bool>("CapsuleSummary", static () => true);
+        set => UsageProfileOptions.Set("CapsuleSummary", value);
+    }
     // Writes each application's first letter (or digit) of its name inside its collapsed quota ring, in the notch, the capsule and
     // the side column. Off by default; a file without it reads as off.
-    public bool QuotaRingLetters { get; set; }
+    public bool QuotaRingLetters
+    {
+        get => UsageProfileOptions.Get<bool>("QuotaRingLetters", static () => default);
+        set => UsageProfileOptions.Set("QuotaRingLetters", value);
+    }
     // The quota rings' style (QuotaRingStyle), in every style and in the side column; each application's choice of quotas for it is
     // its own (AppEntry.SingleRingQuota, AppEntry.RingQuotas).
-    public QuotaRingStyle QuotaRingStyle { get => _quotaRingStyle; set => _quotaRingStyle = Enum.IsDefined(value) ? value : QuotaRingStyle.Single; }
-    private QuotaRingStyle _quotaRingStyle = QuotaRingStyle.Single;
+    public QuotaRingStyle QuotaRingStyle
+    {
+        get => UsageProfileOptions.Get<QuotaRingStyle>("QuotaRingStyle", static () => QuotaRingStyle.Single, static value => Enum.IsDefined(value) ? value : QuotaRingStyle.Single);
+        set => UsageProfileOptions.Set("QuotaRingStyle", Enum.IsDefined(value) ? value : QuotaRingStyle.Single);
+    }
     // The rings' arcs show what is left of each quota instead of what is used. Off by default; a file without it reads as off.
-    public bool QuotaRingRemaining { get; set; }
-    public bool CapsuleMusic { get; set; } = true;
+    public bool QuotaRingRemaining
+    {
+        get => UsageProfileOptions.Get<bool>("QuotaRingRemaining", static () => default);
+        set => UsageProfileOptions.Set("QuotaRingRemaining", value);
+    }
+    public bool CapsuleMusic
+    {
+        get => MusicProfileOptions.Get<bool>("CapsuleMusic", static () => true);
+        set => MusicProfileOptions.Set("CapsuleMusic", value);
+    }
     // The notch and the capsule each switch the equalizer on. It shows while a song is playing, or, with EqualizerAlways,
     // at all times: then it reads the whole system's sound while nothing plays.
-    public bool NotchEqualizer { get; set; } = true;
-    public bool CapsuleEqualizer { get; set; } = true;
-    public bool EqualizerAlways { get; set; }
+    public bool NotchEqualizer
+    {
+        get => MusicProfileOptions.Get<bool>("NotchEqualizer", static () => true);
+        set => MusicProfileOptions.Set("NotchEqualizer", value);
+    }
+    public bool CapsuleEqualizer
+    {
+        get => MusicProfileOptions.Get<bool>("CapsuleEqualizer", static () => true);
+        set => MusicProfileOptions.Set("CapsuleEqualizer", value);
+    }
+    public bool EqualizerAlways
+    {
+        get => MusicProfileOptions.Get<bool>("EqualizerAlways", static () => default);
+        set => MusicProfileOptions.Set("EqualizerAlways", value);
+    }
     // How many bars the collapsed equalizer has, which sets its length (CompactMusicLayout.BarsWidth).
-    public int EqualizerBars { get => _equalizerBars; set => _equalizerBars = CompactMusicLayout.SafeBars(value); }
+    public int EqualizerBars
+    {
+        get => MusicProfileOptions.Get<int>("EqualizerBars", static () => EqualizerOptions.DefaultBars, static value => EqualizerOptions.SafeBars(value));
+        set => MusicProfileOptions.Set("EqualizerBars", EqualizerOptions.SafeBars(value));
+    }
     // The color of the collapsed equalizer and the music page's, chosen among the clock's swatches: White is the theme's equalizer
     // color, Cover the playing song's, Custom EqualizerCustomColor. Gradient is not offered and reads as White.
-    public ClockColor EqualizerColor { get; set; } = ClockColor.Cover;
-    public string EqualizerCustomColor { get; set; } = ClockColors.DefaultCustom;
+    public ClockColor EqualizerColor
+    {
+        get => MusicProfileOptions.Get<ClockColor>("EqualizerColor", static () => ClockColor.Cover);
+        set => MusicProfileOptions.Set("EqualizerColor", value);
+    }
+    public string EqualizerCustomColor
+    {
+        get => MusicProfileOptions.Get<string>("EqualizerCustomColor", static () => ClockColors.DefaultCustom);
+        set => MusicProfileOptions.Set("EqualizerCustomColor", value);
+    }
     // The notch and the capsule each switch the clock on; its style, color, hour format and seconds are shared. Both show it by
     // default. A file without the switch predates the clock, which then starts as a new part does.
-    public bool NotchClock { get; set; } = true;
-    public bool CapsuleClock { get; set; } = true;
+    public bool NotchClock
+    {
+        get => ClockProfileOptions.Get<bool>("NotchClock", static () => true);
+        set => ClockProfileOptions.Set("NotchClock", value);
+    }
+    public bool CapsuleClock
+    {
+        get => ClockProfileOptions.Get<bool>("CapsuleClock", static () => true);
+        set => ClockProfileOptions.Set("CapsuleClock", value);
+    }
     // The file transfer's count on the notch and the capsule; shown only while the file transfer holds files. Off by default.
-    public bool NotchTransfer { get; set; }
-    public bool CapsuleTransfer { get; set; }
-    public ClockStyle ClockStyle { get; set; }
-    public ClockColor ClockColor { get; set; }
-    public string ClockCustomColor { get; set; } = ClockColors.DefaultCustom;
-    public List<string> ClockGradient { get; set; } = [.. ClockColors.Sunset];
-    public bool Clock24Hour { get; set; } = true;
-    public bool ClockSeconds { get; set; }
+    public bool NotchTransfer
+    {
+        get => ShelfProfileOptions.Get<bool>("NotchTransfer", static () => default);
+        set => ShelfProfileOptions.Set("NotchTransfer", value);
+    }
+    public bool CapsuleTransfer
+    {
+        get => ShelfProfileOptions.Get<bool>("CapsuleTransfer", static () => default);
+        set => ShelfProfileOptions.Set("CapsuleTransfer", value);
+    }
+    public ClockStyle ClockStyle
+    {
+        get => ClockProfileOptions.Get<ClockStyle>("ClockStyle", static () => default);
+        set => ClockProfileOptions.Set("ClockStyle", value);
+    }
+    public ClockColor ClockColor
+    {
+        get => ClockProfileOptions.Get<ClockColor>("ClockColor", static () => default);
+        set => ClockProfileOptions.Set("ClockColor", value);
+    }
+    public string ClockCustomColor
+    {
+        get => ClockProfileOptions.Get<string>("ClockCustomColor", static () => ClockColors.DefaultCustom);
+        set => ClockProfileOptions.Set("ClockCustomColor", value);
+    }
+    public List<string> ClockGradient
+    {
+        get => ClockProfileOptions.Get<List<string>>("ClockGradient", static () => [.. ClockColors.Sunset]);
+        set => ClockProfileOptions.Set("ClockGradient", value);
+    }
+    public bool Clock24Hour
+    {
+        get => ClockProfileOptions.Get<bool>("Clock24Hour", static () => true);
+        set => ClockProfileOptions.Set("Clock24Hour", value);
+    }
+    public bool ClockSeconds
+    {
+        get => ClockProfileOptions.Get<bool>("ClockSeconds", static () => default);
+        set => ClockProfileOptions.Set("ClockSeconds", value);
+    }
     // The date beside the clock, in the clock's style (ClockDates).
-    public bool ClockDate { get; set; }
-    public ClockDatePosition ClockDatePosition { get; set; }
-    public ClockDateFormat ClockDateFormat { get; set; }
-    public ClockWeekday ClockWeekday { get; set; }
-    public CompactMusicText MusicText { get; set; }
+    public bool ClockDate
+    {
+        get => ClockProfileOptions.Get<bool>("ClockDate", static () => default);
+        set => ClockProfileOptions.Set("ClockDate", value);
+    }
+    public ClockDatePosition ClockDatePosition
+    {
+        get => ClockProfileOptions.Get<ClockDatePosition>("ClockDatePosition", static () => default);
+        set => ClockProfileOptions.Set("ClockDatePosition", value);
+    }
+    public ClockDateFormat ClockDateFormat
+    {
+        get => ClockProfileOptions.Get<ClockDateFormat>("ClockDateFormat", static () => default);
+        set => ClockProfileOptions.Set("ClockDateFormat", value);
+    }
+    public ClockWeekday ClockWeekday
+    {
+        get => ClockProfileOptions.Get<ClockWeekday>("ClockWeekday", static () => default);
+        set => ClockProfileOptions.Set("ClockWeekday", value);
+    }
+    public CompactMusicText MusicText
+    {
+        get => MusicProfileOptions.Get<CompactMusicText>("MusicText", static () => default);
+        set => MusicProfileOptions.Set("MusicText", value);
+    }
     // A track change shows the new title and artist across the whole island, as a notice does (IslandNotice); with
     // MusicTrackNoticeInPart, in the music part's place only, while the island shows that part.
-    public bool MusicTrackNotice { get; set; } = true;
-    public bool MusicTrackNoticeInPart { get; set; }
+    public bool MusicTrackNotice
+    {
+        get => MusicProfileOptions.Get<bool>("MusicTrackNotice", static () => true);
+        set => MusicProfileOptions.Set("MusicTrackNotice", value);
+    }
+    public bool MusicTrackNoticeInPart
+    {
+        get => MusicProfileOptions.Get<bool>("MusicTrackNoticeInPart", static () => default);
+        set => MusicProfileOptions.Set("MusicTrackNoticeInPart", value);
+    }
     // A song taken as instrumental (Lyrics.Instrumental) shows its title in the collapsed lyric's place instead of "♪".
-    public bool MusicInstrumentalTitle { get; set; }
+    public bool MusicInstrumentalTitle
+    {
+        get => MusicProfileOptions.Get<bool>("MusicInstrumentalTitle", static () => default);
+        set => MusicProfileOptions.Set("MusicInstrumentalTitle", value);
+    }
     // With auto width (CompactAutoWidth), the collapsed middle text's room follows the length of what it shows, within
     // CompactMusicLayout.FollowSlot's limits: MusicLyricAutoWidth while the middle text is the lyric (the notch or capsule then
     // changes width from line to line), MusicTitleAutoWidth while it is the title (from song to song). The two are separate
     // choices; only the one for the chosen middle text applies. Off, the text keeps a fixed slot (TextSlot).
-    public bool MusicLyricAutoWidth { get; set; }
-    public bool MusicTitleAutoWidth { get; set; }
+    public bool MusicLyricAutoWidth
+    {
+        get => MusicProfileOptions.Get<bool>("MusicLyricAutoWidth", static () => default);
+        set => MusicProfileOptions.Set("MusicLyricAutoWidth", value);
+    }
+    public bool MusicTitleAutoWidth
+    {
+        get => MusicProfileOptions.Get<bool>("MusicTitleAutoWidth", static () => default);
+        set => MusicProfileOptions.Set("MusicTitleAutoWidth", value);
+    }
     // The surface narrows without what is hidden; a number not listed shows everything.
-    public PausedMusicHide MusicPausedHide { get => _musicPausedHide; set => _musicPausedHide = Enum.IsDefined(value) ? value : PausedMusicHide.None; }
+    public PausedMusicHide MusicPausedHide
+    {
+        get => MusicProfileOptions.Get<PausedMusicHide>("MusicPausedHide", static () => default, static value => Enum.IsDefined(value) ? value : PausedMusicHide.None);
+        set => MusicProfileOptions.Set("MusicPausedHide", Enum.IsDefined(value) ? value : PausedMusicHide.None);
+    }
     // The album cover at the left of the collapsed row and on the music page; some players give no cover, only a placeholder.
-    public bool MusicCompactCover { get; set; } = true;
-    public bool MusicPageCover { get; set; } = true;
-    public bool MusicIndicatorProgress { get; set; } = true;
-    public bool LyricsEnabled { get; set; } = true;
-    public bool MusicSimulatedKaraoke { get; set; }
+    public bool MusicCompactCover
+    {
+        get => MusicProfileOptions.Get<bool>("MusicCompactCover", static () => true);
+        set => MusicProfileOptions.Set("MusicCompactCover", value);
+    }
+    public bool MusicPageCover
+    {
+        get => MusicProfileOptions.Get<bool>("MusicPageCover", static () => true);
+        set => MusicProfileOptions.Set("MusicPageCover", value);
+    }
+    public bool MusicIndicatorProgress
+    {
+        get => MusicProfileOptions.Get<bool>("MusicIndicatorProgress", static () => true);
+        set => MusicProfileOptions.Set("MusicIndicatorProgress", value);
+    }
+    public bool LyricsEnabled
+    {
+        get => MusicProfileOptions.Get<bool>("LyricsEnabled", static () => true);
+        set => MusicProfileOptions.Set("LyricsEnabled", value);
+    }
+    public bool MusicSimulatedKaraoke
+    {
+        get => MusicProfileOptions.Get<bool>("MusicSimulatedKaraoke", static () => default);
+        set => MusicProfileOptions.Set("MusicSimulatedKaraoke", value);
+    }
     // Where the lyrics sit on the page, chosen apart from the cover: under the artist in the titles' column, or in a column of
     // their own right of the titles (the cover then stands above the titles). Without the cover the titles' column may sit at the
     // page's left edge or be centred.
-    public MusicLyricsLayout MusicLyricsLayout { get; set; } = MusicLyricsLayout.Columns;
-    public MusicLyricsAlign MusicLyricsAlign { get; set; } = MusicLyricsAlign.Left;
+    public MusicLyricsLayout MusicLyricsLayout
+    {
+        get => MusicProfileOptions.Get<MusicLyricsLayout>("MusicLyricsLayout", static () => MusicLyricsLayout.Columns);
+        set => MusicProfileOptions.Set("MusicLyricsLayout", value);
+    }
+    public MusicLyricsAlign MusicLyricsAlign
+    {
+        get => MusicProfileOptions.Get<MusicLyricsAlign>("MusicLyricsAlign", static () => MusicLyricsAlign.Left);
+        set => MusicProfileOptions.Set("MusicLyricsAlign", value);
+    }
     // Order of title and artist in merged captions (Settings › Music › General).
-    public MusicCaptionOrder MusicCaptionOrder { get => _musicCaptionOrder; set => _musicCaptionOrder = Enum.IsDefined(value) ? value : MusicCaptionOrder.TitleArtist; }
-    private MusicCaptionOrder _musicCaptionOrder = MusicCaptionOrder.TitleArtist;
+    public MusicCaptionOrder MusicCaptionOrder
+    {
+        get => MusicProfileOptions.Get<MusicCaptionOrder>("MusicCaptionOrder", static () => MusicCaptionOrder.TitleArtist, static value => Enum.IsDefined(value) ? value : MusicCaptionOrder.TitleArtist);
+        set => MusicProfileOptions.Set("MusicCaptionOrder", Enum.IsDefined(value) ? value : MusicCaptionOrder.TitleArtist);
+    }
     // Collapsed notch/capsule backdrop while music plays (Settings › Music › When collapsed). Default none keeps the plain surface.
-    public MusicBackdrop MusicCompactBackdrop { get => _musicCompactBackdrop; set => _musicCompactBackdrop = Enum.IsDefined(value) ? value : MusicBackdrop.None; }
-    private MusicBackdrop _musicCompactBackdrop = MusicBackdrop.None;
+    public MusicBackdrop MusicCompactBackdrop
+    {
+        get => MusicProfileOptions.Get<MusicBackdrop>("MusicCompactBackdrop", static () => MusicBackdrop.None, static value => Enum.IsDefined(value) ? value : MusicBackdrop.None);
+        set => MusicProfileOptions.Set("MusicCompactBackdrop", Enum.IsDefined(value) ? value : MusicBackdrop.None);
+    }
     // Expanded music page backdrop: plain surface, soft cover tint, or blurred cover (Settings › Music › When expanded). Default none.
-    public MusicBackdrop MusicBackdrop { get => _musicBackdrop; set => _musicBackdrop = Enum.IsDefined(value) ? value : MusicBackdrop.None; }
-    private MusicBackdrop _musicBackdrop = MusicBackdrop.None;
+    public MusicBackdrop MusicBackdrop
+    {
+        get => MusicProfileOptions.Get<MusicBackdrop>("MusicBackdrop", static () => MusicBackdrop.None, static value => Enum.IsDefined(value) ? value : MusicBackdrop.None);
+        set => MusicProfileOptions.Set("MusicBackdrop", Enum.IsDefined(value) ? value : MusicBackdrop.None);
+    }
     // What dragging with the left button over the expanded music page does in each direction, and a two-finger touchpad swipe
     // to either side (MusicGestures). A number not listed does nothing.
-    public MusicGestureAction MusicDragLeft { get => _musicDragLeft; set => _musicDragLeft = Gesture(value); }
-    public MusicGestureAction MusicDragRight { get => _musicDragRight; set => _musicDragRight = Gesture(value); }
-    public MusicGestureAction MusicDragUp { get => _musicDragUp; set => _musicDragUp = Gesture(value); }
-    public MusicGestureAction MusicDragDown { get => _musicDragDown; set => _musicDragDown = Gesture(value); }
-    public MusicGestureAction MusicSwipeLeft { get => _musicSwipeLeft; set => _musicSwipeLeft = Gesture(value); }
-    public MusicGestureAction MusicSwipeRight { get => _musicSwipeRight; set => _musicSwipeRight = Gesture(value); }
+    public MusicGestureAction MusicDragLeft
+    {
+        get => MusicProfileOptions.Get<MusicGestureAction>("MusicDragLeft", static () => MusicGestureAction.PreviousTrack, static value => Gesture(value));
+        set => MusicProfileOptions.Set("MusicDragLeft", Gesture(value));
+    }
+    public MusicGestureAction MusicDragRight
+    {
+        get => MusicProfileOptions.Get<MusicGestureAction>("MusicDragRight", static () => MusicGestureAction.NextTrack, static value => Gesture(value));
+        set => MusicProfileOptions.Set("MusicDragRight", Gesture(value));
+    }
+    public MusicGestureAction MusicDragUp
+    {
+        get => MusicProfileOptions.Get<MusicGestureAction>("MusicDragUp", static () => default, static value => Gesture(value));
+        set => MusicProfileOptions.Set("MusicDragUp", Gesture(value));
+    }
+    public MusicGestureAction MusicDragDown
+    {
+        get => MusicProfileOptions.Get<MusicGestureAction>("MusicDragDown", static () => default, static value => Gesture(value));
+        set => MusicProfileOptions.Set("MusicDragDown", Gesture(value));
+    }
+    public MusicGestureAction MusicSwipeLeft
+    {
+        get => MusicProfileOptions.Get<MusicGestureAction>("MusicSwipeLeft", static () => MusicGestureAction.PreviousTrack, static value => Gesture(value));
+        set => MusicProfileOptions.Set("MusicSwipeLeft", Gesture(value));
+    }
+    public MusicGestureAction MusicSwipeRight
+    {
+        get => MusicProfileOptions.Get<MusicGestureAction>("MusicSwipeRight", static () => MusicGestureAction.NextTrack, static value => Gesture(value));
+        set => MusicProfileOptions.Set("MusicSwipeRight", Gesture(value));
+    }
     private static MusicGestureAction Gesture(MusicGestureAction value) => Enum.IsDefined(value) ? value : MusicGestureAction.None;
     // How many bars the music page's equalizer has, beside the title; its bars keep their spacing, so more bars make it longer.
-    public int MusicEqualizerBars { get => _musicEqualizerBars; set => _musicEqualizerBars = CompactMusicLayout.SafeBars(value); }
+    public int MusicEqualizerBars
+    {
+        get => MusicProfileOptions.Get<int>("MusicEqualizerBars", static () => 5, static value => EqualizerOptions.SafeBars(value));
+        set => MusicProfileOptions.Set("MusicEqualizerBars", EqualizerOptions.SafeBars(value));
+    }
     // How the collapsed equalizer and the music page's equalizer show the sound; one choice for both, while each has its own length.
-    public EqualizerMode EqualizerMode { get => _equalizerMode; set => _equalizerMode = Enum.IsDefined(value) ? value : EqualizerMode.Flow; }
+    public EqualizerMode EqualizerMode
+    {
+        get => MusicProfileOptions.Get<EqualizerMode>("EqualizerMode", static () => EqualizerMode.Flow, static value => Enum.IsDefined(value) ? value : EqualizerMode.Flow);
+        set => MusicProfileOptions.Set("EqualizerMode", Enum.IsDefined(value) ? value : EqualizerMode.Flow);
+    }
     // The music page's current lyric, its color chosen as the equalizer's is (EqualizerColor): White is the theme's primary text color.
-    public ClockColor MusicLyricColor { get; set; } = ClockColor.Cover;
-    public string MusicLyricCustomColor { get; set; } = ClockColors.DefaultCustom;
+    public ClockColor MusicLyricColor
+    {
+        get => MusicProfileOptions.Get<ClockColor>("MusicLyricColor", static () => ClockColor.Cover);
+        set => MusicProfileOptions.Set("MusicLyricColor", value);
+    }
+    public string MusicLyricCustomColor
+    {
+        get => MusicProfileOptions.Get<string>("MusicLyricCustomColor", static () => ClockColors.DefaultCustom);
+        set => MusicProfileOptions.Set("MusicLyricCustomColor", value);
+    }
     // Offers "网易云音乐 · 完整控制" in the source menu, or alone in its place when nothing plays.
-    public bool NeteaseFullControlEntry { get; set; }
+    public bool NeteaseFullControlEntry
+    {
+        get => MusicGlobalOptions.Get<bool>("NeteaseFullControlEntry", static () => default);
+        set => MusicGlobalOptions.Set("NeteaseFullControlEntry", value);
+    }
     // Restarts a player started the normal way with full control, without asking again; switching it on asks once.
-    public bool NeteaseAutoFullControl { get; set; }
+    public bool NeteaseAutoFullControl
+    {
+        get => MusicGlobalOptions.Get<bool>("NeteaseAutoFullControl", static () => default);
+        set => MusicGlobalOptions.Set("NeteaseAutoFullControl", value);
+    }
     // NetEase Cloud Music's full control, which the user confirmed when switching it on: its libcef.dll is kept changed, also after
     // an update replaces it (a running player then restarts once), so every start opens the port. Switching it off restores the file.
-    public bool NeteaseFullControl { get; set; }
+    public bool NeteaseFullControl
+    {
+        get => MusicGlobalOptions.Get<bool>("NeteaseFullControl", static () => default);
+        set => MusicGlobalOptions.Set("NeteaseFullControl", value);
+    }
     // KuGou's full control, which the user confirmed when switching it on: its libcef.dll is kept changed, also after a KuGou
     // update replaces it (a running KuGou then restarts once). Switching it off restores the file.
-    public bool KugouFullControl { get; set; }
+    public bool KugouFullControl
+    {
+        get => MusicGlobalOptions.Get<bool>("KugouFullControl", static () => default);
+        set => MusicGlobalOptions.Set("KugouFullControl", value);
+    }
     // Enables Apple Music's full control when BrimDeck starts, without the entry and its explanation.
-    public bool AppleMusicFullControl { get; set; }
+    public bool AppleMusicFullControl
+    {
+        get => MusicGlobalOptions.Get<bool>("AppleMusicFullControl", static () => default);
+        set => MusicGlobalOptions.Set("AppleMusicFullControl", value);
+    }
     // Applications whose playback is not shown: their songs stay off the panel and out of the source menu.
-    public List<IgnoredMediaApp> IgnoredMediaApps { get; set; } = [];
+    public List<IgnoredMediaApp> IgnoredMediaApps
+    {
+        get => MusicGlobalOptions.Get<List<IgnoredMediaApp>>("IgnoredMediaApps", static () => []);
+        set => MusicGlobalOptions.Set("IgnoredMediaApps", value);
+    }
     public DefaultDeckPage DefaultPage { get; set; }
     // A right click on the expanded panel opens the settings window.
     public bool RightClickSettings { get; set; } = true;
@@ -761,10 +1023,22 @@ public sealed class DeckSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? MouseWheelPages { get; set; }
     public DeckPage LastPage { get; set; }
-    public double Width { get; set; } = 520;
-    public double Height { get; set; } = 200;
+    public double Width
+    {
+        get => UsageProfileOptions.Get<double>("page.width", static () => 520);
+        set => UsageProfileOptions.Set("page.width", value);
+    }
+    public double Height
+    {
+        get => UsageProfileOptions.Get<double>("page.height", static () => 200);
+        set => UsageProfileOptions.Set("page.height", value);
+    }
     // The quick size last chosen in settings; cleared when the width or height is edited by hand.
-    public PanelSize? QuickSize { get; set; }
+    public PanelSize? QuickSize
+    {
+        get => UsageProfileOptions.Get<PanelSize?>("QuickSize", static () => default);
+        set => UsageProfileOptions.Set("QuickSize", value);
+    }
     // BrimDeck drawn larger, in percent (PanelScales): the collapsed surface and the expanded panel, its pages, header and menus
     // grow together, as Windows' display scaling would for BrimDeck alone. Sizes stay saved before the scale.
     public int PanelScale { get; set; } = PanelScales.Default;
@@ -811,184 +1085,576 @@ public sealed class DeckSettings
     public DisplayPlacement Display { get; set; }
     // Kept while Display is Primary, so that choosing displays again restores them.
     public List<ChosenDisplay> DisplayMonitors { get; set; } = [];
-    public bool UsagePage { get; set; } = true;
+    public bool UsagePage
+    {
+        get => UsageProfileOptions.Get<bool>("page.visible", static () => true);
+        set => UsageProfileOptions.Set("page.visible", value);
+    }
     // The system monitor page; it reads the system only while it is open on screen.
-    public bool MonitorPage { get; set; } = true;
-    public double MonitorWidth { get; set; } = MonitorSizes.Default.Width;
+    public bool MonitorPage
+    {
+        get => MonitorProfileOptions.Get<bool>("page.visible", static () => true);
+        set => MonitorProfileOptions.Set("page.visible", value);
+    }
+    public double MonitorWidth
+    {
+        get => MonitorProfileOptions.Get<double>("page.width", static () => MonitorSizes.Default.Width);
+        set => MonitorProfileOptions.Set("page.width", value);
+    }
     // The clipboard and file transfer page. The clipboard is recorded from the start; a settings file saved before keeps its choice.
-    public bool ClipboardPage { get; set; } = true;
-    public double ClipboardWidth { get; set; } = ShelfSizes.Default.Width;
-    public double ClipboardHeight { get; set; } = ShelfSizes.Default.Height;
-    public bool ClipboardRecord { get; set; } = true;
+    public bool ClipboardPage
+    {
+        get => ShelfProfileOptions.Get<bool>("page.visible", static () => true);
+        set => ShelfProfileOptions.Set("page.visible", value);
+    }
+    public double ClipboardWidth
+    {
+        get => ShelfProfileOptions.Get<double>("page.width", static () => ShelfSizes.Default.Width);
+        set => ShelfProfileOptions.Set("page.width", value);
+    }
+    public double ClipboardHeight
+    {
+        get => ShelfProfileOptions.Get<double>("page.height", static () => ShelfSizes.Default.Height);
+        set => ShelfProfileOptions.Set("page.height", value);
+    }
+    public bool ClipboardRecord
+    {
+        get => ShelfGlobalOptions.Get<bool>("ClipboardRecord", static () => true);
+        set => ShelfGlobalOptions.Set("ClipboardRecord", value);
+    }
     // On, a click on a clipboard entry only puts it on the clipboard, as "只复制，不粘贴" in its menu does; off, it pastes it.
-    public bool ClipboardClickCopyOnly { get; set; }
-    public bool WeTypeClipboardSync { get; set; }
-    public bool DoubaoClipboardSync { get; set; }
-    public bool LanClipboardSync { get; set; }
+    public bool ClipboardClickCopyOnly
+    {
+        get => ShelfGlobalOptions.Get<bool>("ClipboardClickCopyOnly", static () => default);
+        set => ShelfGlobalOptions.Set("ClipboardClickCopyOnly", value);
+    }
+    public bool WeTypeClipboardSync
+    {
+        get => SyncProfileOptions.Get<bool>("WeTypeClipboardSync", static () => default);
+        set => SyncProfileOptions.Set("WeTypeClipboardSync", value);
+    }
+    public bool DoubaoClipboardSync
+    {
+        get => SyncProfileOptions.Get<bool>("DoubaoClipboardSync", static () => default);
+        set => SyncProfileOptions.Set("DoubaoClipboardSync", value);
+    }
+    public bool LanClipboardSync
+    {
+        get => SyncProfileOptions.Get<bool>("LanClipboardSync", static () => default);
+        set => SyncProfileOptions.Set("LanClipboardSync", value);
+    }
     // Applications whose copies are not recorded: the executable's path, or a process name (ClipboardExclusions).
-    public List<string> ClipboardExcluded { get; set; } = [];
+    public List<string> ClipboardExcluded
+    {
+        get => ShelfGlobalOptions.Get<List<string>>("ClipboardExcluded", static () => []);
+        set => ShelfGlobalOptions.Set("ClipboardExcluded", value);
+    }
     // Off, the clipboard history goes when BrimDeck exits; on, it stays, and each copy goes once it is older than ClipboardKeepFor.
     // What is kept (ShelfData.Kept: phrases, 常用, the categories set to keep) stays either way.
-    public bool ClipboardKeepHistory { get; set; }
-    public HistoryLength ClipboardKeepFor { get; set; } = HistoryLength.Month;
+    public bool ClipboardKeepHistory
+    {
+        get => ShelfGlobalOptions.Get<bool>("ClipboardKeepHistory", static () => default);
+        set => ShelfGlobalOptions.Set("ClipboardKeepHistory", value);
+    }
+    public HistoryLength ClipboardKeepFor
+    {
+        get => ShelfGlobalOptions.Get<HistoryLength>("ClipboardKeepFor", static () => HistoryLength.Month);
+        set => ShelfGlobalOptions.Set("ClipboardKeepFor", value);
+    }
     // What the left button does with files dragged out of the file transfer; the right button does the other of the two.
-    public TransferDragOut TransferDragOut { get; set; } = TransferDragOut.Copy;
+    public TransferDragOut TransferDragOut
+    {
+        get => ShelfGlobalOptions.Get<TransferDragOut>("TransferDragOut", static () => TransferDragOut.Copy);
+        set => ShelfGlobalOptions.Set("TransferDragOut", value);
+    }
     // On, files dragged out to be moved that a target took as copies (a chat window, a browser) leave the list as well.
-    public bool TransferRemoveAfterCopyDrop { get; set; }
+    public bool TransferRemoveAfterCopyDrop
+    {
+        get => ShelfGlobalOptions.Get<bool>("TransferRemoveAfterCopyDrop", static () => default);
+        set => ShelfGlobalOptions.Set("TransferRemoveAfterCopyDrop", value);
+    }
     // Which columns the page shows: both, or only the clipboard or only the file transfer over the whole width. Only with both are
     // they arranged (ShelfArrangement): side by side or stacked as cards (ShelfLayout), and side by side the file transfer's share
     // of the width in percent, set by dragging the divider between them or in the settings.
-    public ShelfShown ShelfShown { get; set; } = ShelfShown.Both;
-    public ShelfArrangement ShelfArrangement { get; set; } = ShelfArrangement.Split;
-    public bool ShelfSameSideStack { get; set; } = true;
-    public double ShelfFileShare { get; set; } = ShelfLayout.DefaultShare;
+    public ShelfShown ShelfShown
+    {
+        get => ShelfProfileOptions.Get<ShelfShown>("ShelfShown", static () => ShelfShown.Both);
+        set => ShelfProfileOptions.Set("ShelfShown", value);
+    }
+    public ShelfArrangement ShelfArrangement
+    {
+        get => ShelfProfileOptions.Get<ShelfArrangement>("ShelfArrangement", static () => ShelfArrangement.Split);
+        set => ShelfProfileOptions.Set("ShelfArrangement", value);
+    }
+    public bool ShelfSameSideStack
+    {
+        get => ShelfProfileOptions.Get<bool>("ShelfSameSideStack", static () => true);
+        set => ShelfProfileOptions.Set("ShelfSameSideStack", value);
+    }
+    public double ShelfFileShare
+    {
+        get => ShelfProfileOptions.Get<double>("ShelfFileShare", static () => ShelfColumnPreference.Default);
+        set => ShelfProfileOptions.Set("ShelfFileShare", value);
+    }
     // Stacked, further ways to bring the card behind forward, besides a click on its side strip, on the title of the card in
     // front or on the page's own button: the wheel turned over the side strip, a middle click anywhere on the page, and a
     // two-finger sideways swipe on a touchpad; the wheel and the swipe either way.
-    public bool ShelfStripWheelSwitch { get; set; }
-    public bool ShelfMiddleSwitch { get; set; } = true;
-    public bool ShelfSwipeSwitch { get; set; } = true;
+    public bool ShelfStripWheelSwitch
+    {
+        get => ShelfProfileOptions.Get<bool>("ShelfStripWheelSwitch", static () => default);
+        set => ShelfProfileOptions.Set("ShelfStripWheelSwitch", value);
+    }
+    public bool ShelfMiddleSwitch
+    {
+        get => ShelfProfileOptions.Get<bool>("ShelfMiddleSwitch", static () => true);
+        set => ShelfProfileOptions.Set("ShelfMiddleSwitch", value);
+    }
+    public bool ShelfSwipeSwitch
+    {
+        get => ShelfProfileOptions.Get<bool>("ShelfSwipeSwitch", static () => true);
+        set => ShelfProfileOptions.Set("ShelfSwipeSwitch", value);
+    }
     // How each column shows its entries (ClipView, FileView), chosen for each by itself. At first the clipboard shows one line an
     // entry, and the file transfer two, under a larger icon.
-    public ClipView ShelfClipView { get; set; } = ClipView.Single;
-    public FileView ShelfFileView { get; set; } = FileView.Two;
-    public double MonitorHeight { get; set; } = MonitorSizes.Default.Height;
-    public MonitorPalette MonitorPalette { get; set; } = MonitorPalette.Theme;
+    public ClipView ShelfClipView
+    {
+        get => ShelfProfileOptions.Get<ClipView>("ShelfClipView", static () => ClipView.Single);
+        set => ShelfProfileOptions.Set("ShelfClipView", value);
+    }
+    public FileView ShelfFileView
+    {
+        get => ShelfProfileOptions.Get<FileView>("ShelfFileView", static () => FileView.Two);
+        set => ShelfProfileOptions.Set("ShelfFileView", value);
+    }
+    public double MonitorHeight
+    {
+        get => MonitorProfileOptions.Get<double>("page.height", static () => MonitorSizes.Default.Height);
+        set => MonitorProfileOptions.Set("page.height", value);
+    }
+    public MonitorPalette MonitorPalette
+    {
+        get => MonitorProfileOptions.Get<MonitorPalette>("MonitorPalette", static () => MonitorPalette.Theme);
+        set => MonitorProfileOptions.Set("MonitorPalette", value);
+    }
     // The Custom scheme's colors; kept while another scheme is chosen.
-    public MonitorCustomColors MonitorCustomColors { get; set; } = new();
+    public MonitorCustomColors MonitorCustomColors
+    {
+        get => MonitorProfileOptions.Get<MonitorCustomColors>("MonitorCustomColors", static () => new());
+        set => MonitorProfileOptions.Set("MonitorCustomColors", value);
+    }
     // The collapsed readings' colors at the warning and critical levels (ReadingLevels), "#RRGGBB", or null for the panel
     // theme's warning and critical colors. The expanded page does not change color by level.
-    public string? CompactWarningColor { get; set; }
-    public string? CompactCriticalColor { get; set; }
+    public string? CompactWarningColor
+    {
+        get => MonitorProfileOptions.Get<string?>("CompactWarningColor", static () => default);
+        set => MonitorProfileOptions.Set("CompactWarningColor", value);
+    }
+    public string? CompactCriticalColor
+    {
+        get => MonitorProfileOptions.Get<string?>("CompactCriticalColor", static () => default);
+        set => MonitorProfileOptions.Set("CompactCriticalColor", value);
+    }
     // The collapsed readings' dials and core columns ease to each reading at this many frames a second, or not at all.
-    public CompactSmoothing CompactSmoothing { get; set; } = CompactSmoothing.Ten;
+    public CompactSmoothing CompactSmoothing
+    {
+        get => MonitorProfileOptions.Get<CompactSmoothing>("CompactSmoothing", static () => CompactSmoothing.Ten);
+        set => MonitorProfileOptions.Set("CompactSmoothing", value);
+    }
     // How the processor's cores are drawn, collapsed and expanded: columns, a dot matrix, or by the count and the room (Auto).
-    public CoreDisplay CoreDisplay { get; set; } = CoreDisplay.Auto;
-    public int CoreMatrixColumns { get; set; }
+    public CoreDisplay CoreDisplay
+    {
+        get => MonitorProfileOptions.Get<CoreDisplay>("CoreDisplay", static () => CoreDisplay.Auto);
+        set => MonitorProfileOptions.Set("CoreDisplay", value);
+    }
+    public int CoreMatrixColumns
+    {
+        get => MonitorProfileOptions.Get<int>("CoreMatrixColumns", static () => default);
+        set => MonitorProfileOptions.Set("CoreMatrixColumns", value);
+    }
     // Null means this profile has never edited the grid and should seed it from the older reading/card settings; an empty list is
     // an explicit choice to show no grid tiles. Saved under its own name: the grid had two columns before it was ever released, and
     // tiles saved then are not read as four-column ones.
     [JsonPropertyName("ExpandedLayoutGrid")]
-    public List<ExpandedGridTile>? ExpandedGridTiles { get; set; }
-    public bool ExpandedCustomCards { get; set; }
-    public List<ExpandedCard> ExpandedCardOrder { get; set; } = [];
+    public List<ExpandedGridTile>? ExpandedGridTiles
+    {
+        get => MonitorProfileOptions.Get<List<ExpandedGridTile>?>("ExpandedLayoutGrid", static () => default);
+        set => MonitorProfileOptions.Set("ExpandedLayoutGrid", value);
+    }
+    public bool ExpandedCustomCards
+    {
+        get => MonitorProfileOptions.Get<bool>("ExpandedCustomCards", static () => default);
+        set => MonitorProfileOptions.Set("ExpandedCustomCards", value);
+    }
+    public List<ExpandedCard> ExpandedCardOrder
+    {
+        get => MonitorProfileOptions.Get<List<ExpandedCard>>("ExpandedCardOrder", static () => []);
+        set => MonitorProfileOptions.Set("ExpandedCardOrder", value);
+    }
     // Seconds between readings: 1 or 2.
-    public int MonitorInterval { get; set; } = 1;
+    public int MonitorInterval
+    {
+        get => MonitorGlobalOptions.Get<int>("MonitorInterval", static () => 1);
+        set => MonitorGlobalOptions.Set("MonitorInterval", value);
+    }
     // The span the traffic shown beside the network's rates is summed over, from Windows' own record (TrafficPeriods).
-    public TrafficPeriod MonitorTrafficPeriod { get; set; } = TrafficPeriod.Today;
+    public TrafficPeriod MonitorTrafficPeriod
+    {
+        get => MonitorGlobalOptions.Get<TrafficPeriod>("MonitorTrafficPeriod", static () => TrafficPeriod.Today);
+        set => MonitorGlobalOptions.Set("MonitorTrafficPeriod", value);
+    }
     // Memory and the drives show what is free in place of what is in use, collapsed and expanded alike: the figures, the dials and
     // the bars. Their color still follows the share in use (ReadingLevels), so little room left shows as a warning.
-    public bool MonitorShowFree { get; set; }
-    public bool MonitorProcesses { get; set; } = true;
-    public ProcessSort MonitorSort { get; set; }
-    public MonitorMain MonitorMain { get; set; }
+    public bool MonitorShowFree
+    {
+        get => MonitorProfileOptions.Get<bool>("MonitorShowFree", static () => default);
+        set => MonitorProfileOptions.Set("MonitorShowFree", value);
+    }
+    public bool MonitorProcesses
+    {
+        get => MonitorProfileOptions.Get<bool>("MonitorProcesses", static () => true);
+        set => MonitorProfileOptions.Set("MonitorProcesses", value);
+    }
+    public ProcessSort MonitorSort
+    {
+        get => MonitorProfileOptions.Get<ProcessSort>("MonitorSort", static () => default);
+        set => MonitorProfileOptions.Set("MonitorSort", value);
+    }
+    public MonitorMain MonitorMain
+    {
+        get => MonitorProfileOptions.Get<MonitorMain>("MonitorMain", static () => default);
+        set => MonitorProfileOptions.Set("MonitorMain", value);
+    }
     // The graphics adapter the monitor shows, by its key (GpuSample.Key), and its name to find it by should its ids change and to
     // name it while it is not connected; null for 自动 (GpuChoice.Auto). Files saved before there was a choice read as 自动.
-    public string? MonitorGpu { get; set; }
-    public string? MonitorGpuName { get; set; }
+    public string? MonitorGpu
+    {
+        get => MonitorGlobalOptions.Get<string?>("MonitorGpu", static () => default);
+        set => MonitorGlobalOptions.Set("MonitorGpu", value);
+    }
+    public string? MonitorGpuName
+    {
+        get => MonitorGlobalOptions.Get<string?>("MonitorGpuName", static () => default);
+        set => MonitorGlobalOptions.Set("MonitorGpuName", value);
+    }
     // Where the graphics adapters' usage comes from, on the page and the collapsed row alike (GpuUsageSource).
-    public GpuUsageSource MonitorGpuUsage { get; set; }
+    public GpuUsageSource MonitorGpuUsage
+    {
+        get => MonitorGlobalOptions.Get<GpuUsageSource>("MonitorGpuUsage", static () => default);
+        set => MonitorGlobalOptions.Set("MonitorGpuUsage", value);
+    }
     // The expanded page shows the temperatures the system reports (Temperatures); off, none are read for it. Off by default: asking
     // a driver for a temperature froze one laptop (SensorStops), so a new user turns them on knowingly.
-    public bool MonitorTemperatures { get; set; }
+    public bool MonitorTemperatures
+    {
+        get => MonitorProfileOptions.Get<bool>("MonitorTemperatures", static () => default);
+        set => MonitorProfileOptions.Set("MonitorTemperatures", value);
+    }
     // The expanded page shows the internal drives' space, one line per physical drive (Storage); off, the drives are not read for it.
-    public bool MonitorStorage { get; set; } = true;
+    public bool MonitorStorage
+    {
+        get => MonitorProfileOptions.Get<bool>("MonitorStorage", static () => true);
+        set => MonitorProfileOptions.Set("MonitorStorage", value);
+    }
     // The expanded page shows the whole machine's power draw with its curve, and the machine's own battery when it has one (PowerResolver,
     // BatteryModel); off, neither is read for it. The collapsed row's Power and Charge readings are chosen in its table.
-    public bool MonitorPower { get; set; } = true;
+    public bool MonitorPower
+    {
+        get => MonitorProfileOptions.Get<bool>("MonitorPower", static () => true);
+        set => MonitorProfileOptions.Set("MonitorPower", value);
+    }
     // The maximum number of saved cities. Kept as one constant so the settings page and Normalize enforce the same limit.
     public const int MaxWeatherCities = 10;
     // The weather page: the forecast for the chosen city or the current location (WeatherData). While it does not show, WeatherLive
     // keeps the collapsed part's reading and the alerts up to date.
-    public bool WeatherPage { get; set; } = true;
-    public double WeatherWidth { get; set; } = 760;
-    public double WeatherHeight { get; set; } = 350;
+    public bool WeatherPage
+    {
+        get => WeatherProfileOptions.Get<bool>("page.visible", static () => true);
+        set => WeatherProfileOptions.Set("page.visible", value);
+    }
+    public double WeatherWidth
+    {
+        get => WeatherProfileOptions.Get<double>("page.width", static () => 760);
+        set => WeatherProfileOptions.Set("page.width", value);
+    }
+    public double WeatherHeight
+    {
+        get => WeatherProfileOptions.Get<double>("page.height", static () => 350);
+        set => WeatherProfileOptions.Set("page.height", value);
+    }
     // The weather page's default size the saved one was taken under: 2 is 760 x 350. A file without it was written by a build whose
     // default was 660 x 360 or 760 x 330 (SettingsMigrations.WeatherDefaultSize).
-    public int WeatherLayout { get; set; } = 2;
+    public int WeatherLayout
+    {
+        get => WeatherProfileOptions.Get<int>("WeatherLayout", static () => 2);
+        set => WeatherProfileOptions.Set("WeatherLayout", value);
+    }
     // Cities, the selected city and the per-domain source schedule are ordinary settings, saved in settings.json like every
     // other settings page. WeatherData keeps only downloaded snapshots under weather/snapshot/.
-    public List<City> WeatherCities { get; set; } = [];
-    public int WeatherSelected { get; set; } = -1;
-    public WeatherSettings Weather { get; set; } = new();
+    public List<City> WeatherCities
+    {
+        get => WeatherGlobalOptions.Get<List<City>>("WeatherCities", static () => []);
+        set => WeatherGlobalOptions.Set("WeatherCities", value);
+    }
+    public int WeatherSelected
+    {
+        get => WeatherGlobalOptions.Get<int>("WeatherSelected", static () => -1);
+        set => WeatherGlobalOptions.Set("WeatherSelected", value);
+    }
+    public WeatherSettings Weather
+    {
+        get => WeatherGlobalOptions.Get<WeatherSettings>("Weather", static () => new());
+        set => WeatherGlobalOptions.Set("Weather", value);
+    }
     // The devices page: the battery of the connected wireless devices (Devices); it reads them only while it shows.
-    public bool DevicesPage { get; set; } = true;
-    public double DevicesWidth { get; set; } = 460;
-    public double DevicesHeight { get; set; } = 200;
+    public bool DevicesPage
+    {
+        get => DevicesProfileOptions.Get<bool>("page.visible", static () => true);
+        set => DevicesProfileOptions.Set("page.visible", value);
+    }
+    public double DevicesWidth
+    {
+        get => DevicesProfileOptions.Get<double>("page.width", static () => 460);
+        set => DevicesProfileOptions.Set("page.width", value);
+    }
+    public double DevicesHeight
+    {
+        get => DevicesProfileOptions.Get<double>("page.height", static () => 200);
+        set => DevicesProfileOptions.Set("page.height", value);
+    }
     // The planner page ("计划"): a month and the chosen day's events, to-dos or note (AgendaCenter). AgendaView: which of the
     // three it shows, kept from day to day; AgendaBlocks: the events as blocks on a time line rather than as a list.
-    public bool AgendaPage { get; set; } = true;
-    public double AgendaWidth { get; set; } = 760;
-    public double AgendaHeight { get; set; } = 330;
-    public AgendaView AgendaView { get; set; }
-    public bool AgendaBlocks { get; set; }
+    public bool AgendaPage
+    {
+        get => AgendaProfileOptions.Get<bool>("page.visible", static () => true);
+        set => AgendaProfileOptions.Set("page.visible", value);
+    }
+    public double AgendaWidth
+    {
+        get => AgendaProfileOptions.Get<double>("page.width", static () => 760);
+        set => AgendaProfileOptions.Set("page.width", value);
+    }
+    public double AgendaHeight
+    {
+        get => AgendaProfileOptions.Get<double>("page.height", static () => 330);
+        set => AgendaProfileOptions.Set("page.height", value);
+    }
+    public AgendaView AgendaView
+    {
+        get => AgendaProfileOptions.Get<AgendaView>("AgendaView", static () => default);
+        set => AgendaProfileOptions.Set("AgendaView", value);
+    }
+    public bool AgendaBlocks
+    {
+        get => AgendaProfileOptions.Get<bool>("AgendaBlocks", static () => default);
+        set => AgendaProfileOptions.Set("AgendaBlocks", value);
+    }
     // The notch and the capsule each show the planner's part (CompactPart.Agenda): today's event, to-dos and note, as chosen
     // below; shown only while there is any. Off by default.
-    public bool NotchAgenda { get; set; }
-    public bool CapsuleAgenda { get; set; }
+    public bool NotchAgenda
+    {
+        get => AgendaProfileOptions.Get<bool>("NotchAgenda", static () => default);
+        set => AgendaProfileOptions.Set("NotchAgenda", value);
+    }
+    public bool CapsuleAgenda
+    {
+        get => AgendaProfileOptions.Get<bool>("CapsuleAgenda", static () => default);
+        set => AgendaProfileOptions.Set("CapsuleAgenda", value);
+    }
     // What the planner's part shows. The three switches choose the kinds it may show; AgendaStripMode, whether one of them at a
     // time (Auto, AgendaStrip.Shown) or all that have something. The event shows its time with or without its title, the to-dos
     // their number or the first one's words.
-    public AgendaStripMode AgendaStripMode { get; set; }
-    public bool AgendaStripEvents { get; set; } = true;
-    public bool AgendaStripTodos { get; set; } = true;
-    public bool AgendaStripNote { get; set; } = true;
-    public AgendaStripEventForm AgendaStripEventForm { get; set; }
-    public AgendaStripTodoForm AgendaStripTodoForm { get; set; }
+    public AgendaStripMode AgendaStripMode
+    {
+        get => AgendaGlobalOptions.Get<AgendaStripMode>("AgendaStripMode", static () => default);
+        set => AgendaGlobalOptions.Set("AgendaStripMode", value);
+    }
+    public bool AgendaStripEvents
+    {
+        get => AgendaGlobalOptions.Get<bool>("AgendaStripEvents", static () => true);
+        set => AgendaGlobalOptions.Set("AgendaStripEvents", value);
+    }
+    public bool AgendaStripTodos
+    {
+        get => AgendaGlobalOptions.Get<bool>("AgendaStripTodos", static () => true);
+        set => AgendaGlobalOptions.Set("AgendaStripTodos", value);
+    }
+    public bool AgendaStripNote
+    {
+        get => AgendaGlobalOptions.Get<bool>("AgendaStripNote", static () => true);
+        set => AgendaGlobalOptions.Set("AgendaStripNote", value);
+    }
+    public AgendaStripEventForm AgendaStripEventForm
+    {
+        get => AgendaGlobalOptions.Get<AgendaStripEventForm>("AgendaStripEventForm", static () => default);
+        set => AgendaGlobalOptions.Set("AgendaStripEventForm", value);
+    }
+    public AgendaStripTodoForm AgendaStripTodoForm
+    {
+        get => AgendaGlobalOptions.Get<AgendaStripTodoForm>("AgendaStripTodoForm", static () => default);
+        set => AgendaGlobalOptions.Set("AgendaStripTodoForm", value);
+    }
     // The planner's habits. AgendaWeekStart: the first day of its weeks. AgendaEventMinutes: how long a new event lasts
-    // (AgendaCalendar.EventLengths). AgendaRemindTimed and AgendaRemindAllDay: a new event's reminder, in minutes before its start
+    // (AgendaPreferences.EventLengths). AgendaRemindTimed and AgendaRemindAllDay: a new event's reminder, in minutes before its start
     // as AgendaEvent.Remind counts them, null for none (AgendaReminders). AgendaSnoozeMinutes: how long the island's button puts a
-    // reminder off (AgendaReminders.SnoozeChoices). AgendaLeftTodos: what becomes of unfinished to-dos of earlier days.
+    // reminder off (AgendaPreferences.SnoozeChoices). AgendaLeftTodos: what becomes of unfinished to-dos of earlier days.
     // AgendaDoneTodos: where a day's ticked to-dos show. AgendaFromNotices: a notice that names a time offers to add it as an
     // event; off, the time is not looked for, and the notice can still be added by hand.
-    public AgendaWeekStart AgendaWeekStart { get; set; }
-    public int AgendaEventMinutes { get; set; } = AgendaCalendar.DefaultEventLength;
-    public int? AgendaRemindTimed { get; set; } = AgendaReminders.DefaultTimed;
-    public int? AgendaRemindAllDay { get; set; } = AgendaReminders.DefaultAllDay;
-    public int AgendaSnoozeMinutes { get; set; } = AgendaReminders.DefaultSnooze;
-    public AgendaLeftTodos AgendaLeftTodos { get; set; }
-    public AgendaDoneTodos AgendaDoneTodos { get; set; }
-    public bool AgendaFromNotices { get; set; } = true;
+    public AgendaWeekStart AgendaWeekStart
+    {
+        get => AgendaGlobalOptions.Get<AgendaWeekStart>("AgendaWeekStart", static () => default);
+        set => AgendaGlobalOptions.Set("AgendaWeekStart", value);
+    }
+    public int AgendaEventMinutes
+    {
+        get => AgendaGlobalOptions.Get<int>("AgendaEventMinutes", static () => AgendaPreferences.DefaultEventLength);
+        set => AgendaGlobalOptions.Set("AgendaEventMinutes", value);
+    }
+    public int? AgendaRemindTimed
+    {
+        get => AgendaGlobalOptions.Get<int?>("AgendaRemindTimed", static () => AgendaPreferences.DefaultTimed);
+        set => AgendaGlobalOptions.Set("AgendaRemindTimed", value);
+    }
+    public int? AgendaRemindAllDay
+    {
+        get => AgendaGlobalOptions.Get<int?>("AgendaRemindAllDay", static () => AgendaPreferences.DefaultAllDay);
+        set => AgendaGlobalOptions.Set("AgendaRemindAllDay", value);
+    }
+    public int AgendaSnoozeMinutes
+    {
+        get => AgendaGlobalOptions.Get<int>("AgendaSnoozeMinutes", static () => AgendaPreferences.DefaultSnooze);
+        set => AgendaGlobalOptions.Set("AgendaSnoozeMinutes", value);
+    }
+    public AgendaLeftTodos AgendaLeftTodos
+    {
+        get => AgendaGlobalOptions.Get<AgendaLeftTodos>("AgendaLeftTodos", static () => default);
+        set => AgendaGlobalOptions.Set("AgendaLeftTodos", value);
+    }
+    public AgendaDoneTodos AgendaDoneTodos
+    {
+        get => AgendaGlobalOptions.Get<AgendaDoneTodos>("AgendaDoneTodos", static () => default);
+        set => AgendaGlobalOptions.Set("AgendaDoneTodos", value);
+    }
+    public bool AgendaFromNotices
+    {
+        get => AgendaGlobalOptions.Get<bool>("AgendaFromNotices", static () => true);
+        set => AgendaGlobalOptions.Set("AgendaFromNotices", value);
+    }
     // A new event's reminder as the settings have it: for a timed event or for an all-day one.
     public int? AgendaRemind(bool allDay) => allDay ? AgendaRemindAllDay : AgendaRemindTimed;
     // The devices' order, names and where each shows (DeviceLists), by their key (DeviceBattery.Key). Empty until the user changes
     // the list; a device not in it shows everywhere, after those that are.
-    public List<DeviceChoice> DeviceChoices { get; set; } = [];
+    public List<DeviceChoice> DeviceChoices
+    {
+        get => DevicesGlobalOptions.Get<List<DeviceChoice>>("DeviceChoices", static () => []);
+        set => DevicesGlobalOptions.Set("DeviceChoices", value);
+    }
     // The collapsed row shows each device's figure after its ring.
-    public bool DeviceFigures { get; set; } = true;
+    public bool DeviceFigures
+    {
+        get => DevicesProfileOptions.Get<bool>("DeviceFigures", static () => true);
+        set => DevicesProfileOptions.Set("DeviceFigures", value);
+    }
     // At or under these charges a battery shows as low and as getting low (Devices.Level).
-    public int DeviceLowPercent { get; set; } = Devices.DefaultLowPercent;
-    public int DeviceWarningPercent { get; set; } = Devices.DefaultWarningPercent;
+    public int DeviceLowPercent
+    {
+        get => DevicesProfileOptions.Get<int>("DeviceLowPercent", static () => DeviceThresholds.DefaultLowPercent);
+        set => DevicesProfileOptions.Set("DeviceLowPercent", value);
+    }
+    public int DeviceWarningPercent
+    {
+        get => DevicesProfileOptions.Get<int>("DeviceWarningPercent", static () => DeviceThresholds.DefaultWarningPercent);
+        set => DevicesProfileOptions.Set("DeviceWarningPercent", value);
+    }
     // Remembers recent battery readings on this PC (DeviceBatteryPace / device-battery-pace.json) to estimate time left and
     // time to full on the devices page. Off by default; collects and keeps no readings while off.
-    public bool DeviceBatteryEstimates { get; set; }
+    public bool DeviceBatteryEstimates
+    {
+        get => DevicesProfileOptions.Get<bool>("DeviceBatteryEstimates", static () => default);
+        set => DevicesProfileOptions.Set("DeviceBatteryEstimates", value);
+    }
     // Plain notices of the devices (DeviceArrivals): one connects; one charging reaches DeviceArrivals.ChargedPercent or one on its
     // battery falls to LowPercent. They show across the whole island.
-    public bool DeviceConnectNotice { get; set; } = true;
-    public bool DeviceBatteryNotice { get; set; } = true;
+    public bool DeviceConnectNotice
+    {
+        get => DevicesProfileOptions.Get<bool>("DeviceConnectNotice", static () => true);
+        set => DevicesProfileOptions.Set("DeviceConnectNotice", value);
+    }
+    public bool DeviceBatteryNotice
+    {
+        get => DevicesProfileOptions.Get<bool>("DeviceBatteryNotice", static () => true);
+        set => DevicesProfileOptions.Set("DeviceBatteryNotice", value);
+    }
     // The notch and the capsule each show the devices' batteries (CompactPart.Devices).
-    public bool NotchWeather { get; set; } = true;
-    public bool CapsuleWeather { get; set; } = true;
-    public bool NotchDevices { get; set; }
-    public bool CapsuleDevices { get; set; }
+    public bool NotchWeather
+    {
+        get => WeatherProfileOptions.Get<bool>("NotchWeather", static () => true);
+        set => WeatherProfileOptions.Set("NotchWeather", value);
+    }
+    public bool CapsuleWeather
+    {
+        get => WeatherProfileOptions.Get<bool>("CapsuleWeather", static () => true);
+        set => WeatherProfileOptions.Set("CapsuleWeather", value);
+    }
+    public bool NotchDevices
+    {
+        get => DevicesProfileOptions.Get<bool>("NotchDevices", static () => default);
+        set => DevicesProfileOptions.Set("NotchDevices", value);
+    }
+    public bool CapsuleDevices
+    {
+        get => DevicesProfileOptions.Get<bool>("CapsuleDevices", static () => default);
+        set => DevicesProfileOptions.Set("CapsuleDevices", value);
+    }
     // The notch and the capsule each show the notices (CompactPart.Notices): the unread notices and, with NoticeStripAgents,
     // the coding agents' sessions; shown only while there is any. Off by default.
-    public bool NotchNotices { get; set; }
-    public bool CapsuleNotices { get; set; }
+    public bool NotchNotices
+    {
+        get => NoticesProfileOptions.Get<bool>("NotchNotices", static () => default);
+        set => NoticesProfileOptions.Set("NotchNotices", value);
+    }
+    public bool CapsuleNotices
+    {
+        get => NoticesProfileOptions.Get<bool>("CapsuleNotices", static () => default);
+        set => NoticesProfileOptions.Set("CapsuleNotices", value);
+    }
     // The coding agents found on this PC the last time the settings looked (AgentHarnesses ids), listed again without looking.
-    public List<string> AgentHarnessesFound { get; set; } = [];
+    public List<string> AgentHarnessesFound
+    {
+        get => AgentGlobalOptions.Get<List<string>>("AgentHarnessesFound", static () => []);
+        set => AgentGlobalOptions.Set("AgentHarnessesFound", value);
+    }
     // The coding agents (AgentHarnesses ids) whose approvals, and whose questions, are answered on the island although the tool
     // then shows no prompt of its own while the island waits (AgentHarness.HoldsApprovals, HoldsQuestions). A tool not listed
     // asks in its own window as it always does, and the island only tells that it waits.
-    public List<string> AgentApprovalsHeld { get; set; } = [];
-    public List<string> AgentQuestionsHeld { get; set; } = [];
+    public List<string> AgentApprovalsHeld
+    {
+        get => AgentGlobalOptions.Get<List<string>>("AgentApprovalsHeld", static () => []);
+        set => AgentGlobalOptions.Set("AgentApprovalsHeld", value);
+    }
+    public List<string> AgentQuestionsHeld
+    {
+        get => AgentGlobalOptions.Get<List<string>>("AgentQuestionsHeld", static () => []);
+        set => AgentGlobalOptions.Set("AgentQuestionsHeld", value);
+    }
     // The coding agents (AgentHarnesses ids) a session of which has reported since their hooks were last installed or
     // updated: the settings page says "connected" for these, and what is still to do in the tool for the others.
-    public List<string> AgentHarnessesSeen { get; set; } = [];
+    public List<string> AgentHarnessesSeen
+    {
+        get => AgentGlobalOptions.Get<List<string>>("AgentHarnessesSeen", static () => []);
+        set => AgentGlobalOptions.Set("AgentHarnessesSeen", value);
+    }
     // How the coding agents' moments show on the island (BrimDeck.Core.Agents.AgentStyle): the default first, then the
     // user's own. AgentStyleOf names the style of each tool that does not use the default, by AgentHarnesses id.
-    public List<BrimDeck.Core.Agents.AgentStyle> AgentStyles { get; set; } = [BrimDeck.Core.Agents.AgentStyle.Default()];
-    public Dictionary<string, string> AgentStyleOf { get; set; } = new(StringComparer.Ordinal);
+    public List<BrimDeck.Core.Agents.AgentStyle> AgentStyles
+    {
+        get => AgentGlobalOptions.Get<List<BrimDeck.Core.Agents.AgentStyle>>("AgentStyles", static () => [BrimDeck.Core.Agents.AgentStyle.Default()]);
+        set => AgentGlobalOptions.Set("AgentStyles", value);
+    }
+    public Dictionary<string, string> AgentStyleOf
+    {
+        get => AgentGlobalOptions.Get<Dictionary<string, string>>("AgentStyleOf", static () => new(StringComparer.Ordinal));
+        set => AgentGlobalOptions.Set("AgentStyleOf", value);
+    }
 
     // The style a tool's moments show with: its own choice, else the default. A tool the settings do not know (one connected
     // by hand) uses the default.
@@ -1000,23 +1666,39 @@ public sealed class DeckSettings
     // The expanded page shows a line under memory and network with the frame rate of the program in front, its name and its display's
     // refresh rate (FrameRates). Off by default; read only while the page is open, and only where the user may read Windows' frame
     // events (the Performance Log Users group, or BrimDeck elevated).
-    public bool MonitorFrames { get; set; }
+    public bool MonitorFrames
+    {
+        get => MonitorProfileOptions.Get<bool>("MonitorFrames", static () => default);
+        set => MonitorProfileOptions.Set("MonitorFrames", value);
+    }
     // The table of what the expanded page shows and in which order (ExpandedMonitor). A file saved before it has none: the table is then
     // the four switches above in the default order, so the page looks as it did, and follows those switches until a table is set.
     // Once set, the table is what the page follows and Normalize writes the four switches to match it, for older versions.
     [JsonPropertyName("ExpandedReadings"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public List<ExpandedReading>? ExpandedTable { get => _expanded; set => _expanded = value; }
+    public List<ExpandedReading>? ExpandedTable
+    {
+        get => MonitorProfileOptions.Get<List<ExpandedReading>?>("ExpandedReadings", static () => null);
+        set => MonitorProfileOptions.Set("ExpandedReadings", value);
+    }
     // Whether the expanded page shows an item (the table, or the old switches before one is set).
     public bool ShowsExpanded(ExpandedItem item) => ExpandedReadings.Any(reading => reading.Item == item && reading.Visible);
     [JsonIgnore]
     public List<ExpandedReading> ExpandedReadings
     {
-        get => _expanded ?? ExpandedMonitor.Defaults(MonitorProcesses, MonitorStorage, MonitorPower, MonitorFrames);
-        set => _expanded = value;
+        get => ExpandedTable ?? MonitorReadingOptions.Defaults(MonitorProcesses, MonitorStorage, MonitorPower, MonitorFrames);
+        set => ExpandedTable = value;
     }
     // The notch and the capsule each switch the system readings on; what they show is shared.
-    public bool NotchMonitor { get; set; }
-    public bool CapsuleMonitor { get; set; }
+    public bool NotchMonitor
+    {
+        get => MonitorProfileOptions.Get<bool>("NotchMonitor", static () => default);
+        set => MonitorProfileOptions.Set("NotchMonitor", value);
+    }
+    public bool CapsuleMonitor
+    {
+        get => MonitorProfileOptions.Get<bool>("CapsuleMonitor", static () => default);
+        set => MonitorProfileOptions.Set("CapsuleMonitor", value);
+    }
     // The order of the quota rings, the title or lyric, the system readings, the equalizer and the clock, for the notch and the capsule each.
     public List<CompactPart> NotchOrder { get => _notchOrder; set => _notchOrder = CompactParts.Normalize(value); }
     public List<CompactPart> CapsuleOrder { get => _capsuleOrder; set => _capsuleOrder = CompactParts.Normalize(value); }
@@ -1034,86 +1716,207 @@ public sealed class DeckSettings
     public GripDoubleClick GripDoubleClick { get; set; } = GripDoubleClick.Move;
     // What the collapsed readings showed before their table (CompactReadings). Kept to read older files and, written to match the
     // table (the preset it matches and the readings shown), for older versions.
-    public CompactMonitorMode CompactMonitor { get; set; }
-    public CompactMonitorItems CompactMonitorItems { get; set; } = CompactMonitorItems.Cpu | CompactMonitorItems.Memory | CompactMonitorItems.Download | CompactMonitorItems.Upload;
+    public CompactMonitorMode CompactMonitor
+    {
+        get => MonitorProfileOptions.Get<CompactMonitorMode>("CompactMonitor", static () => default);
+        set => MonitorProfileOptions.Set("CompactMonitor", value);
+    }
+    public CompactMonitorItems CompactMonitorItems
+    {
+        get => MonitorProfileOptions.Get<CompactMonitorItems>("CompactMonitorItems", static () => CompactMonitorItems.Cpu | CompactMonitorItems.Memory | CompactMonitorItems.Download | CompactMonitorItems.Upload);
+        set => MonitorProfileOptions.Set("CompactMonitorItems", value);
+    }
     // The collapsed readings in their order, each shown or not, with or without its figure, in its own color or the palette's.
     // Files saved before the table have none; they take it from CompactMonitor and CompactMonitorItems.
     public List<CompactReading> CompactReadings
     {
-        get => _readings ??= Core.CompactMonitor.Readings(CompactMonitor, CompactMonitorItems);
-        set => _readings = value;
+        get => MonitorProfileOptions.Get<List<CompactReading>>("CompactReadings", () => Core.CompactReadingOptions.Readings(CompactMonitor, CompactMonitorItems));
+        set => MonitorProfileOptions.Set("CompactReadings", value);
     }
-    public bool UsageAutoSync { get; set; } = true;
+    public bool UsageAutoSync
+    {
+        get => UsageGlobalOptions.Get<bool>("UsageAutoSync", static () => true);
+        set => UsageGlobalOptions.Set("UsageAutoSync", value);
+    }
     // The settings window's size when last closed, in DIPs, and whether it was maximized. Empty until it is closed once;
     // it opens at the default size then. The size is fitted to the screen the window opens on.
     public double? SettingsWindowWidth { get; set; }
     public double? SettingsWindowHeight { get; set; }
     public bool SettingsWindowMaximized { get; set; }
     // A quota that rises into the warning or critical level sends a level-1 notice (QuotaNotices).
-    public bool QuotaAlerts { get; set; } = true;
+    public bool QuotaAlerts
+    {
+        get => UsageProfileOptions.Get<bool>("QuotaAlerts", static () => true);
+        set => UsageProfileOptions.Set("QuotaAlerts", value);
+    }
     // Also reads the Claude Code and Codex CLI session records inside WSL distributions. Off by default: it starts stopped distributions.
-    public bool IncludeWsl { get; set; }
+    public bool IncludeWsl
+    {
+        get => UsageGlobalOptions.Get<bool>("IncludeWsl", static () => default);
+        set => UsageGlobalOptions.Set("IncludeWsl", value);
+    }
     // Dynamic notices (see Notices/). Each profile has two switches of its own, both on by default: arriving notices show on its
     // collapsed island (NoticeIsland, "提示新通知" under 收起外观), and the expanded panel has the notices page (NoticesPage, under
     // 展开外观). Each screen's panel follows the switches of the profile it shows. Notices are received while
     // any switch of any profile is on (NoticesEnabled); each source has its own switch besides.
-    public bool NoticeIsland { get; set; } = true;
+    public bool NoticeIsland
+    {
+        get => NoticesProfileOptions.Get<bool>("NoticeIsland", static () => true);
+        set => NoticesProfileOptions.Set("NoticeIsland", value);
+    }
     [JsonIgnore] public bool NoticesEnabled => NoticeIsland || NoticesPage || (Profiles ?? []).Any(profile => profile.Id != CurrentProfile && profile.Values is { } values
         && (Switched(values, nameof(NoticeIsland)) || Switched(values, nameof(NoticesPage))));
-    private static bool Switched(JsonObject values, string name) => values[name] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue(out bool on) && on;
+    private static bool Switched(JsonObject values, string name)
+    {
+        var field = name == nameof(NoticesPage) ? "page.visible" : name;
+        var node = values[name] ?? values[nameof(PluginValues)]?["brimdeck.notices"]?[field];
+        return node is System.Text.Json.Nodes.JsonValue value && value.TryGetValue(out bool on) && on;
+    }
     // The WSL distributions whose notices are received (by name). None by default: not every PC has WSL, and the agent is
     // copied into a distribution only once the user chooses it.
-    public List<string> NoticeWslDistros { get; set; } = [];
+    public List<string> NoticeWslDistros
+    {
+        get => NoticesGlobalOptions.Get<List<string>>("NoticeWslDistros", static () => []);
+        set => NoticesGlobalOptions.Set("NoticeWslDistros", value);
+    }
     // brim notify list and remove reach every notice, an application's notifications included, and remove takes a Windows one
     // out of Windows' notification center too. Off by default: any program of the user can run brim (NoticeEntries).
-    public bool NoticeCommandAccess { get; set; }
+    public bool NoticeCommandAccess
+    {
+        get => NoticesGlobalOptions.Get<bool>("NoticeCommandAccess", static () => default);
+        set => NoticesGlobalOptions.Set("NoticeCommandAccess", value);
+    }
     // How each level looks on the island (the settings' first notices page); an application may have its own (NoticeAppRule.Styles).
-    public NoticeLevelStyles NoticeStyles { get; set; } = new();
+    public NoticeLevelStyles NoticeStyles
+    {
+        get => NoticesGlobalOptions.Get<NoticeLevelStyles>("NoticeStyles", static () => new());
+        set => NoticesGlobalOptions.Set("NoticeStyles", value);
+    }
     // How long a level-3 notice stays on the island at most, in seconds (its sender may ask for less), MinNoticeStay to
     // MaxNoticeStay.
-    public int NoticeStaySeconds { get; set; } = 60;
+    public int NoticeStaySeconds
+    {
+        get => NoticesGlobalOptions.Get<int>("NoticeStaySeconds", static () => 60);
+        set => NoticesGlobalOptions.Set("NoticeStaySeconds", value);
+    }
     public const int MinNoticeStay = 10, MaxNoticeStay = 180;
     // How loud the notices' sounds play, 0 to 100 (NoticeSounds.Gain); 0 plays none.
-    public int NoticeSoundVolume { get; set; } = NoticeSounds.DefaultVolume;
+    public int NoticeSoundVolume
+    {
+        get => NoticesGlobalOptions.Get<int>("NoticeSoundVolume", static () => 70);
+        set => NoticesGlobalOptions.Set("NoticeSoundVolume", value);
+    }
     // The collapsed count of unread notices (CompactPart.Notices) shows the icons of the applications they came from before the
     // number; off, a bell.
-    public bool NoticeStripIcons { get; set; } = true;
+    public bool NoticeStripIcons
+    {
+        get => NoticesGlobalOptions.Get<bool>("NoticeStripIcons", static () => true);
+        set => NoticesGlobalOptions.Set("NoticeStripIcons", value);
+    }
     // The notices' part shows the coding agents' sessions too, before the unread notices. On by default.
-    public bool NoticeStripAgents { get; set; } = true;
+    public bool NoticeStripAgents
+    {
+        get => AgentGlobalOptions.Get<bool>("NoticeStripAgents", static () => true);
+        set => AgentGlobalOptions.Set("NoticeStripAgents", value);
+    }
     // The sessions' icons and the applications' icons stack in one group, the one that most needs the user in front, with one
     // word or number after it; off, two groups side by side, each with its own words.
-    public bool NoticeAgentsMerged { get; set; }
+    public bool NoticeAgentsMerged
+    {
+        get => AgentGlobalOptions.Get<bool>("NoticeAgentsMerged", static () => default);
+        set => AgentGlobalOptions.Set("NoticeAgentsMerged", value);
+    }
     // With the panel opening on hover, a notice on the notch or the capsule does not open it while the pointer rests on it, so that
     // the notice's buttons can be clicked (NoticeActions.OnIsland); once the notice is gone the island opens on hover again. Off
     // by default; the indicator and a notice in one part's place have no buttons and keep opening.
-    public bool NoticeHoverStays { get; set; }
+    public bool NoticeHoverStays
+    {
+        get => NoticesGlobalOptions.Get<bool>("NoticeHoverStays", static () => default);
+        set => NoticesGlobalOptions.Set("NoticeHoverStays", value);
+    }
     // Recognises a verification code in a notice and offers a button that copies it, on the island and on the notices page (see
     // NoticeCodes). On by default: the words are read on this machine only, and only a click writes the clipboard.
-    public bool NoticeCodeCopy { get; set; } = true;
+    public bool NoticeCodeCopy
+    {
+        get => NoticesGlobalOptions.Get<bool>("NoticeCodeCopy", static () => true);
+        set => NoticesGlobalOptions.Set("NoticeCodeCopy", value);
+    }
     // With NoticeCodeCopy on, the code is also hidden behind dots wherever the notice is shown. Off by default.
-    public bool NoticeCodes { get; set; }
+    public bool NoticeCodes
+    {
+        get => NoticesGlobalOptions.Get<bool>("NoticeCodes", static () => default);
+        set => NoticesGlobalOptions.Set("NoticeCodes", value);
+    }
     // Whether a recognised code is hidden: both switches on.
     [JsonIgnore] public bool CodesHidden => NoticeCodeCopy && NoticeCodes;
     // Holds notices back during a Windows focus session or presentation mode.
-    public bool NoticeRespectFocus { get; set; } = true;
+    public bool NoticeRespectFocus
+    {
+        get => NoticesGlobalOptions.Get<bool>("NoticeRespectFocus", static () => true);
+        set => NoticesGlobalOptions.Set("NoticeRespectFocus", value);
+    }
     // Notices are held back until this time (BrimDeck's own pause); null when not paused.
-    public DateTimeOffset? NoticesPausedUntil { get; set; }
+    public DateTimeOffset? NoticesPausedUntil
+    {
+        get => NoticesGlobalOptions.Get<DateTimeOffset?>("NoticesPausedUntil", static () => default);
+        set => NoticesGlobalOptions.Set("NoticesPausedUntil", value);
+    }
     // The recent notices are saved for NoticeHistoryHours; with NoticeHistory off they are kept in memory only, until BrimDeck exits.
-    public bool NoticeHistory { get; set; } = true;
-    public int NoticeHistoryHours { get; set; } = 24;
-    public string NoticeHotkey { get; set; } = "";
-    public bool NoticesPage { get; set; } = true;
-    public double NoticesWidth { get; set; } = 460;
-    public double NoticesHeight { get; set; } = 280;
-    public List<NoticeAppRule> NoticeApps { get; set; } = [];
+    public bool NoticeHistory
+    {
+        get => NoticesGlobalOptions.Get<bool>("NoticeHistory", static () => true);
+        set => NoticesGlobalOptions.Set("NoticeHistory", value);
+    }
+    public int NoticeHistoryHours
+    {
+        get => NoticesGlobalOptions.Get<int>("NoticeHistoryHours", static () => 24);
+        set => NoticesGlobalOptions.Set("NoticeHistoryHours", value);
+    }
+    public string NoticeHotkey
+    {
+        get => NoticesGlobalOptions.Get<string>("NoticeHotkey", static () => "");
+        set => NoticesGlobalOptions.Set("NoticeHotkey", value);
+    }
+    public bool NoticesPage
+    {
+        get => NoticesProfileOptions.Get<bool>("page.visible", static () => true);
+        set => NoticesProfileOptions.Set("page.visible", value);
+    }
+    public double NoticesWidth
+    {
+        get => NoticesProfileOptions.Get<double>("page.width", static () => 460);
+        set => NoticesProfileOptions.Set("page.width", value);
+    }
+    public double NoticesHeight
+    {
+        get => NoticesProfileOptions.Get<double>("page.height", static () => 280);
+        set => NoticesProfileOptions.Set("page.height", value);
+    }
+    public List<NoticeAppRule> NoticeApps
+    {
+        get => NoticesGlobalOptions.Get<List<NoticeAppRule>>("NoticeApps", static () => []);
+        set => NoticesGlobalOptions.Set("NoticeApps", value);
+    }
     // The applications listed for a new user (DefaultNoticeApps) have been added: they are added once, so one the user removes
     // stays removed. False in a file saved before the list existed, whose rules then gain them.
-    public bool NoticeAppsListed { get; set; }
+    public bool NoticeAppsListed
+    {
+        get => NoticesGlobalOptions.Get<bool>("NoticeAppsListed", static () => default);
+        set => NoticesGlobalOptions.Set("NoticeAppsListed", value);
+    }
     // The Windows Clock row that versions before 1.3.3 listed for a new user has been taken out (OldDefaultClock). It goes once, and
     // only while still as it was listed, so a Clock row the user changed or adds again stays.
-    public bool NoticeClockUnlisted { get; set; }
+    public bool NoticeClockUnlisted
+    {
+        get => NoticesGlobalOptions.Get<bool>("NoticeClockUnlisted", static () => default);
+        set => NoticesGlobalOptions.Set("NoticeClockUnlisted", value);
+    }
     // The mailboxes whose new mail comes as notices (MailCenter); what signs each in is kept in secrets.dat, not here.
-    public List<BrimDeck.Core.Mail.MailAccount> MailAccounts { get; set; } = [];
+    public List<BrimDeck.Core.Mail.MailAccount> MailAccounts
+    {
+        get => MailGlobalOptions.Get<List<BrimDeck.Core.Mail.MailAccount>>("MailAccounts", static () => []);
+        set => MailGlobalOptions.Set("MailAccounts", value);
+    }
     // The named profiles (DeckProfile, Profiles). The current one's settings are the ordinary members of this class; ReturnProfile is
     // the profile a rule replaced while it holds (ProfileRule), to come back to when it stops holding or BrimDeck starts again.
     public List<DeckProfile> Profiles { get; set; } = [];
@@ -1124,8 +1927,8 @@ public sealed class DeckSettings
     // at first; the other built-in applications are listed but hidden.
     public List<AppEntry> Apps
     {
-        get => _apps ??= ProviderCatalog.BuiltIns.Select(id => new AppEntry { QuotaSource = id, UsageSource = id, Enabled = id is ProviderId.Claude or ProviderId.Codex }).ToList();
-        set => _apps = value;
+        get => UsageGlobalOptions.Get<List<AppEntry>>("Apps", static () => LegacyUsageSchema.BuiltIns.Select(id => new AppEntry { QuotaSource = id, UsageSource = id, Enabled = id is ProviderId.Claude or ProviderId.Codex }).ToList());
+        set => UsageGlobalOptions.Set("Apps", value);
     }
 
     public bool ShowsSummary(CompactStyle style) => style switch { CompactStyle.Notch => NotchSummary, CompactStyle.Capsule => CapsuleSummary, _ => false };
@@ -1227,162 +2030,27 @@ public sealed class DeckSettings
     public DeckSettings Copy()
     {
         var copy = (DeckSettings)MemberwiseClone();
-        copy._apps = _apps?.Select(app => app.Copy()).ToList();
-        copy._readings = _readings?.Select(reading => reading?.Copy()!).ToList();
-        copy._expanded = _expanded?.Select(reading => reading?.Copy()!).ToList();
-        copy.ExpandedGridTiles = ExpandedGridTiles is null ? null : [.. ExpandedGridTiles];
-        copy.ExpandedCardOrder = [.. ExpandedCardOrder ?? []];
-        copy.MonitorCustomColors = (MonitorCustomColors ?? new()).Copy();
+        copy.PluginGlobals = PluginSettings.Snapshot(PluginGlobals);
+        copy.PluginValues = PluginSettings.Snapshot(PluginValues);
+        copy.ContributionLayout = (JsonObject)ContributionLayout.DeepClone();
+        copy.DisabledPlugins = [.. DisabledPlugins];
         copy._notchOrder = [.. _notchOrder]; copy._capsuleOrder = [.. _capsuleOrder]; copy._pageOrder = [.. _pageOrder];
-        copy.ClockGradient = [.. ClockGradient ?? [.. ClockColors.Sunset]];
         copy.DisplayMonitors = [.. DisplayMonitors ?? []];
-        copy.AgentHarnessesFound = [.. AgentHarnessesFound ?? []];
-        copy.AgentApprovalsHeld = [.. AgentApprovalsHeld ?? []];
-        copy.AgentQuestionsHeld = [.. AgentQuestionsHeld ?? []];
-        copy.AgentHarnessesSeen = [.. AgentHarnessesSeen ?? []];
-        copy.AgentStyles = [.. (AgentStyles ?? []).Select(style => style.Copy())];
-        copy.AgentStyleOf = new(AgentStyleOf ?? [], StringComparer.Ordinal);
-        copy.MailAccounts = (MailAccounts ?? []).Select(account => account.Copy()).ToList();
         copy.ThemeChoices = (ThemeChoices ?? []).ToDictionary(pair => pair.Key, pair => pair.Value.Copy());
         copy.FullscreenRules = FullscreenRules.Select(rule => rule with { }).ToList();
-        copy.NoticeWslDistros = [.. NoticeWslDistros ?? []];
-        copy.NoticeApps = (NoticeApps ?? []).Select(rule => rule.Copy()).ToList();
-        copy.NoticeStyles = (NoticeStyles ?? new()).Copy();
-        copy.IgnoredMediaApps = [.. IgnoredMediaApps ?? []];
-        copy.DeviceChoices = [.. (DeviceChoices ?? []).Select(device => device.Copy())];
-        copy.WeatherCities = [.. (WeatherCities ?? []).Select(city => city with { })];
-        copy.Weather = (Weather ?? new()).Copy();
         copy.Profiles = [.. (Profiles ?? []).Select(profile => profile.Copy())];
         copy.ProfileRules = [.. (ProfileRules ?? []).Select(rule => rule.Copy())];
         return copy;
     }
     public void Normalize()
     {
-        AgentHarnessesFound = [.. (AgentHarnessesFound ?? []).Where(id => id is { Length: > 0 }).Distinct(StringComparer.Ordinal)];
-        AgentApprovalsHeld = [.. (AgentApprovalsHeld ?? []).Where(id => id is { Length: > 0 }).Distinct(StringComparer.Ordinal)];
-        AgentQuestionsHeld = [.. (AgentQuestionsHeld ?? []).Where(id => id is { Length: > 0 }).Distinct(StringComparer.Ordinal)];
-        AgentHarnessesSeen = [.. (AgentHarnessesSeen ?? []).Where(id => id is { Length: > 0 }).Distinct(StringComparer.Ordinal)];
-        AgentStyles = BrimDeck.Core.Agents.AgentStyle.Normalize(AgentStyles);
-        // A tool keeps its choice only while that style exists and is not the default, which needs no entry.
-        AgentStyleOf = (AgentStyleOf ?? []).Where(pair => pair.Key is { Length: > 0 } && pair.Value != BrimDeck.Core.Agents.AgentStyle.DefaultId && AgentStyles.Any(style => style.Id == pair.Value))
-            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-        MailAccounts = BrimDeck.Core.Mail.MailAccount.Normalize(MailAccounts);
+        PluginGlobals ??= []; PluginValues ??= []; ContributionLayout ??= [];
+        DisabledPlugins = [.. (DisabledPlugins ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal)];
         // Saved per-theme choices: one entry per theme id as the panel names it, each with its lists present.
         ThemeChoices = (ThemeChoices ?? []).Where(pair => pair.Value is not null && pair.Key.Length > 0).GroupBy(pair => PanelThemes.NormalizeId(pair.Key))
-            .ToDictionary(group => group.Key, group =>
-            {
-                var choices = group.Last().Value;
-                choices.Apps ??= []; choices.ClockGradient ??= []; choices.ClockCustomColor ??= ClockColors.DefaultCustom;
-                if (!Enum.IsDefined(choices.ClockStyle)) choices.ClockStyle = ClockStyle.Minimal;
-                return choices;
-            });
-        var seen = new HashSet<Guid>();
-        Apps = Apps.Where(app => app is not null && ProviderCatalog.Sources.Contains(app.QuotaSource)).ToList();
-        int shown = 0;
-        foreach (var app in Apps)
-        {
-            // Rows switched on past the limit are kept with their settings but switched off.
-            if (app.Enabled && ++shown > AppPresets.MaximumShownApps) app.Enabled = false;
-            if (app.InstanceId == Guid.Empty || !seen.Add(app.InstanceId))
-            {
-                do { app.InstanceId = Guid.NewGuid(); } while (!seen.Add(app.InstanceId));
-            }
-            app.Normalize();
-        }
-        Width = double.IsFinite(Width) ? Math.Clamp(Width, DeckPages.MinWidth, DeckPages.MaxWidth) : 760;
-        Width = Math.Max(Width, MinimumWidth);
-        Height = double.IsFinite(Height) ? Math.Clamp(Height, DeckPages.MinHeight, DeckPages.MaxHeight) : 240;
-        MusicWidth = double.IsFinite(MusicWidth) ? Math.Clamp(MusicWidth, DeckPages.MinWidth, DeckPages.MaxWidth) : 440;
-        MusicHeight = double.IsFinite(MusicHeight) ? Math.Clamp(MusicHeight, DeckPages.MinHeight, DeckPages.MaxHeight) : 200;
-        MonitorWidth = double.IsFinite(MonitorWidth) ? Math.Clamp(MonitorWidth, DeckPages.MinWidth, DeckPages.MaxWidth) : MonitorSizes.Default.Width;
-        DevicesWidth = double.IsFinite(DevicesWidth) ? Math.Clamp(DevicesWidth, DeckPages.MinWidth, DeckPages.MaxWidth) : 460;
-        DevicesHeight = double.IsFinite(DevicesHeight) ? Math.Clamp(DevicesHeight, DeckPages.MinHeight, DeckPages.MaxHeight) : 200;
-        AgendaWidth = double.IsFinite(AgendaWidth) ? Math.Clamp(AgendaWidth, DeckPages.MinWidth, DeckPages.MaxWidth) : 760;
-        AgendaHeight = double.IsFinite(AgendaHeight) ? Math.Clamp(AgendaHeight, DeckPages.MinHeight, DeckPages.MaxHeight) : 330;
-        if (!Enum.IsDefined(AgendaView)) AgendaView = AgendaView.Events;
-        if (!Enum.IsDefined(AgendaStripMode)) AgendaStripMode = AgendaStripMode.Auto;
-        if (!Enum.IsDefined(AgendaStripEventForm)) AgendaStripEventForm = AgendaStripEventForm.Title;
-        if (!Enum.IsDefined(AgendaStripTodoForm)) AgendaStripTodoForm = AgendaStripTodoForm.Count;
-        if (!Enum.IsDefined(AgendaWeekStart)) AgendaWeekStart = AgendaWeekStart.Monday;
-        if (!AgendaCalendar.EventLengths.Contains(AgendaEventMinutes)) AgendaEventMinutes = AgendaCalendar.DefaultEventLength;
-        // A reminder out of range for its kind of event is none, as an event's own is (AgendaReminders.Normalize).
-        AgendaRemindTimed = AgendaReminders.Normalize(AgendaRemindTimed, false);
-        AgendaRemindAllDay = AgendaReminders.Normalize(AgendaRemindAllDay, true);
-        if (!AgendaReminders.SnoozeChoices.Contains(AgendaSnoozeMinutes)) AgendaSnoozeMinutes = AgendaReminders.DefaultSnooze;
-        if (!Enum.IsDefined(AgendaLeftTodos)) AgendaLeftTodos = AgendaLeftTodos.Ask;
-        if (!Enum.IsDefined(AgendaDoneTodos)) AgendaDoneTodos = AgendaDoneTodos.Stay;
-        DeviceChoices = [.. (DeviceChoices ?? []).OfType<DeviceChoice>().Where(device => !string.IsNullOrWhiteSpace(device.Key)).DistinctBy(device => device.Key).Take(256)];
-        foreach (var device in DeviceChoices)
-        {
-            device.Name ??= "";
-            device.Kind = Enum.IsDefined(device.Kind) ? device.Kind : DeviceKind.Other;
-            var label = device.Label?.Trim();
-            device.Label = string.IsNullOrEmpty(label) ? null : label.Length > DeviceLists.MaximumLabel ? label[..DeviceLists.MaximumLabel] : label;
-            static string? Hex(string? color) => AppPresets.NormalizeColor(color) is { Length: > 0 } valid ? valid : null;
-            device.Color = Hex(device.Color); device.ChargeColor = Hex(device.ChargeColor); device.WarningColor = Hex(device.WarningColor); device.CriticalColor = Hex(device.CriticalColor);
-        }
-        DeviceLowPercent = Devices.LowChoices.Contains(DeviceLowPercent) ? DeviceLowPercent : Devices.DefaultLowPercent;
-        // Getting low starts above low: a warning at or under the low threshold takes the next choice above it.
-        DeviceWarningPercent = Devices.WarningChoices.Contains(DeviceWarningPercent) ? DeviceWarningPercent : Devices.DefaultWarningPercent;
-        if (DeviceWarningPercent <= DeviceLowPercent) DeviceWarningPercent = Devices.WarningChoices.First(percent => percent > DeviceLowPercent);
-        MonitorHeight = double.IsFinite(MonitorHeight) ? Math.Clamp(MonitorHeight, DeckPages.MinHeight, DeckPages.MaxHeight) : MonitorSizes.Default.Height;
-        ClipboardWidth = double.IsFinite(ClipboardWidth) ? Math.Clamp(ClipboardWidth, DeckPages.MinWidth, DeckPages.MaxWidth) : ShelfSizes.Default.Width;
-        ClipboardHeight = double.IsFinite(ClipboardHeight) ? Math.Clamp(ClipboardHeight, DeckPages.MinHeight, DeckPages.MaxHeight) : ShelfSizes.Default.Height;
-        WeatherWidth = double.IsFinite(WeatherWidth) ? Math.Clamp(WeatherWidth, DeckPages.MinWidth, DeckPages.MaxWidth) : 760;
-        WeatherHeight = double.IsFinite(WeatherHeight) ? Math.Clamp(WeatherHeight, DeckPages.MinHeight, DeckPages.MaxHeight) : 350;
-        if (!Enum.IsDefined(TransferDragOut)) TransferDragOut = TransferDragOut.Copy;
-        if (!Enum.IsDefined(ShelfShown)) ShelfShown = ShelfShown.Both;
-        if (!Enum.IsDefined(ShelfArrangement)) ShelfArrangement = ShelfArrangement.Split;
-        if (!Enum.IsDefined(ShelfClipView)) ShelfClipView = ClipView.Single;
-        if (!Enum.IsDefined(ShelfFileView)) ShelfFileView = FileView.Two;
-        ShelfFileShare = ShelfLayout.ClampShare(Math.Round(ShelfFileShare, 1), ShelfFileView);
-        if (!Enum.IsDefined(ClipboardKeepFor)) ClipboardKeepFor = HistoryLength.Month;
-        ClipboardExcluded = ClipboardExclusions.Normalize(ClipboardExcluded);
+            .ToDictionary(group => group.Key, group => group.Last().Value);
         PanelScale = PanelScales.Fit(PanelScale);
         SurfaceTransparency = Math.Clamp(SurfaceTransparency, 0, MaxSurfaceTransparency);
-        if (!Enum.IsDefined(MonitorPalette)) MonitorPalette = MonitorPalette.Theme;
-        MonitorCustomColors ??= new();
-        MonitorCustomColors.Normalize();
-        CompactWarningColor = AppPresets.NormalizeColor(CompactWarningColor) is { Length: > 0 } warning ? warning : null;
-        CompactCriticalColor = AppPresets.NormalizeColor(CompactCriticalColor) is { Length: > 0 } critical ? critical : null;
-        MonitorInterval = Math.Clamp(MonitorInterval, 1, 2);
-        if (!Enum.IsDefined(MonitorTrafficPeriod)) MonitorTrafficPeriod = TrafficPeriod.Today;
-        if (!Enum.IsDefined(MonitorSort)) MonitorSort = ProcessSort.Cpu;
-        if (!Enum.IsDefined(MonitorMain)) MonitorMain = MonitorMain.Cpu;
-        if (!Enum.IsDefined(MonitorGpuUsage)) MonitorGpuUsage = GpuUsageSource.Driver;
-        MonitorGpu = string.IsNullOrWhiteSpace(MonitorGpu) ? null : MonitorGpu.Trim();
-        MonitorGpuName = MonitorGpu is null || string.IsNullOrWhiteSpace(MonitorGpuName) ? null : MonitorGpuName.Trim();
-        if (!Enum.IsDefined(CompactSmoothing)) CompactSmoothing = CompactSmoothing.Ten;
-        if (!Enum.IsDefined(CoreDisplay)) CoreDisplay = CoreDisplay.Auto;
-        CoreMatrixColumns = CoreMatrix.NormalizeColumns(CoreMatrixColumns);
-        if (ExpandedGridTiles is not null) ExpandedGridTiles = ExpandedGrid.Normalize(ExpandedGridTiles);
-        ExpandedCardOrder = ExpandedCards.Normalize(ExpandedCardOrder);
-        if (!Enum.IsDefined(CompactMonitor)) CompactMonitor = CompactMonitorMode.Full;
-        CompactMonitorItems &= CompactMonitorItems.All;
-        if (CompactMonitorItems == CompactMonitorItems.None) CompactMonitorItems = CompactMonitorItems.Cpu;
-        if (_expanded is not null)
-        {
-            _expanded = ExpandedMonitor.Normalize(_expanded);
-            (MonitorProcesses, MonitorStorage, MonitorPower, MonitorFrames) = ExpandedMonitor.Switches(_expanded);
-        }
-        CompactReadings = Core.CompactMonitor.Normalize(CompactReadings);
-        Core.CompactMonitor.MoveColors(this);
-        CompactMonitor = Core.CompactMonitor.Preset(CompactReadings) ?? CompactMonitorMode.Custom;
-        CompactMonitorItems = Core.CompactMonitor.Shown(CompactReadings);
-        if (!Enum.IsDefined(MusicText)) MusicText = CompactMusicText.None;
-        if (!Enum.IsDefined(MusicLyricsLayout)) MusicLyricsLayout = MusicLyricsLayout.Columns;
-        if (!Enum.IsDefined(MusicLyricsAlign)) MusicLyricsAlign = MusicLyricsAlign.Left;
-        if (!Enum.IsDefined(MusicCaptionOrder)) MusicCaptionOrder = MusicCaptionOrder.TitleArtist;
-        if (!Enum.IsDefined(MusicCompactBackdrop)) MusicCompactBackdrop = MusicBackdrop.None;
-        if (!Enum.IsDefined(MusicBackdrop)) MusicBackdrop = MusicBackdrop.None;
-        if (!Enum.IsDefined(ClockStyle)) ClockStyle = ClockStyle.Minimal;
-        if (!Enum.IsDefined(ClockColor)) ClockColor = ClockColor.White;
-        if (!Enum.IsDefined(ClockDatePosition)) ClockDatePosition = ClockDatePosition.Right;
-        if (!Enum.IsDefined(ClockDateFormat)) ClockDateFormat = ClockDateFormat.MonthDaySlash;
-        if (!Enum.IsDefined(ClockWeekday)) ClockWeekday = ClockWeekday.After;
-        ClockCustomColor = AppPresets.NormalizeColor(ClockCustomColor) is { Length: > 0 } custom ? custom : ClockColors.DefaultCustom;
-        var stops = (ClockGradient ?? []).Select(AppPresets.NormalizeColor).ToList();
-        ClockGradient = stops.Count == 3 && stops.All(stop => stop.Length > 0) ? stops : [.. ClockColors.Sunset];
         if (!Enum.IsDefined(DefaultPage)) DefaultPage = DefaultDeckPage.Last;
         if (!Enum.IsDefined(LastPage)) LastPage = DeckPage.Usage;
         OpenDelay = Math.Clamp(OpenDelay, 0, 2000);
@@ -1416,8 +2084,8 @@ public sealed class DeckSettings
         LineThickness = CollapsedGeometry.RoundLineThickness(LineThickness);
         LineTop = Fit(LineTop, CollapsedLimits.LineTopMin, CollapsedLimits.LineTopMax, CollapsedLimits.LineTopDefault);
         LineOffsetX = Offset(LineOffsetX);
-        foreach (var kind in Enum.GetValues<HotkeyKind>()) SetHotkey(kind, Hotkey(kind));
-        if (QuickSize is { } quick && !Enum.IsDefined(quick)) QuickSize = null;
+        foreach (var kind in Enum.GetValues<HotkeyKind>())
+            if (kind is not (HotkeyKind.Refresh or HotkeyKind.Notices)) SetHotkey(kind, Hotkey(kind));
         if (!Enum.IsDefined(Maximized)) Maximized = WindowBehavior.Line;
         if (!Enum.IsDefined(Borderless)) Borderless = WindowBehavior.Hide;
         if (!Enum.IsDefined(Exclusive)) Exclusive = WindowBehavior.Hide;
@@ -1446,59 +2114,11 @@ public sealed class DeckSettings
             .DistinctBy(ScreenPolicy.Key, StringComparer.OrdinalIgnoreCase)
             .Take(AppPresets.MaximumFullscreenExceptions).ToList();
         static WindowBehavior? Valid(WindowBehavior? choice) => choice is null || Enum.IsDefined(choice.Value) ? choice : null;
-        IgnoredMediaApps = (IgnoredMediaApps ?? []).OfType<IgnoredMediaApp>().Where(app => !string.IsNullOrWhiteSpace(app.AppId))
-            .Select(app => new IgnoredMediaApp(app.AppId.Trim(), (app.Name ?? "").Trim(), (app.Path ?? "").Trim()))
-            .DistinctBy(app => app.AppId, StringComparer.OrdinalIgnoreCase).Take(AppPresets.MaximumIgnoredMediaApps).ToList();
         DisplayMonitors = (DisplayMonitors ?? []).OfType<ChosenDisplay>().Where(d => !string.IsNullOrWhiteSpace(d.Id))
             .Select(d => d with { Id = d.Id.Trim(), Name = (d.Name ?? "").Trim() }).DistinctBy(d => d.Id).ToList();
         if (Display == DisplayPlacement.Chosen && DisplayMonitors.Count == 0) Display = DisplayPlacement.Primary;
-        // 过滤空白城市时保留原索引：选中项若被删掉就回退到自动定位（-1），不能被后面一座城顶替。
-        int selectedBefore = WeatherSelected;
-        var kept = new List<(int Original, City City)>();
-        var cities = WeatherCities ?? [];
-        for (int i = 0; i < cities.Count; i++)
-        {
-            var city = cities[i];
-            if (city is null || string.IsNullOrWhiteSpace(city.Name)) continue;
-            kept.Add((i, city with { Name = city.Name.Trim(), LocationId = (city.LocationId ?? "").Trim() }));
-        }
-        WeatherCities = kept.Take(MaxWeatherCities).Select(entry => entry.City).ToList();
-        int selectedAt = selectedBefore >= 0 ? kept.FindIndex(entry => entry.Original == selectedBefore) : -1;
-        // 被过滤或超限截断的选中项回退到自动定位，绝不滑到相邻城市。
-        WeatherSelected = selectedAt >= 0 && selectedAt < WeatherCities.Count ? selectedAt : -1;
-        Weather ??= new(); Weather.Normalize();
-        // Without the current location the page shows a saved city: the first one when none is chosen.
-        if (!Weather.UseLocation && WeatherSelected < 0 && WeatherCities.Count > 0) WeatherSelected = 0;
-        NoticeWslDistros = (NoticeWslDistros ?? []).Where(name => name is not null).Select(name => name.Trim()).Where(NoticeIntake.IsDistroName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        NoticeStaySeconds = Math.Clamp(NoticeStaySeconds, MinNoticeStay, MaxNoticeStay);
-        NoticeStyles ??= new();
-        NoticeStyles.Normalize();
-        NoticeSoundVolume = Math.Clamp(NoticeSoundVolume, 0, 100);
-        NoticeHistoryHours = Math.Clamp(NoticeHistoryHours, 1, 24 * 30);
-        NoticesWidth = double.IsFinite(NoticesWidth) ? Math.Clamp(NoticesWidth, 440, 1200) : 460;
-        NoticesHeight = double.IsFinite(NoticesHeight) ? Math.Clamp(NoticesHeight, 140, 400) : 280;
-        NoticeApps = (NoticeApps ?? []).Where(rule => rule is not null && !string.IsNullOrWhiteSpace(rule.Key)).DistinctBy(rule => rule.Key).Take(500).ToList();
-        if (!NoticeAppsListed)
-        {
-            foreach (var listed in DefaultNoticeApps()) if (NoticeRule(listed.Key) is null) NoticeApps.Add(listed);
-            NoticeAppsListed = true;
-        }
-        foreach (var rule in NoticeApps)
-        {
-            rule.Name = (rule.Name ?? "").Trim();
-            rule.AccentColor = AppPresets.NormalizeColor(rule.AccentColor);
-            // The levels are fixed: a level chosen before only says whether the notices show on the island.
-            rule.Level = rule.Level == NoticeLevel.Silent ? NoticeLevel.Silent : NoticeLevel.Auto;
-            rule.Styles?.Normalize();
-            // Looks put aside are only kept while the general ones are followed.
-            if (rule.Styles is not null) rule.SavedStyles = null;
-            rule.SavedStyles?.Normalize();
-        }
-        if (!NoticeClockUnlisted)
-        {
-            NoticeApps.RemoveAll(rule => rule.Key == OldDefaultClock && rule.Enabled && rule.Level == NoticeLevel.Auto && rule.Styles is null && rule.AccentColor == "");
-            NoticeClockUnlisted = true;
-        }
+        PackageValidation?.Invoke(this);
+        ContributionIds.ImportLayout(this);
         Core.Profiles.Normalize(this);
     }
     public NoticeAppRule? NoticeRule(string appKey) => NoticeApps.FirstOrDefault(rule => rule.Key == appKey);
@@ -1525,8 +2145,14 @@ public sealed class DeckSettings
 public sealed class SettingsStore(string directory, string? appVersion = null)
 {
     private const string SnapshotsKey = "Snapshots";
+    private const string ReleaseKey = "SettingsRelease";
     private const int KeptSnapshots = 5;
     private readonly string _appVersion = ApplicationVersion.Parse(appVersion ?? ApplicationVersion.Current).ToString(3);
+    private readonly string _releaseVersion = (appVersion ?? ApplicationVersion.Current).Split('+')[0].Trim();
+    private static readonly IComparer<string> ReleaseOrder = Comparer<string>.Create(ApplicationVersion.Compare);
+    // An explicitly requested historical writer also serves the rollback/snapshot tests.
+    // Within the 1.4.0 prerelease series only SettingsFormat distinguishes the two wire shapes.
+    private readonly bool _pluginFormat = appVersion is null || ApplicationVersion.Parse(appVersion) >= new Version(1, 4, 0);
     private JsonObject _snapshots = [];
     // The file as saved by a newer version; saving replaces only this version's snapshot in it.
     private JsonObject? _newerFile;
@@ -1548,6 +2174,7 @@ public sealed class SettingsStore(string directory, string? appVersion = null)
     {
         IsFirstStart = true;
         var settings = new DeckSettings { Language = Loc.SystemLanguage() };
+        if (_pluginFormat) settings.PackageValidation = null;
         settings.Normalize();
         return settings;
     }
@@ -1569,18 +2196,24 @@ public sealed class SettingsStore(string directory, string? appVersion = null)
     {
         _snapshots = []; _newerFile = null; _unknown = []; IsFirstStart = false; _loadWarning = null;
         if (ReadFile() is not { } text) return FirstStart();
+        DeckSettings settings;
+        bool upgrade;
         try
         {
             var root = SettingsMigrations.Parse(text);
             var running = ApplicationVersion.Parse(_appVersion);
             var saved = SettingsMigrations.VersionOf(root);
+            var savedRelease = (string?)root[ReleaseKey];
+            string release = savedRelease ?? saved.ToString(3);
+            int order = saved.CompareTo(running);
+            if (order == 0 && savedRelease is not null) order = ApplicationVersion.Compare(savedRelease, _releaseVersion);
             var snapshots = root[SnapshotsKey] as JsonObject ?? [];
             root.Remove(SnapshotsKey);
-            if (saved > running)
+            if (order > 0)
             {
                 _newerFile = SettingsMigrations.Parse(text);
-                var own = snapshots.Where(pair => pair.Value is JsonObject && ApplicationVersion.Parse(pair.Key) <= running)
-                    .OrderByDescending(pair => ApplicationVersion.Parse(pair.Key)).Select(pair => (JsonObject)pair.Value!.DeepClone()).FirstOrDefault();
+                var own = snapshots.Where(pair => pair.Value is JsonObject && FitsVersion(pair.Key, includeCurrent: true))
+                    .OrderByDescending(pair => pair.Key, ReleaseOrder).Select(pair => (JsonObject)pair.Value!.DeepClone()).FirstOrDefault();
                 _loadWarning = own is null
                     ? () => Loc.T($"设置文件由 BrimDeck {saved.ToString(3)} 保存。当前版本 {_appVersion} 读取其中能识别的设置，之后的修改只保存给 {_appVersion}，不影响 {saved.ToString(3)} 的设置。",
                         $"The settings file was saved by BrimDeck {saved.ToString(3)}. Version {_appVersion} reads the settings it recognizes; later changes are saved for {_appVersion} only and leave the settings of {saved.ToString(3)} unchanged.")
@@ -1591,18 +2224,18 @@ public sealed class SettingsStore(string directory, string? appVersion = null)
             _snapshots = snapshots;
             // Keep what an older version saved so that returning to it restores its settings. Files saved before
             // versioning cannot be told apart and are not kept.
-            if (saved < running && saved > new Version(0, 0, 0)) _snapshots[saved.ToString(3)] = root.DeepClone();
-            var settings = SettingsMigrations.Read(root, running, out _);
-            if (saved == running)
+            if (order < 0 && saved > new Version(0, 0, 0)) _snapshots[release] = root.DeepClone();
+            upgrade = _pluginFormat && (!root.ContainsKey(PluginSettings.Marker) || PluginSettings.HasClockVisibilityOverrides(root));
+            settings = SettingsMigrations.Read(root, running, out _);
+            if (order == 0)
             {
                 var known = JsonSerializer.SerializeToNode(new DeckSettings())!.AsObject();
                 _unknown = new JsonObject(root.Where(pair => !known.ContainsKey(pair.Key)).Select(pair => KeyValuePair.Create(pair.Key, pair.Value?.DeepClone())));
             }
-            return settings;
         }
         // Any exception, since a faulty migration step can throw anything. Defaults replace the file at the next save,
         // so the file is copied aside first and can still be restored by hand.
-        catch (Exception)
+        catch (Exception ex) when (ex is not UnsupportedSettingsFormatException)
         {
             var kept = KeepUnreadable();
             _loadWarning = kept is null
@@ -1610,6 +2243,18 @@ public sealed class SettingsStore(string directory, string? appVersion = null)
                 : () => Loc.T($"无法读取已保存的设置，本次使用默认值。原文件已另存为 {kept}。", $"The saved settings could not be read. Default settings are used this time. The original file is kept as {kept}.");
             return FirstStart();
         }
+        // Replacing the old file also keeps its exact bytes. A failed migration write propagates
+        // to the startup retry dialog, without treating a valid but busy file as unreadable.
+        if (upgrade) WriteAtomic(Serialize(settings), Path.Combine(DirectoryPath, $"settings.before-plugins-{Guid.NewGuid():N}.json"));
+        return settings;
+    }
+
+    private bool FitsVersion(string version, bool includeCurrent)
+    {
+        // Existing snapshots used an unqualified version for all prereleases.
+        var comparison = !ApplicationVersion.IsPrerelease(version) && ApplicationVersion.Parse(version) == ApplicationVersion.Parse(_appVersion)
+            ? 0 : ApplicationVersion.Compare(version, _releaseVersion);
+        return comparison < 0 || includeCurrent && comparison == 0;
     }
 
     // Copies an unreadable settings file next to it and returns the copy's name, or null when there is nothing to copy.
@@ -1631,35 +2276,47 @@ public sealed class SettingsStore(string directory, string? appVersion = null)
     public string Serialize(DeckSettings settings)
     {
         settings.AppVersion = _appVersion;
+        if (_pluginFormat) settings.UsePackageFormat();
         settings.Normalize();
-        var own = JsonSerializer.SerializeToNode(settings)!.AsObject();
+        var own = _pluginFormat ? PluginSettings.Serialize(settings) : JsonSerializer.SerializeToNode(settings)!.AsObject();
         foreach (var (key, value) in _unknown) if (!own.ContainsKey(key)) own[key] = value?.DeepClone();
+        if (_pluginFormat)
+        {
+            own[ReleaseKey] = _releaseVersion;
+            PluginSettings.Pack(own);
+        }
+        else PluginSettings.ExportLegacyProfiles(own);
         JsonObject file;
         if (_newerFile is not null)
         {
             file = (JsonObject)_newerFile.DeepClone();
             var snapshots = file[SnapshotsKey] as JsonObject ?? [];
             file.Remove(SnapshotsKey);
-            snapshots[_appVersion] = own;
+            snapshots[_pluginFormat ? _releaseVersion : _appVersion] = own;
             file[SnapshotsKey] = snapshots;
         }
         else
         {
             file = own;
-            var running = ApplicationVersion.Parse(_appVersion);
-            var kept = _snapshots.Where(pair => pair.Value is JsonObject && ApplicationVersion.Parse(pair.Key) < running)
-                .OrderByDescending(pair => ApplicationVersion.Parse(pair.Key)).Take(KeptSnapshots)
+            var kept = _snapshots.Where(pair => pair.Value is JsonObject && FitsVersion(pair.Key, includeCurrent: false))
+                .OrderByDescending(pair => pair.Key, ReleaseOrder).Take(KeptSnapshots)
                 .Select(pair => KeyValuePair.Create(pair.Key, pair.Value!.DeepClone())).ToList();
             if (kept.Count > 0) file[SnapshotsKey] = new JsonObject(kept!);
         }
         return file.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
-    public void Write(string text)
+    public void Write(string text) => WriteAtomic(text, null);
+    private void WriteAtomic(string text, string? backup)
     {
         Directory.CreateDirectory(DirectoryPath);
-        var temporary = FilePath + ".tmp";
-        File.WriteAllText(temporary, text);
-        File.Move(temporary, FilePath, true);
+        var temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, text);
+            if (backup is null) File.Move(temporary, FilePath, true);
+            else File.Replace(temporary, FilePath, backup);
+        }
+        finally { File.Delete(temporary); }
     }
 }

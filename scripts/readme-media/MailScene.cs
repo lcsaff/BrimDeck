@@ -28,9 +28,8 @@ internal sealed partial class Renderer
         var notices = Activator.CreateInstance(Type.GetType("BrimDeck.NoticeCenter, BrimDeck")!, Program.Any, null, [app], null)!;
         Program.SetProperty(app, "Notices", notices);
         var hub = (NoticeHub)notices.GetType().GetProperty("Hub", Program.Any)!.GetValue(notices)!;
-        var centerType = Type.GetType("BrimDeck.MailCenter, BrimDeck")!;
-        var center = Activator.CreateInstance(centerType, Program.Any, null, [app], null)!;
-        Program.SetProperty(app, "Mail", center);
+        var center = Program.GetProperty(app, "Mail")!;
+        var centerType = center.GetType();
         _settings.MailAccounts = [];
         var themes = new[] { (SettingsTheme.Light, "light"), (SettingsTheme.Dark, "dark") };
         foreach (var (theme, name) in themes) await SettingsPage("mail-settings-empty-" + name, 22, height: 760, tips: theme == SettingsTheme.Light, theme: theme);

@@ -44,13 +44,13 @@ public partial class SettingsWindow
         // The thresholds color the page and the collapsed row alike. Getting low stays above low: its choices start above it.
         SectionTitle(Loc.T("电量阈值", "Battery thresholds"));
         var warning = new ComboBox { Width = 110, Style = (Style)FindResource("SettingsCombo") };
-        var low = new ComboBox { Width = 110, Style = (Style)FindResource("SettingsCombo"), ItemsSource = Devices.LowChoices.Select(percent => $"{percent}%").ToList(),
-            SelectedIndex = Math.Max(0, Devices.LowChoices.ToList().IndexOf(S.DeviceLowPercent)) };
+        var low = new ComboBox { Width = 110, Style = (Style)FindResource("SettingsCombo"), ItemsSource = DeviceThresholds.LowChoices.Select(percent => $"{percent}%").ToList(),
+            SelectedIndex = Math.Max(0, DeviceThresholds.LowChoices.ToList().IndexOf(S.DeviceLowPercent)) };
         bool filling = false;
         void FillWarning()
         {
             filling = true;
-            var choices = Devices.WarningChoices.Where(percent => percent > S.DeviceLowPercent).ToList();
+            var choices = DeviceThresholds.WarningChoices.Where(percent => percent > S.DeviceLowPercent).ToList();
             warning.ItemsSource = choices.Select(percent => $"{percent}%").ToList();
             warning.SelectedIndex = Math.Max(0, choices.IndexOf(S.DeviceWarningPercent));
             filling = false;
@@ -61,14 +61,14 @@ public partial class SettingsWindow
         warning.SelectionChanged += (_, _) =>
         {
             if (filling || warning.SelectedIndex < 0) return;
-            int percent = Devices.WarningChoices.Where(choice => choice > S.DeviceLowPercent).ElementAt(warning.SelectedIndex);
+            int percent = DeviceThresholds.WarningChoices.Where(choice => choice > S.DeviceLowPercent).ElementAt(warning.SelectedIndex);
             Change(s => s.DeviceWarningPercent = percent);
             FillDevicePreview();
         };
         low.SelectionChanged += (_, _) =>
         {
             if (low.SelectedIndex < 0) return;
-            Change(s => { s.DeviceLowPercent = Devices.LowChoices[low.SelectedIndex]; s.Normalize(); });
+            Change(s => { s.DeviceLowPercent = DeviceThresholds.LowChoices[low.SelectedIndex]; s.Normalize(); });
             FillWarning(); FillDevicePreview();
         };
         Group(Row(Loc.T("预警阈值", "Warning threshold"), warning, help: () => Loc.T("电量不高于此值时显示为偏低，使用预警颜色。", "At or under this level a battery shows as getting low, in its warning color.")),
@@ -120,7 +120,7 @@ public partial class SettingsWindow
             Change(s => s.DeviceBatteryEstimates = true);
             if (_app.Devices is not { } devices) return;
             _app.DevicePace.Observe(devices.Showing, DateTimeOffset.UtcNow);
-            DeviceBatteryPaceStore.Save(_app.DevicePace);
+            _app.DevicesPlugin?.SavePace();
         };
         estimates.Unchecked += (_, _) => Change(s => s.DeviceBatteryEstimates = false);
         var clear = ActionButton(Loc.T("清除历史读数", "Clear readings"), () =>
@@ -227,7 +227,7 @@ public partial class SettingsWindow
             Foreground = UI.Brush(TextPrimary), Margin = new Thickness(-4, 0, 0, 0), ToolTip = Loc.T("单击重命名", "Click to rename") };
         AutomationProperties.SetName(title, Loc.T("重命名 ", "Rename ") + name);
         var box = new TextBox { Style = (Style)FindResource("SettingsField"), Height = 26, FontSize = 12.5, Padding = new Thickness(6, 0, 6, 0), Width = 260,
-            HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed, MaxLength = DeviceLists.MaximumLabel };
+            HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed, MaxLength = DeviceChoice.MaximumLabel };
         AutomationProperties.SetName(box, Loc.T("设备名称", "Device name"));
         var detail = TextLine(device is null ? Loc.T("未连接", "Not connected") : DeviceDetail(device), 11.5, TextSecondary);
         detail.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -308,7 +308,7 @@ public partial class SettingsWindow
             {
                 DeviceLists.Find(choices, choice.Key)!.Hardware ??= hardware;
                 DeviceLists.SetRead(choices, hardware, on);
-                if (on) DeviceReadStore.Book.Resume(hardware);
+                if (on) _app.DevicesPlugin?.Resume(hardware);
             });
             reading.Checked += (_, _) => SetReading(true);
             reading.Unchecked += (_, _) => SetReading(false);
@@ -342,13 +342,13 @@ public partial class SettingsWindow
     // where it has no switch.
     private bool? ReadState(DeviceBattery? device, DeviceChoice choice)
         => ReadSwitchable(device, choice) is { } hardware
-            ? !DeviceLists.ReadOff(S.DeviceChoices).Contains(hardware, StringComparer.OrdinalIgnoreCase) && !DeviceReadStore.Book.Stopped(hardware) : null;
+            ? !DeviceLists.ReadOff(S.DeviceChoices).Contains(hardware, StringComparer.OrdinalIgnoreCase) && _app.DevicesPlugin?.Stopped(hardware) != true : null;
 
-    private static string DeviceDetail(DeviceBattery device) => string.Join(" · ", new[] { Devices.KindName(device.Kind), Devices.SourceName(device.Source),
+    private string DeviceDetail(DeviceBattery device) => string.Join(" · ", new[] { Devices.KindName(device.Kind), Devices.SourceName(device.Source),
         device.Parts.Count > 0 ? string.Join("  ", device.Parts.Select(part => Devices.PartName(part.Part) + " " + Devices.Figure(part.Percent)))
             : device.Lowest is not null ? Devices.Figure(device.Lowest)
-            : device.Hardware is { } hardware && DeviceReadStore.Book.Stopped(hardware) ? Loc.T("读取时设备异常，已停止读取", "Stopped: the device misbehaved while read")
-            : device.Hardware is { } off && DeviceReadSwitches.IsOff(off) ? Loc.T("已关闭读取", "Reading off")
+            : device.Hardware is { } hardware && _app.DevicesPlugin?.Stopped(hardware) == true ? Loc.T("读取时设备异常，已停止读取", "Stopped: the device misbehaved while read")
+            : device.Hardware is { } off && DeviceLists.ReadOff(S.DeviceChoices).Contains(off, StringComparer.OrdinalIgnoreCase) ? Loc.T("已关闭读取", "Reading off")
             : Loc.T("未报告电量", "No battery reported") }
         .Concat(device.Charging ? [Loc.T("充电中", "Charging")] : []));
 

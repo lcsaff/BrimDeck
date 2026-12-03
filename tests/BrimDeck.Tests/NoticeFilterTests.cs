@@ -1,3 +1,4 @@
+using BrimDeck.Core.Mail;
 using BrimDeck.Core;
 using BrimDeck.Core.Notices;
 

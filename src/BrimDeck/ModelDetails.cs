@@ -104,7 +104,7 @@ public partial class MainWindow
         var strip = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var app in apps)
         {
-            var name = AppPresets.Name(app);
+            var name = ProviderCatalog.Name(app);
             var label = stage == 0 ? name : stage == 1 ? name.Length > 3 ? name[..3] + "…" : name : name[..1];
             UIElement Tab(TextBlock shown)
             {
@@ -228,7 +228,7 @@ public partial class MainWindow
         foreach (var app in apps)
         {
             Button button = null!;
-            button = ModelAction(AppPresets.Name(app), Loc.T("筛选 ", "Filter ") + AppPresets.Name(app), () =>
+            button = ModelAction(ProviderCatalog.Name(app), Loc.T("筛选 ", "Filter ") + ProviderCatalog.Name(app), () =>
             { ToggleModelApp(app); button.Tag = _modelApps.Contains(app) ? "Selected" : null; }, _modelApps.Contains(app), toolTip: false);
             button.Margin = new Thickness(0, 3, 0, 3); stack.Children.Add(button);
         }
@@ -332,7 +332,7 @@ public partial class MainWindow
         if (peak) columns = [.. columns, _app.Prices.Effective(model!, model!.OffPeakPrices!)];
         for (int i = 0; i <= columns.Length; i++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         int span = columns.Length + 1, line = 0;
-        Cell($"{AppPresets.Name(record.Provider)} · {record.Model}", line++, 0, span: span, margin: new Thickness(0, 0, 0, 3));
+        Cell($"{ProviderCatalog.Name(record.Provider)} · {record.Model}", line++, 0, span: span, margin: new Thickness(0, 0, 0, 3));
         string[] headings = tiers.Length > 0 ? [.. Enumerable.Range(0, columns.Length).Select(i => i == 0 ? $"< {UI.Number(tiers[0].MinimumPromptTokens)}"
                 : i < tiers.Length ? $"{UI.Number(tiers[i - 1].MinimumPromptTokens)}–{UI.Number(tiers[i].MinimumPromptTokens)}" : $"≥ {UI.Number(tiers[i - 1].MinimumPromptTokens)}")]
             : peak ? [Loc.T("高峰", "Peak"), Loc.T("低峰", "Off-peak")] : [];
@@ -361,7 +361,7 @@ public partial class MainWindow
             { Status: RecoveryStatus.Undetermined } => Loc.T("所选时段的记录不足以确定各项单价", "The records in the selected period cannot determine each price"),
             { Status: RecoveryStatus.Inconsistent } => Loc.T("各条记录的金额不符合固定单价，无法推算单价", "The amounts of the records do not fit fixed prices, so the prices cannot be worked out"),
             _ => model is null ? Loc.T("未找到该模型的单价", "No unit price was found for this model")
-                : Loc.T("USD / 百万 Token", "USD per million tokens") + (listed is null ? "" : Loc.T($" · {AppPresets.Name(record.Provider)} 标价", $" · {AppPresets.Name(record.Provider)} list prices"))
+                : Loc.T("USD / 百万 Token", "USD per million tokens") + (listed is null ? "" : Loc.T($" · {ProviderCatalog.Name(record.Provider)} 标价", $" · {ProviderCatalog.Name(record.Provider)} list prices"))
                     + (tiers.Length > 0 ? Loc.T(" · 按单次请求的输入量分档", " · tiered by the input of each request") : peak ? Loc.T(" · DeepSeek 官方价", " · DeepSeek list prices") : ""),
         };
         Cell(note, line++, 0, Look.Secondary, span: span, margin: new Thickness(0, columns.Length == 0 ? 0 : 3, 0, 0));
@@ -489,7 +489,7 @@ public partial class MainWindow
         for (int i = 0; i < result.Rows.Count; i++)
         {
             var record = result.Rows[i];
-            var (row, cells) = Row(AppPresets.Name(record.Provider), record.Model, values[i], false, false, record.Provider);
+            var (row, cells) = Row(ProviderCatalog.Name(record.Provider), record.Model, values[i], false, false, record.Provider);
             var tips = Tips(record.Entries, false);
             // The model name shows the unit prices; the app name, inside its dot cell, shows its full name only when cut off (Row).
             cells[1].ToolTip = PriceBreakdown(record, snapshots.FirstOrDefault(s => s.Id == record.Provider));
@@ -508,14 +508,14 @@ public partial class MainWindow
         scroll.Loaded += (_, _) => scroll.ScrollToVerticalOffset(offset);
         Grid.SetRow(scroll, 1); panel.Children.Add(scroll);
         if (Empty() is { } empty) panel.Children.Add(empty);
-        string selected = _modelApps.SetEquals(Settings.StatisticsProviders) ? Loc.T("全部", "All") : _modelApps.Count == 1 ? AppPresets.Name(_modelApps.Single()) : Loc.T($"{_modelApps.Count} 个应用", Loc.Count(_modelApps.Count, "app", "apps"));
+        string selected = _modelApps.SetEquals(Settings.StatisticsProviders) ? Loc.T("全部", "All") : _modelApps.Count == 1 ? ProviderCatalog.Name(_modelApps.Single()) : Loc.T($"{_modelApps.Count} 个应用", Loc.Count(_modelApps.Count, "app", "apps"));
         string summary = $"{selected} · {ModelPeriodLabel} · " + Loc.T($"{result.Rows.Count} 项", Loc.Count(result.Rows.Count, "item", "items"));
         var (totalRow, totalCells) = Row(incomplete ? Loc.T("已知合计", "Known total") : Loc.T("合计", "Total"), summary, totals, false, true);
         string missing = incomplete ? Loc.T("部分明细尚未读取完整：", "Some details are not fully read yet: ") + string.Join(Loc.T("、", ", "), result.IncompleteProviders.Select(AppPresets.Name)) : "";
         // The label cells explain only an incomplete total; otherwise the visible summary says it all.
         string? totalTip = incomplete ? missing : null;
         if (restored.Count > 0)
-            totalTip = (totalTip is null ? "" : totalTip + "\n") + string.Join("\n", restored.Select(snapshot => AppPresets.Name(snapshot.Id) + " · " + snapshot.UsageNote));
+            totalTip = (totalTip is null ? "" : totalTip + "\n") + string.Join("\n", restored.Select(snapshot => ProviderCatalog.Name(snapshot.Id) + " · " + snapshot.UsageNote));
         // Figures shown as "—" are not known yet, so their tooltips say why instead of giving a count of zero.
         var totalTips = incomplete && result.Entries.Count == 0 ? totals.Select(_ => (string?)missing).ToArray() : Tips(result.Entries, true);
         if (incomplete && result.Entries.Count > 0) totalTips[^1] = totalTips[^1] is { } note ? note + "\n" + missing : missing;
@@ -531,7 +531,7 @@ public partial class MainWindow
     // selected application is a part of every bar, in its own colour, in the order of the statistics settings from the bottom.
     private Grid ModelTrendChart(ModelUsageResult result, UsageDateRange range)
     {
-        var series = Settings.StatisticsProviders.Where(_modelApps.Contains).Select(id => new UsageTrendSeries(AppPresets.Name(id), StatisticsTheme(id),
+        var series = Settings.StatisticsProviders.Where(_modelApps.Contains).Select(id => new UsageTrendSeries(ProviderCatalog.Name(id), StatisticsTheme(id),
             UsageTrend.Points(result.Rows.Where(row => row.Provider == id).SelectMany(row => row.Entries), range, _trendHourly, list => _app.Prices.Summarize(list)))).ToList();
         var (peakTokens, peakCost, unpriced) = UsageTrend.Peak(UsageTrend.Sum([.. series.Select(s => s.Points)]));
         // Peak figure changes with the toggle so Tokens vs Cost is obvious even when daily shapes look alike.

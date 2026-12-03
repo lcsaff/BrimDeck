@@ -86,7 +86,17 @@ internal static class NoticeFeishuTests
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "BrimDeck.sln"))) dir = dir.Parent;
         if (dir is null) { check("The source tree is found for the window calls", false); return; }
         // The code only: the comments name the calls that are not used.
-        string Code(string name) => string.Join('\n', File.ReadAllText(Path.Combine(dir.FullName, "src", "BrimDeck", "Native", name)).Split('\n').Select(line => line.Split("//")[0]));
+        string Code(string name)
+        {
+            string owner = name switch
+            {
+                "FeishuWatch.cs" or "AppWindowSystem.cs" => "plugins/brimdeck.notices",
+                "MediaAppWindows.cs" => "plugins/brimdeck.music",
+                _ => "src/BrimDeck"
+            };
+            return string.Join('\n', File.ReadAllText(Path.Combine(dir.FullName, owner, "Native", name))
+                .Split('\n').Select(line => line.Split("//")[0]));
+        }
         var waits = new System.Text.RegularExpressions.Regex(@"\bGetWindowTextLength\b|\bGetWindowText\b|\bSendMessage\b");
         foreach (var file in new[] { "FeishuWatch.cs", "AppWindowSystem.cs", "MediaAppWindows.cs", "ProcessWindows.cs", "NoticeSenderIds.cs", "RunningApps.cs" })
             check($"Window calls: {file} reads no window by asking it and waiting", !waits.IsMatch(Code(file)));

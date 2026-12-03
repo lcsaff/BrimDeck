@@ -196,7 +196,7 @@ static class WeatherPageTests
             openMeteo.Weather.Source == WeatherSettings.AutoSource && openMeteoCities.Weather.Source == WeatherSettings.AutoSource);
         var trial = SettingsMigrations.Read("""{"AppVersion":"1.4.0-alpha.1","WeatherWidth":760,"WeatherHeight":330,"Profiles":[{"Values":{"WeatherWidth":660,"WeatherHeight":360}}]}""");
         check("Weather settings: the trial builds' default size takes the present one, in every profile",
-            trial.WeatherWidth == 760 && trial.WeatherHeight == 350 && trial.Profiles[0].Values?["WeatherHeight"]?.GetValue<double>() == 350);
+            trial.WeatherWidth == 760 && trial.WeatherHeight == 350 && trial.Profiles[0].Values?["PluginValues"]?["brimdeck.weather"]?["page.height"]?.GetValue<double>() == 350);
         var chosen = SettingsMigrations.Read("""{"AppVersion":"1.4.0-alpha.1","WeatherLayout":2,"WeatherWidth":760,"WeatherHeight":330}""");
         check("Weather settings: once the file is marked, 760 x 330 is a size the user chose and stays", chosen.WeatherHeight == 330);
         var partly = SettingsMigrations.Read("""{"AppVersion":"1.4.0-alpha.1","WeatherCities":[{"Name":"a","Latitude":1,"Longitude":1},{"Name":"b","Latitude":2,"Longitude":2}],"Weather":{"CitySources":{"city/a":"hefeng"}}}""");

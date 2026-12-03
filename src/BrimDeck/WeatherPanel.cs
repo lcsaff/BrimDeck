@@ -2,19 +2,21 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using BrimDeck.Core;
+using BrimDeck.DesktopContracts;
 namespace BrimDeck;
 
 // The weather page's place in the panel (WeatherView draws it), and the collapsed weather part (CompactWeatherBadge), which reads
 // the background reading (WeatherLive).
 public partial class MainWindow
 {
-    private WeatherView? _weatherView;
-    private WeatherLive? _liveWeather;
+    private IWeatherPage? _weatherView;
+    private IWeatherLease? _liveWeather;
+    internal void RefreshWeatherDemand() => UpdateWeatherDemand();
     private System.Windows.Threading.DispatcherTimer? _weatherRelease;
     private DateTime? _weatherHiddenSince;
 
     // source is the view that changed the city: it fetches the new one itself. Other views, and changes in the settings, fetch again.
-    internal void WeatherSelectionChanged(WeatherView? source = null)
+    internal void WeatherSelectionChanged(IWeatherPage? source = null)
     {
         var previous = _liveWeather;
         UpdateWeatherDemand();
@@ -30,26 +32,25 @@ public partial class MainWindow
         bool badge = !_expanded && CompactRings.IsVisible && !IsSuppressed && Settings.ShowsWeather(EffectiveStyle);
         bool alerts = settings.NoticesEnabled && (settings.Weather.Warnings || settings.Weather.RainAlerts);
         bool page = settings.MemoryMode == MemoryMode.Smooth && settings.WeatherPage;
-        var key = !_app.Exiting && !_preview && IsLoaded && !WeatherData.Offline && (badge || alerts || page)
+        var key = _app.HasContribution("brimdeck.weather.refresh") && !_app.Exiting && !_preview && IsLoaded && !WeatherData.Offline && (badge || alerts || page)
             ? WeatherSelection(settings) : null;
         if (_liveWeather?.Key == key) return;
-        _liveWeather?.Release(CompactWeatherChanged);
-        var app = _app;
-        _liveWeather = key is null ? null : WeatherLive.Acquire(key, () => app.Settings.Weather, CompactWeatherChanged);
+        _liveWeather?.Dispose();
+        _liveWeather = key is null ? null : WeatherData.Provider?.Acquire(key, CompactWeatherChanged);
     }
 
-    private static WeatherLive.Selection? WeatherSelection(DeckSettings settings)
+    private static WeatherSelection? WeatherSelection(DeckSettings settings)
     {
         var city = settings.WeatherCities.ElementAtOrDefault(settings.WeatherSelected);
         // No city chosen means the current location.
         if (city is null && !settings.Weather.UseLocation) return null;
         var source = settings.Weather.SourceFor(city);
-        return new(city, source, source == "hefeng" ? settings.Weather.HeFengHost : "", source == "hefeng" ? HeFengMonitor.Generation : 0);
+        return new(city, source, source == "hefeng" ? settings.Weather.HeFengHost : "", source == "hefeng" ? (WeatherData.Provider?.SourceGeneration ?? 0) : 0);
     }
 
     private void WeatherVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        _weatherHiddenSince = _weatherView?.IsVisible == false ? DateTime.UtcNow : null;
+        _weatherHiddenSince = _weatherView?.Element.IsVisible == false ? DateTime.UtcNow : null;
         ScheduleWeatherRelease();
     }
 
@@ -70,7 +71,7 @@ public partial class MainWindow
     private void ReleaseWeatherTick(object? sender, EventArgs args)
     {
         _weatherRelease?.Stop();
-        if (_weatherView?.IsVisible == false && ReleaseWeatherView()) _app.WeatherReleased();
+        if (_weatherView?.Element.IsVisible == false && ReleaseWeatherView()) _app.WeatherReleased();
     }
 
     private bool ReleaseWeatherView()
@@ -78,11 +79,21 @@ public partial class MainWindow
         _weatherRelease?.Stop();
         _weatherHiddenSince = null;
         if (_weatherView is null) return false;
-        _weatherView.IsVisibleChanged -= WeatherVisibilityChanged;
+        _weatherView.Element.IsVisibleChanged -= WeatherVisibilityChanged;
         _weatherView.Cancel();
         WeatherContent.Children.Clear();
         _weatherView = null;
         return true;
+    }
+
+    internal void PluginsChanged()
+    {
+        InvalidateRegisteredViews();
+        RebindAgenda();
+        RebindShelf();
+        if (!_app.HasContribution("brimdeck.weather.page")) ReleaseWeatherView();
+        UpdateWeatherDemand();
+        ApplySettings();
     }
 
     private void CompactWeatherChanged() => Dispatcher.InvokeAsync(() =>
@@ -92,22 +103,22 @@ public partial class MainWindow
     });
 
     // Whether this panel's collapsed row shows the weather part (what the background reading reads the current conditions for).
-    internal bool ShowsWeatherBadge => Settings.ShowsWeather(EffectiveStyle);
+    internal bool ShowsWeatherBadge => _app.HasContribution("brimdeck.weather.compact") && Settings.ShowsWeather(EffectiveStyle);
 
     // A reading the README renderer shows in place of the background one, which it never fetches.
-    internal WeatherLive.Reading? ReadingShown { get; set; }
+    internal WeatherReading? ReadingShown { get; set; }
 
     // The collapsed part: hidden after two hours without a reading, rather than showing an old temperature.
     private FrameworkElement? CompactWeather(double scale)
     {
-        if (!Settings.ShowsWeather(EffectiveStyle)) return null;
+        if (!ShowsWeatherBadge) return null;
         var reading = ReadingShown ?? (_liveWeather is { Latest: { } latest, Stale: false } ? latest : null);
         // The settings preview releases the live reader but can still show its last valid reading.
         if (reading is null && _preview && WeatherSelection(_app.Settings) is { } key)
-            reading = WeatherLive.ForPreview(key);
+            reading = WeatherData.Provider?.Preview(key);
         if (reading is null) return null;
-        var badge = CompactWeatherBadge.Build(reading.Name, reading.Temperature, reading.Feels, reading.Code, reading.Day, Settings.Weather, scale, Look.Primary, Look.Secondary, new WeatherInks(Look),
-            System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX);
+        var badge = WeatherData.Provider?.CreateBadge(new WeatherViewHost(_app, Look, this), reading, scale, System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX);
+        if (badge is null) return null;
         badge.ToolTip = $"{reading.Name} · {reading.At.ToLocalTime():HH:mm}";
         badge.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         badge.Width = Math.Ceiling(badge.DesiredSize.Width);
@@ -127,13 +138,14 @@ public partial class MainWindow
         double width = ContentCanvas.Width, height = ContentCanvas.Height;
         if (!double.IsFinite(width) || !double.IsFinite(height)) return;
         ApplyPageHeader(PanelHeader.ForPanel(height));
-        WeatherContent.Margin = new Thickness(_header.ContentSide, WeatherView.Top(height), _header.ContentSide, WeatherView.Bottom);
+        WeatherContent.Margin = new Thickness(_header.ContentSide, (height < 220 ? 4 : 8), _header.ContentSide, 14);
         if (_weatherView is null)
         {
             if (!_expanded && !_preview) return;
-            _weatherView = new WeatherView(_app, this);
-            _weatherView.IsVisibleChanged += WeatherVisibilityChanged;
-            WeatherContent.Children.Add(_weatherView);
+            _weatherView = WeatherData.Provider?.CreatePage(new WeatherViewHost(_app, Look, this));
+            if (_weatherView is null) return;
+            _weatherView.Element.IsVisibleChanged += WeatherVisibilityChanged;
+            WeatherContent.Children.Add(_weatherView.Element);
         }
         FitWeather();
     }
@@ -142,7 +154,7 @@ public partial class MainWindow
     {
         if (_weatherView is null || !double.IsFinite(ContentCanvas.Width) || !double.IsFinite(ContentCanvas.Height)) return;
         double height = ContentCanvas.Height;
-        _weatherView.Render(ContentCanvas.Width, height, ContentCanvas.Width - 2 * _header.ContentSide, height - _header.Row - WeatherView.Top(height) - WeatherView.Bottom);
+        _weatherView.Render(ContentCanvas.Width, height, ContentCanvas.Width - 2 * _header.ContentSide, height - _header.Row - (height < 220 ? 4 : 8) - 14);
     }
 
     // What the page asks of the panel.
@@ -157,46 +169,4 @@ public partial class MainWindow
         ShowToolbarMenu(anchor, menu);
     }
     internal void CloseWeatherMenu() => CloseSourceMenu();
-}
-
-// The collapsed weather part: the icon and the temperature (actual or as it feels); the place's last level and the condition when
-// switched on. The place is in the secondary color. Its words stand on the collapsed row's line as the clock's and the other
-// parts' do (CompactLine): the middle of the digits on the row's middle line, the baseline on a whole device pixel; the icon is
-// centred on the same line.
-internal static class CompactWeatherBadge
-{
-    internal static FrameworkElement Build(string name, double temperature, double? feels, int? code, bool day, WeatherSettings weather, double scale, string ink, string secondary, WeatherInks inks, double dpi = 1)
-    {
-        double height = 16 * scale, gap = 5 * scale;
-        var badge = new StackPanel { Orientation = Orientation.Horizontal, Height = height };
-        void Add(FrameworkElement child, double before)
-        {
-            child.VerticalAlignment = VerticalAlignment.Center;
-            if (badge.Children.Count > 0) child.Margin = new Thickness(before, 0, 0, 0);
-            badge.Children.Add(child);
-        }
-        // One baseline for the place and the temperature, the temperature's: two sizes on one line share it.
-        FrameworkElement OnLine(TextBlock text)
-        {
-            CompactLine.Place(text, CompactLine.Baseline(height, 12.5 * scale, dpi));
-            var line = new Grid { Height = height };
-            line.Children.Add(text);
-            return line;
-        }
-        if (weather.CompactCity && City.FirstOf(name) is { Length: > 0 } place)
-            Add(OnLine(UI.Centered(place, 12 * scale, secondary)), 0);
-        Add(new WeatherIcon(WeatherIcons.For(code, day), inks, 15 * scale), gap);
-        double shown = weather.CompactFeelsLike ? feels ?? temperature : temperature;
-        string figure = WeatherText.Degree(shown, weather.Temperature) ?? "";
-        var words = UI.Centered(figure, 12.5 * scale, ink);
-        words.FontWeight = FontWeights.SemiBold;
-        if (weather.CompactCondition && code is { } known)
-        {
-            words.Inlines.Clear();
-            words.Inlines.Add(new Run(WeatherText.Condition(known, day) + " "));
-            words.Inlines.Add(new Run(figure));
-        }
-        Add(OnLine(words), 4 * scale);
-        return badge;
-    }
 }

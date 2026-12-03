@@ -11,27 +11,19 @@ namespace BrimDeck;
 internal sealed partial class NoticeCenter
 {
     private WeChatSource? _wechat;
-    private CallWindowWatch? _wechatCalls;
-    // Whether its calls show ("提示来电"); off, the windows are still watched (OnFlash) but nothing is shown.
-    private bool _wechatCallsShown = true;
-
     // What the reading of WeChat's chat list is doing, for the settings page and the notices page; Off while it is not chosen.
     public WeChatState WeChatState => _wechat?.State ?? WeChatState.Off;
     public WeChatGateResult WeChatRefusal => _wechat?.Gate ?? WeChatGateResult.Open;
 
     private void ApplyWeChat(bool read, bool calls = true)
     {
-        _wechatCallsShown = calls;
         string folder = _app.Store.DirectoryPath;
         if (read)
         {
             _wechat ??= new WeChatSource(_dispatcher, folder, input => { if (_enabled && !_disposed) Receive(WithIcon(input)); },
                 key => { if (!_disposed) Hub.SourceRemoved(key); }, () => { if (!_disposed) Changed?.Invoke(); });
-            _wechatCalls ??= new CallWindowWatch(CallWindowWatch.WeChat, input => { if (_enabled && !_disposed && _wechatCallsShown) Receive(WithIcon(input)); },
-                key => { if (!_disposed) Hub.SourceRemoved(key); });
             return;
         }
-        _wechatCalls?.Dispose(); _wechatCalls = null;
         if (_wechat is { } source) { _wechat = null; source.Dispose(); Changed?.Invoke(); }
         // A BrimDeck that ended without putting WeChat's byte back left a record of it; it is put back now.
         else if (!_wechatChecked) _ = Task.Run(() => { try { WeChatGate.Restore(folder); } catch (Exception ex) { Log(ex); } });
@@ -44,9 +36,8 @@ internal sealed partial class NoticeCenter
     private void OnFlash(NoticeInput input)
     {
         if (!_enabled || _disposed) return;
-        if (input.AppKey == WeChatRows.AppKey && (_wechatCalls is { Ringing: true } || _wechat is { } source && source.Flashed(input))) return;
+        if (input.AppKey == WeChatRows.AppKey && _wechat is { } source && source.Flashed(input)) return;
         if (input.AppKey == DingTalkStore.AppKey && DingTalkCovers()) return;
-        if (input.AppKey == FeishuBanners.AppKey && (_feishuCalls is { Ringing: true } || _feishu is { } feishu && feishu.Flashed(input))) return;
         Receive(WithIcon(input));
     }
 

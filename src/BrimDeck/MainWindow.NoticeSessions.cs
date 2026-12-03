@@ -32,19 +32,20 @@ public partial class MainWindow
     // The session whose turns the list shows in place of the notices, and the turn in the focus (0: the newest).
     private string? _turnsOf;
     private int _turnShown;
-    private bool _sessionsSubscribed;
+    private BrimDeck.DesktopContracts.IAgentSessions? _sessionsSubscribed;
 
     private void SubscribeSessions()
     {
-        if (_sessionsSubscribed || _app.Agents is null) return;
-        _sessionsSubscribed = true;
-        _app.Agents.Changed += NoticesChanged;
+        if (ReferenceEquals(_sessionsSubscribed, _app.Agents)) return;
+        if (_sessionsSubscribed is { } old) old.Changed -= NoticesChanged;
+        _sessionsSubscribed = _app.Agents;
+        if (_sessionsSubscribed is { } next) next.Changed += NoticesChanged;
     }
 
     private void UnsubscribeSessions()
     {
-        if (_sessionsSubscribed && _app.Agents is not null) _app.Agents.Changed -= NoticesChanged;
-        _sessionsSubscribed = false;
+        if (_sessionsSubscribed is { } previous) previous.Changed -= NoticesChanged;
+        _sessionsSubscribed = null;
         _sessionNotices.Clear();
         _sessionPlaces.Clear();
     }

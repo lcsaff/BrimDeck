@@ -17,6 +17,7 @@ static class StorageTests
     public static void Run(Action<string, bool> check)
     {
         Grouping(check);
+        DriveActivity(check);
         Exclusions(check);
         Lines(check);
         Figures(check);
@@ -24,6 +25,33 @@ static class StorageTests
         Missing(check);
         Strip(check);
         Colors(check);
+    }
+
+    private static void DriveActivity(Action<string, bool> check)
+    {
+        var counters = DiskActivities.FromCounters([("0 C: D:", 75), ("1 E:", 130), ("_Total", 25), ("2", double.NaN)],
+            [("0 C: D:", 200), ("1 E:", -40)], [("0 C: D:", 120), ("1 E:", 60)]);
+        check("Storage activity: parse each physical disk and bound counters to valid rates and busy shares",
+            counters.Count == 2 && counters[0] == new DiskActivity(.25, 200, 120) && counters[1] == new DiskActivity(0, 0, 60));
+        var drives = DiskActivities.With(Storage.Group([(Volume("C:", 100, 30), 0), (Volume("D:", 120, 50), 0),
+            (Volume("E:", 150, 60), 1), (Volume("F:", 50, 40), null)], Disks), counters);
+        check("Storage activity: a split drive owns one rate and a spanned volume has none",
+            drives[0].Activity == counters[0] && drives[1].Activity == counters[1] && drives[2].Activity is null);
+        var rows = Storage.PhysicalRows(drives, 1);
+        check("Storage activity: the folded expanded row groups physical drives and adds their rates once",
+            rows is [{ Label: "C: D: +2", Activity: { Busy: .25, ReadBytesPerSecond: 200, WriteBytesPerSecond: 180 }, Others: true }]);
+        var snapshot = MonitorSnapshot.Empty(2, "fixture") with { Storage = drives };
+        var readings = CompactMonitor.Normalize([new CompactReading { Item = CompactMonitorItems.Storage, Gauge = DriveGauge.Activity,
+            Figures = [CompactFigures.Speed, CompactFigures.Usage], Sources = ["C:", "D:", "E:"] }]);
+        var admission = new StripAdmission();
+        admission.Update(snapshot, readings, SensorStates.Unknown with { Storage = SensorState.Found, DiskActivity = SensorState.Found });
+        check("Storage activity: the compact strip groups split letters and shows each physical rate once",
+            admission.Letters(readings[0]).SequenceEqual(["C:", "D:", "E:"]) && admission.DriveOf("D:") == 0 &&
+            admission.Shows(CompactMonitorItems.Storage, "C:" + StripAdmission.Rates) &&
+            !admission.Shows(CompactMonitorItems.Storage, "D:" + StripAdmission.Rates));
+        var old = CompactMonitor.Normalize([new CompactReading { Item = CompactMonitorItems.Storage, Figures = [CompactFigures.Temperature], ShowValue = false }])[0];
+        check("Storage activity: old drive settings preserve letters and migrate to a space box and read/write figures",
+            old.Gauge == DriveGauge.Space && old.ShowValue && CompactFigures.Of(old).SequenceEqual([CompactFigures.Speed]));
     }
 
     private static void Grouping(Action<string, bool> check)
@@ -190,10 +218,10 @@ static class StorageTests
         var readings = CompactMonitor.Normalize(defaults.CompactReadings);
         readings.Single(r => r.Item == Storage_).Sources = ["D:"];
         CompactMonitor.Apply(readings, CompactMonitorMode.Full);
-        check("Compact drive: Full shows it with both figures and keeps its letters", (CompactMonitor.Shown(readings) & Storage_) != 0 && CompactMonitor.Preset(readings) == CompactMonitorMode.Full
-            && readings.Single(r => r.Item == Storage_) is { Figures: [CompactFigures.Usage, CompactFigures.Temperature], Sources: ["D:"] });
+        check("Compact drive: Full shows its read/write figures and keeps its letters", (CompactMonitor.Shown(readings) & Storage_) != 0 && CompactMonitor.Preset(readings) == CompactMonitorMode.Full
+            && readings.Single(r => r.Item == Storage_) is { Figures: [CompactFigures.Speed], ShowValue: true, Sources: ["D:"] });
         readings.Single(r => r.Item == Storage_).Figures = [CompactFigures.Usage];
-        check("Compact drive: without its temperature, Full no longer matches", CompactMonitor.Preset(readings) is null);
+        check("Compact drive: displaying the share instead of read/write is a custom preset", CompactMonitor.Preset(readings) is null);
         CompactMonitor.Apply(readings, CompactMonitorMode.Brief);
         check("Compact drive: Brief hides it", !readings.Single(r => r.Item == Storage_).Visible);
         var width = CompactMonitor.Widths(CompactMonitor.Rings, 12, _ => 30, 14, 20, 50, 40);

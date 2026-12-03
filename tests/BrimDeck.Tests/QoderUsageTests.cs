@@ -49,7 +49,7 @@ static class QoderUsageTests
             ProviderCatalog.IsBuiltIn(ProviderId.Qoder) && ProviderCatalog.IsBuiltIn(ProviderId.QoderCn) && ProviderCatalog.IsUsageSource(ProviderId.Qoder) && ProviderCatalog.IsUsageSource(ProviderId.QoderCn) &&
             ProviderCatalog.Key(ProviderId.Qoder) == "qoder" && ProviderCatalog.Key(ProviderId.QoderCn) == "qoder-cn" && (int)ProviderId.Qoder == 31 && (int)ProviderId.QoderCn == 32 &&
             ProviderCatalog.Name(ProviderId.Qoder) == "Qoder" && ProviderCatalog.Name(ProviderId.QoderCn) == "Qoder CN" && !ProviderCatalog.BuiltIns.Contains(ProviderId.Qoder) &&
-            PanelThemes.AppKey(ProviderId.QoderCn) == "qoder" && PanelThemes.AppKeys.Contains("qoder") &&
+            ProviderAppearance.AppKey(ProviderId.QoderCn) == "qoder" && PanelThemes.AppKeys.Contains("qoder") &&
             JsonSerializer.Deserialize<DeckSettings>(JsonSerializer.Serialize(new DeckSettings { Apps = [new AppEntry { QuotaSource = ProviderId.QoderCn }] }))!.Apps.Single().QuotaSource == ProviderId.QoderCn);
     }
 

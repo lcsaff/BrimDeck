@@ -428,10 +428,10 @@ internal static class MusicTests
             && CompactMusicLayout.RequiredWidth(1, false, false, 33, 0, 0, true) == 18 + 8 + 33 && CompactMusicLayout.RequiredWidth(1, true, true, 0, 0, 0, false) == 20 + 8 + 18);
         // The cover switched off (DeckSettings.MusicCompactCover): the lyric and the equalizer keep the media's place in the row.
         check("Media without the cover has no cover region, and the lyric keeps the clock from standing alone",
-            CompactMusicLayout.Calculate(200, 1, true, 0, true, 33, 0, true, CompactMusicLayout.DefaultBars, showCover: false) is { CoverWidth: 0, EqualizerWidth: 26, ClockWidth: 41, ClockAlone: false, TextWidth: 200 - 26 - 41 }
-            && CompactMusicLayout.Calculate(200, 1, true, 0, false, 33, 0, false, CompactMusicLayout.DefaultBars, showCover: false) is { CoverWidth: 0, ClockAlone: true }
-            && CompactMusicLayout.NaturalWidth(1, true, 0, true, 0, 0, 0, true, CompactMusicLayout.DefaultBars, cover: false) == CompactMusicLayout.TextSlot + 18 + 8
-            && CompactMusicLayout.RequiredWidth(1, true, true, 0, 0, 0, true, CompactMusicLayout.DefaultBars, cover: false) == 18 + 8 + 18);
+            CompactMusicLayout.Calculate(200, 1, true, 0, true, 33, 0, true, EqualizerOptions.DefaultBars, showCover: false) is { CoverWidth: 0, EqualizerWidth: 26, ClockWidth: 41, ClockAlone: false, TextWidth: 200 - 26 - 41 }
+            && CompactMusicLayout.Calculate(200, 1, true, 0, false, 33, 0, false, EqualizerOptions.DefaultBars, showCover: false) is { CoverWidth: 0, ClockAlone: true }
+            && CompactMusicLayout.NaturalWidth(1, true, 0, true, 0, 0, 0, true, EqualizerOptions.DefaultBars, cover: false) == CompactMusicLayout.TextSlot + 18 + 8
+            && CompactMusicLayout.RequiredWidth(1, true, true, 0, 0, 0, true, EqualizerOptions.DefaultBars, cover: false) == 18 + 8 + 18);
         // The middle text that follows its length (DeckSettings.MusicLyricAutoWidth, MusicTitleAutoWidth): its room is the text's width
         // from the shortest room up, with no longest, and the text never widens the surface past the widest the screen allows unless
         // the fixed slot needs more.
@@ -439,7 +439,7 @@ internal static class MusicTests
             CompactMusicLayout.FollowSlot(100.2, 1) == 102 && CompactMusicLayout.FollowSlot(10, 1) == CompactMusicLayout.FollowSlotMin
             && CompactMusicLayout.FollowSlot(5000, 1) == 5001 && CompactMusicLayout.FollowSlot(5000, 2) == 5001 && CompactMusicLayout.FollowSlot(10, 2) == 2 * CompactMusicLayout.FollowSlotMin
             && CompactMusicLayout.FollowSlot(double.NaN, 1) == CompactMusicLayout.FollowSlotMin && CompactMusicLayout.FollowSlot(-3, 1) == CompactMusicLayout.FollowSlotMin
-            && CompactMusicLayout.NaturalWidth(1, true, 0, true, 0, 0, 0, true, CompactMusicLayout.DefaultBars, textSlot: 102) == 20 + 8 + 102 + 8 + 18
+            && CompactMusicLayout.NaturalWidth(1, true, 0, true, 0, 0, 0, true, EqualizerOptions.DefaultBars, textSlot: 102) == 20 + 8 + 102 + 8 + 18
             && CompactMusicLayout.NaturalWidth(1, true, 0, true, 0, 0, 0, true) == CompactMusicLayout.NaturalWidth(1, true, 0, true, 0, 0, 0, true, textSlot: 0));
         check("Middle text never widens the surface past its limit, and content that needs more keeps its fixed width",
             CompactMusicLayout.FollowWidth(300, 220, 900) == 300 && CompactMusicLayout.FollowWidth(1200, 220, 900) == 900
@@ -573,8 +573,8 @@ internal static class MusicTests
                     string key = string.Join("|", l.RingSize, l.RingGap, l.RingThickness, l.RingEdge, l.CoverSize, l.CoverRadius, l.EqualizerSize, l.EqualizerHeight,
                         l.EqualizerBar, l.ClockFace, l.TextFont, l.TextHeight, l.TextEdge, l.RowHeight);
                     if (raw) { firstRaw ??= key; fixedSizes &= key == firstRaw; } else { first ??= key; fixedSizes &= key == first; }
-                    fixedSizes &= l.RingSize == Math.Max(16, CompactMusicLayout.Whole(16 * l.Scale)) && l.RingGap == CompactMusicLayout.Whole(8 * l.Scale)
-                        && l.CoverSize == Math.Max(1, CompactMusicLayout.Whole(20 * l.Scale)) && l.EqualizerSize == Math.Max(1, CompactMusicLayout.Whole(18 * l.Scale));
+                    fixedSizes &= l.RingSize == Math.Max(16, CompactGeometry.Whole(16 * l.Scale)) && l.RingGap == CompactGeometry.Whole(8 * l.Scale)
+                        && l.CoverSize == Math.Max(1, CompactGeometry.Whole(20 * l.Scale)) && l.EqualizerSize == Math.Max(1, CompactGeometry.Whole(18 * l.Scale));
                     // A region narrower than one ring cuts it; the ring keeps its size.
                     if (l.VisibleRings == 0 && l.RingWidth > 0 && l.RingWidth < l.RingSize) regionsMove = true;
                 }

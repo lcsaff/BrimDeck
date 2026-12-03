@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using BrimDeck.Core;
+using BrimDeck.DesktopContracts;
 using BrimDeck.Core.Agenda;
 using BrimDeck.Core.Notices;
 
@@ -15,7 +16,8 @@ namespace BrimDeck;
 // "查看" on a notices page brings this panel's planner to the item (App.Agenda.Reveal).
 public partial class MainWindow
 {
-    private PlannerPage? _agenda;
+    private IPlannerPage? _agenda;
+    private IAgendaData? _agendaBound;
     private bool _agendaQueued;
     private AgendaReveal? _agendaReveal;
     private Func<DateTime>? _agendaClock;
@@ -29,13 +31,32 @@ public partial class MainWindow
         set { _agendaClock = value; if (_agenda is not null) _agenda.Clock = value ?? (() => DateTime.Now); }
     }
 
-    internal AgendaCenter AgendaData => _app.Agenda;
+    private void RebindAgenda()
+    {
+        if (ReferenceEquals(_agendaBound, _app.Agenda)) return;
+        UnsubscribeAgenda();
+        if (_agendaBound is { } former)
+        {
+            former.Changed -= AgendaChanged;
+            former.Changed -= AgendaStripChanged;
+            former.RevealRequested -= AgendaRevealRequested;
+        }
+        _agendaBound = _app.Agenda;
+        ReleaseAgenda();
+        _agendaStripClock?.Stop();
+        if (_agendaBound is { } current)
+        {
+            current.Changed += AgendaChanged;
+            current.Changed += AgendaStripChanged;
+            current.RevealRequested += AgendaRevealRequested;
+            if (_expanded && CurrentPage == DeckPage.Notices) SubscribeAgenda();
+        }
+        else CloseNoticeForm();
+    }
 
     private void InitializeAgenda()
     {
-        if (_app.Agenda is not { } agenda) return;
-        agenda.Changed += AgendaChanged;
-        agenda.RevealRequested += AgendaRevealRequested;
+        RebindAgenda();
         if (_app.Notices?.Icons is { } icons) icons.Loaded += AgendaIconLoaded;
         // A press elsewhere on the panel lets go of a box of the page (PlannerPage.PressedAt); going to another window keeps what
         // was typed.
@@ -52,7 +73,13 @@ public partial class MainWindow
         Deactivated += (_, _) => _agenda?.Flush();
         Closed += (_, _) =>
         {
-            agenda.Changed -= AgendaChanged; agenda.RevealRequested -= AgendaRevealRequested;
+            if (_agendaBound is { } bound)
+            {
+                bound.Changed -= AgendaChanged;
+                bound.Changed -= AgendaStripChanged;
+                bound.RevealRequested -= AgendaRevealRequested;
+            }
+            _agendaBound = null;
             if (_app.Notices?.Icons is { } loaded) loaded.Loaded -= AgendaIconLoaded;
             _agenda?.Closed();
         };
@@ -61,7 +88,7 @@ public partial class MainWindow
     // RenderUsage on the planner page.
     private void RenderAgendaPage()
     {
-        if (_app.Agenda is null) return;
+        if (_app.Agenda is not { } agenda || _app.PlannerPlugin is not { } planner) return;
         RefreshStatus();
         ShowPageContent(DeckPage.Agenda);
         ModelToolbar.Visibility = Visibility.Collapsed; ApplicationPages.Visibility = Visibility.Collapsed; ClockLabel.Visibility = Visibility.Visible;
@@ -71,14 +98,15 @@ public partial class MainWindow
         AgendaContent.Margin = new Thickness(_header.ContentSide, 0, _header.ContentSide, AgendaBottom);
         if (_agenda is null)
         {
-            _agenda = new PlannerPage(this) { Clock = _agendaClock ?? (() => DateTime.Now) };
+            _agenda = planner.CreatePage(new AgendaViewHost(_app, Look, Settings, this));
+            _agenda.Clock = _agendaClock ?? (() => DateTime.Now);
             AgendaContent.Children.Clear();
-            AgendaContent.Children.Add(_agenda);
+            AgendaContent.Children.Add(_agenda.Element);
         }
         var reveal = _agendaReveal;
         _agendaReveal = null;
-        if (reveal is null && _expanded && !_preview && _app.Agenda.PendingReveal is { } pending && (pending.From is null || ReferenceEquals(pending.From, this)))
-            reveal = _app.Agenda.TakeReveal();
+        if (reveal is null && _expanded && !_preview && _app.Agenda?.PendingReveal is { } pending && (pending.From is null || ReferenceEquals(pending.From, this)))
+            reveal = _app.Agenda?.TakeReveal();
         _agenda.Render(width, width - 2 * _header.ContentSide, height - _header.Row - AgendaBottom);
         if (reveal is not null) _agenda.Reveal(reveal);
     }
@@ -100,8 +128,8 @@ public partial class MainWindow
     private void AgendaRevealRequested(AgendaReveal reveal)
     {
         if (!_expanded || _preview || reveal.From is not null && !ReferenceEquals(reveal.From, this) || !DeckPages.Shown(Settings, DeckPage.Agenda)) return;
-        if (!ReferenceEquals(_app.Agenda.PendingReveal, reveal)) return;
-        _app.Agenda.TakeReveal();
+        if (!ReferenceEquals(_app.Agenda?.PendingReveal, reveal)) return;
+        _app.Agenda?.TakeReveal();
         _agendaReveal = reveal;
         if (CurrentPage != DeckPage.Agenda) SelectPage(DeckPage.Agenda);
         else RenderAgendaPage();
@@ -118,11 +146,11 @@ public partial class MainWindow
             case AgendaReminders.OpenAction:
                 center.Hub.MarkViewed(notice.Id);
                 center.Withdraw(notice.Id);
-                if (_app.Agenda.RevealFor(notice, this) is not { } reveal || !DeckPages.Shown(Settings, DeckPage.Agenda)) { OpenNoticesPage(byKey: false, focus: notice.Id); return true; }
+                if (_app.Agenda?.RevealFor(notice, this) is not { } reveal || !DeckPages.Shown(Settings, DeckPage.Agenda)) { OpenNoticesPage(byKey: false, focus: notice.Id); return true; }
                 OpenPlanner(reveal);
                 return true;
             case AgendaReminders.SnoozeAction:
-                return _app.Agenda.Snooze(notice, delay ?? AgendaCenter.SnoozeDelay, at);
+                return _app.Agenda is { } planner && planner.Snooze(notice, delay ?? planner.SnoozeDelay, at);
             default: return false;
         }
     }
@@ -130,9 +158,9 @@ public partial class MainWindow
     // Opens the panel on the planner page at what reveal names; an open panel switches to it.
     private void OpenPlanner(AgendaReveal reveal)
     {
-        if (_expanded) { _app.Agenda.Reveal(reveal.Day, reveal.View, reveal.ItemId, this); return; }
+        if (_expanded) { _app.Agenda?.Reveal(reveal.Day, reveal.View, reveal.ItemId, this); return; }
         // Taken by the page as the opening draws it (RenderAgendaPage).
-        _app.Agenda.Reveal(reveal.Day, reveal.View, reveal.ItemId, this);
+        _app.Agenda?.Reveal(reveal.Day, reveal.View, reveal.ItemId, this);
         SelectPage(DeckPage.Agenda, remember: false);
         _keepPageOnOpen = true;
         try { OpenFromHotkey(byKey: false); } finally { _keepPageOnOpen = false; }
@@ -159,6 +187,7 @@ public partial class MainWindow
     {
         _agenda?.Closed();
         _agenda = null;
+        AgendaContent.Children.Clear();
         _agendaIcons.Clear();
     }
 

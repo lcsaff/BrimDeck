@@ -9,6 +9,8 @@ static class TrafficTotalTests
 
     public static void Run(Action<string, bool> check)
     {
+        check("traffic period calculation ships in the monitor package",
+            typeof(TrafficPeriods).Assembly.GetName().Name == "BrimDeck.Monitor.Model");
         Periods(check);
         Setting(check);
         Format(check);

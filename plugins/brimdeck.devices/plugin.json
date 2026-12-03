@@ -1,0 +1,22 @@
+{
+  "id": "brimdeck.devices",
+  "name": "设备电量",
+  "nameEn": "Devices",
+  "version": "1.0.0",
+  "settingsAliases": {"legacy:12":"brimdeck.devices.settings"},
+  "dataPaths": ["device-reads.json","device-probe.json","device-battery-pace.json"],
+  "minHostVersion": "1.4.0",
+  "maxHostVersion": "1.4.0",
+  "entryAssembly": "BrimDeck.Devices.dll",
+  "entryType": "BrimDeck.DevicesPlugin.DevicesPlugin",
+  "contributionIds": [
+    "brimdeck.devices.page",
+    "brimdeck.devices.compact",
+    "brimdeck.devices.settings",
+    "brimdeck.devices.sample"
+  ],
+  "dependencies": [],
+  "privateFiles": ["BrimDeck.ReadingColors.dll", "BrimDeck.Devices.Model.dll",
+    "runtimes/win/lib/net10.0/System.IO.Ports.dll"
+  ]
+}

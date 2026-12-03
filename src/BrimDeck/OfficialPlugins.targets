@@ -1,0 +1,23 @@
+<Project>
+  <PropertyGroup>
+    <OfficialPluginsRoot Condition="'$(OfficialPluginsRoot)' == ''">$(MSBuildThisFileDirectory)..\..\plugins</OfficialPluginsRoot>
+    <_OfficialBuildScript>$(MSBuildThisFileDirectory)..\..\scripts\Build-OfficialPackages.ps1</_OfficialBuildScript>
+  </PropertyGroup>
+  <!-- Prepare once per real project. WPF's temporary project consumes the resources of the real build. -->
+  <Target Name="PrepareOfficialPackages" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true' and !$(MSBuildProjectName.EndsWith('_wpftmp'))">
+    <PropertyGroup>
+      <_OfficialStage>$([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)OfficialPackages', '$(MSBuildProjectDirectory)'))</_OfficialStage>
+    </PropertyGroup>
+    <Exec Condition="'$(OfficialCatalogFile)' == ''" Command="powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(_OfficialBuildScript)&quot; -ProjectsRoot &quot;$(OfficialPluginsRoot)&quot; -Stage &quot;$(_OfficialStage)&quot; -Configuration &quot;$(Configuration)&quot; -DotNetPath &quot;$(DOTNET_HOST_PATH)&quot;" />
+    <ReadLinesFromFile Condition="'$(OfficialCatalogFile)' == ''" File="$(_OfficialStage)/files.lst">
+      <Output TaskParameter="Lines" ItemName="_OfficialRelativePath" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <EmbeddedResource Condition="'$(OfficialCatalogFile)' != ''" Include="$(OfficialCatalogFile)" LogicalName="BrimDeck.OfficialPlugins.json" />
+      <EmbeddedResource Condition="'$(OfficialCatalogFile)' == ''" Include="$(_OfficialStage)/official.json" LogicalName="BrimDeck.OfficialPlugins.json" />
+      <!-- A consuming project may already contain newer files from another configuration.
+           The payload must always match the catalog embedded in this particular host. -->
+      <Content Include="@(_OfficialRelativePath->'$(_OfficialStage)/%(Identity)')" TargetPath="%(_OfficialRelativePath.Identity)" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+    </ItemGroup>
+  </Target>
+</Project>

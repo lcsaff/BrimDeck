@@ -23,15 +23,15 @@ static class OpenCodeUsageTests
         check("OpenCode is an automatic quota and statistics source keyed opencode",
             ProviderCatalog.IsBuiltIn(ProviderId.OpenCode) && ProviderCatalog.IsUsageSource(ProviderId.OpenCode) && ProviderCatalog.Key(ProviderId.OpenCode) == "opencode" &&
             ProviderCatalog.Name(ProviderId.OpenCode) == "OpenCode" && (int)ProviderId.OpenCode == 17 &&
-            PanelThemes.AppKey(ProviderId.OpenCode) == "opencode" && PanelThemes.AppKeys.Contains("opencode"));
+            ProviderAppearance.AppKey(ProviderId.OpenCode) == "opencode" && PanelThemes.AppKeys.Contains("opencode"));
         check("OpenCode Go is entered by hand, saved as opencode-go, and shares the color of sources entered by hand",
             !ProviderCatalog.IsBuiltIn(ProviderId.OpenCodeGo) && !ProviderCatalog.IsUsageSource(ProviderId.OpenCodeGo) && !ProviderCatalog.NeedsSite(ProviderId.OpenCodeGo) &&
             ProviderCatalog.Key(ProviderId.OpenCodeGo) == "opencode-go" && (int)ProviderId.OpenCodeGo == 18 &&
-            AppPresets.ThemeColor(ProviderId.OpenCodeGo) == AppPresets.ManualColor && PanelThemes.AppKey(ProviderId.OpenCodeGo) == "manual" &&
+            ProviderAppearance.ThemeColor(ProviderId.OpenCodeGo) == ProviderAppearance.ManualColor && ProviderAppearance.AppKey(ProviderId.OpenCodeGo) == "manual" &&
             JsonSerializer.Deserialize<DeckSettings>(JsonSerializer.Serialize(new DeckSettings { Apps = [new AppEntry { QuotaSource = ProviderId.OpenCodeGo }] }))!.Apps.Single().QuotaSource == ProviderId.OpenCodeGo);
 
         check("OpenCode defaults to a gray that stays apart from Cursor's in every built-in theme",
-            AppPresets.ThemeColor(ProviderId.OpenCode) == "#8E8E93" &&
+            ProviderAppearance.ThemeColor(ProviderId.OpenCode) == "#8E8E93" &&
             PanelThemes.BuiltIns.SelectMany(theme => theme.File.Night is null ? [PanelThemes.Resolve(theme)] : new[] { PanelThemes.Resolve(theme), PanelThemes.Resolve(theme, true) })
                 .All(palette => palette.Apps["opencode"] is var gray && Math.Max(Math.Abs(gray.R - gray.G), Math.Max(Math.Abs(gray.G - gray.B), Math.Abs(gray.R - gray.B))) <= 24 &&
                     ThemeColor.Contrast(gray, palette.Apps["cursor"]) >= 1.75));

@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -76,19 +76,18 @@ public partial class MainWindow
     // (motion-review F10, GlyphGrowth).
     private (MediaCommand Id, long At)? _musicPointerClick;
     private MusicEqualizer? _musicEqualizer, _compactEqualizer;
-    private readonly double[] _flowLevels = new double[CompactMusicLayout.MaximumBars];
+    private readonly double[] _flowLevels = new double[EqualizerOptions.MaximumBars];
     private MusicMarquee? _compactMarquee;
     // The collapsed title that has scrolled its laps (MusicMarquee.Laps): a row built again for it keeps it resting, until the
     // text changes or the pointer comes over the island.
     private string? _compactTitleRested;
-    private ClockFace? _compactClock;
     private QuotaCarousel? _quotaCarousel;
     private TimeSpan _quotaElapsed;
     // The readings' carousel while they are wider than their region, and its place in the cycle across rebuilds.
     private ReadingsCarousel? _stripCarousel;
     private TimeSpan _stripElapsed;
     // The page on screen: the chosen one while it is shown, otherwise the one DeckPages falls back to.
-    internal DeckPage CurrentPage => DeckPages.Resolve(Settings, _page);
+    internal DeckPage CurrentPage => _registeredPage is null ? DeckPages.Resolve(Settings, _page) : RegisteredPage;
     internal bool IsMusicPage => CurrentPage == DeckPage.Music;
     internal bool IsMonitorPage => CurrentPage == DeckPage.Monitor;
     internal bool IsUsagePage => CurrentPage == DeckPage.Usage;
@@ -102,9 +101,18 @@ public partial class MainWindow
         _musicTick = new(Dispatcher, TickMusic) { Interval = TimeSpan.FromMilliseconds(33) };
         IsVisibleChanged += (_, _) => UpdateMusicTimer();
         _app.MediaChanged += MediaChanged;
-        _app.Lyrics.AppleLyricsWritten += LocalLyricsWritten; _app.Lyrics.KugouLyricsWritten += LocalLyricsWritten;
+        BindMusicLyrics(_app.Lyrics);
         DisplayPower.Changed += DisplayPowerChanged;
     }
+    private LyricsService? _subscribedLyrics;
+    internal void BindMusicLyrics(LyricsService? next)
+    {
+        if (ReferenceEquals(_subscribedLyrics, next)) return;
+        if (_subscribedLyrics is { } old) { old.AppleLyricsWritten -= LocalLyricsWritten; old.KugouLyricsWritten -= LocalLyricsWritten; }
+        _lyricsRequest?.Cancel(); _subscribedLyrics = next;
+        if (next != null) { next.AppleLyricsWritten += LocalLyricsWritten; next.KugouLyricsWritten += LocalLyricsWritten; }
+    }
+
     private void StartMusic()
     {
         _musicStarted = true;
@@ -115,10 +123,11 @@ public partial class MainWindow
     private void ApplyMusicSettings()
     {
         if (!Settings.MusicPage) CloseSourceMenu();
-        _page = CurrentPage;
+        RestoreRegisteredPage();
+        if (_registeredPage is null) _page = CurrentPage;
         if (!Settings.UsagePage || !IsUsagePage) _details = false;
         if (_musicStarted) _app.StartMedia();
-        if (!Settings.MediaWanted) { _mediaTrack = null; _mediaCover = null; _mediaTracks = []; _seekPreview.Observe(null, DateTimeOffset.UtcNow); }
+        if (!Settings.MediaWanted || !_app.HasContribution("brimdeck.music.compact")) { _mediaTrack = null; _mediaCover = null; _mediaTracks = []; _seekPreview.Observe(null, DateTimeOffset.UtcNow); }
         UpdateLyrics();
         SyncMusicWash();
     }
@@ -143,7 +152,9 @@ public partial class MainWindow
             ?? (DeckPages.Shown(Settings, DeckPage.Notices) && (PointerOnNotices() || PointerOnAgents()) ? DeckPage.Notices : (DeckPage?)null)
             ?? (agendaView is not null ? DeckPage.Agenda : (DeckPage?)null) ?? DeckPages.Opening(Settings.DefaultPage) ?? _page;
         if (wanted == DeckPage.Agenda && agendaView is { } view) OpenAgendaFromStrip(view);
-        if (wanted != _page && DeckPages.Shown(Settings, wanted)) SelectPage(wanted, remember: _hotkeyPage is not null);
+        if (_registeredOpening) return;
+        if (_hotkeyPage is null && hover is null && TryOpenConfiguredRegistration()) return;
+        if (wanted != CurrentPage && DeckPages.Shown(Settings, wanted)) SelectPage(wanted, remember: _hotkeyPage is not null);
         // The clipboard page builds nothing while the panel is closed (RenderShelf), the page switch just above included: it is
         // built now, as the panel opens on it.
         // A file changed while it was closed builds it again too (ShelfRowsCurrent).
@@ -161,7 +172,7 @@ public partial class MainWindow
             // Start before resizing: the shrinking surface can immediately fire MouseLeave.
             _hover.Stop(); _leave.Stop(); _pageSwitchHold.Stop(); _pageSwitchHold.Start();
         }
-        if (remember) { Settings.LastPage = page; _app.PanelSettingsEdited(this); _app.PageChosen(this, page); }
+        if (remember) { Settings.ContributionLayout[nameof(Settings.LastPage)] = ContributionIds.Pages[page]; Settings.LastPage = page; _app.PanelSettingsEdited(this); _app.PageChosen(this, page); }
         bool animate = changed && _expanded && !_preview && Animates;
         var before = CurrentPage;
         var from = PageContent(before);
@@ -171,6 +182,7 @@ public partial class MainWindow
         // fresh set and the viewed marks changed what the page shows, and the whole page was built a second time at background
         // priority in the middle of the switch, which stalled it. Marked now, the change arrives while another page still shows.
         if (page == DeckPage.Notices && changed && _expanded) NoticesPageShown();
+        _registeredPage = null;
         ShowPage(page, animatePage: changed && _expanded && !_preview);
         bool back = Settings.PageOrder.IndexOf(page) < Settings.PageOrder.IndexOf(before);
         _handover.Send(picture, place, PageContent(page), back ? Handover.Back : Handover.Forward);
@@ -181,11 +193,12 @@ public partial class MainWindow
     internal void FollowPage(DeckPage page) { if (CurrentPage != page) SelectPage(page, remember: false); }
     private void ShowPageContent(DeckPage selected)
     {
+        PluginPageContent.Visibility = selected == RegisteredPage ? Visibility.Visible : Visibility.Collapsed;
         foreach (var page in DeckPages.Order)
             PageContent(page).Visibility = page == selected ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private FrameworkElement PageContent(DeckPage page) => page switch { DeckPage.Music => MusicContent, DeckPage.Monitor => MonitorContent, DeckPage.Clipboard => ShelfContent, DeckPage.Weather => WeatherContent, DeckPage.Devices => DevicesContent, DeckPage.Notices => NoticesContent, DeckPage.Agenda => AgendaContent, _ => UsageContent };
+    private FrameworkElement PageContent(DeckPage page) => page switch { RegisteredPage => PluginPageContent, DeckPage.Music => MusicContent, DeckPage.Monitor => MonitorContent, DeckPage.Clipboard => ShelfContent, DeckPage.Weather => WeatherContent, DeckPage.Devices => DevicesContent, DeckPage.Notices => NoticesContent, DeckPage.Agenda => AgendaContent, _ => UsageContent };
     private void ShowPage(DeckPage page, bool animatePage)
     {
         // The music page keeps what it built while another page shows (RenderMusic's key), so switching back does not build it again.
@@ -200,13 +213,13 @@ public partial class MainWindow
     {
         if (Settings.MouseWheel == MouseWheelAction.None || !_expanded || _preview || _detailPopup is not null || ToolbarMenuOpen) return;
         if (Settings.MouseWheel == MouseWheelAction.Volume) { WheelVolume(e.Delta); e.Handled = true; return; }
-        var shown = DeckPages.Visible(Settings);
+        var shown = VisiblePageIds();
         if (shown.Count < 2) return;
-        int at = shown.ToList().IndexOf(CurrentPage);
+        int at = shown.IndexOf(CurrentPageId);
         if (at < 0) return;
         int next = e.Delta > 0 ? at - 1 : at + 1;
         if (next < 0 || next >= shown.Count) return;
-        SelectPage(shown[next]);
+        SelectPageId(shown[next]);
         e.Handled = true;
     }
     // A precision touchpad sends parts of a notch; they add up until a whole notch (120) presses the volume key once.
@@ -364,7 +377,7 @@ public partial class MainWindow
     }
     // The expanded page and the compact text choose lyrics independently; either one is enough to look them up.
     private bool CompactLyrics => (Settings.ShowsMusic(Settings.Style) || Settings.IslandFromIndicator is { } island && Settings.ShowsMusic(island)) && Settings.MusicText == CompactMusicText.Lyrics;
-    private bool NeedsLyrics => Settings.MusicPage && Settings.LyricsEnabled || CompactLyrics;
+    private bool NeedsLyrics => _app.Lyrics != null && (Settings.MusicPage && Settings.LyricsEnabled || CompactLyrics);
     // While the song is paused the collapsed title or lyric, the cover, or both give way (DeckSettings.MusicPausedHide); the state
     // change builds the row again.
     private bool PausedHides(PausedMusicHide part) => _mediaTrack?.State == MediaState.Paused && (Settings.MusicPausedHide == part || Settings.MusicPausedHide == PausedMusicHide.Both);
@@ -399,7 +412,8 @@ public partial class MainWindow
         for (int attempt = 0; ; attempt++)
         {
             Lyrics lyrics;
-            try { lyrics = await _app.Lyrics.FindAsync(requested, true, request.Token); }
+            if (_subscribedLyrics is not { } service) return;
+            try { lyrics = await service.FindAsync(requested, true, request.Token); }
             catch (OperationCanceledException) { return; }
             catch (Exception)
             {
@@ -630,7 +644,7 @@ public partial class MainWindow
         var layout = MusicLayout.Calculate(w, h, lyricsArea, timeline, message.Length > 0, logMode || appleEntry || kugouEntry, transport: !showSmtcHint,
             lyricsExpected: Settings.LyricsEnabled);
         var c = layout.Metrics;
-        ApplyPageHeader(PanelHeader.Music(c));
+        ApplyPageHeader(MusicMetrics.Header(c));
         bool animate = Animates;
         // In the column layout the lyrics, or a message, take a column of their own right of the titles; with neither the titles
         // have the width.
@@ -1399,20 +1413,23 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
     // opens the panel, so the collapsed title is not seen while the pointer is on it.)
     private void ReplayCompactTitle() { _compactTitleRested = null; _compactMarquee?.Replay(); }
 
+    internal FrameworkElement? CreateClockView(double scale, DateTime? previewTime = null) =>
+        ClockViews.Create(_app.Plugins, Settings, Look, CoverColor, scale, previewTime);
+
     private void RenderCompactMusic()
     {
         // The collapsed shape gives the row's width in DIPs and the height scale; every size below follows from them.
         var shape = Collapsed; _compactRendered = shape;
-        double scale = CompactMusicLayout.SafeScale(shape.Scale);
+        double scale = CompactGeometry.SafeScale(shape.Scale);
         double contentWidth = CompactContentWidth(shape);
         bool media = Settings.ShowsMusic(EffectiveStyle) && _mediaTrack is { State: not MediaState.Stopped };
         bool showCover = Settings.MusicCompactCover && !PausedHides(PausedMusicHide.Cover), hideText = PausedHides(PausedMusicHide.Text);
         bool equalizer = CompactEqualizerShown;
         string text = media && !hideText ? CompactMusicLine(_mediaTrack!) : "";
-        var apps = Settings.ShowsSummary(EffectiveStyle) ? Settings.EnabledApps : [];
-        var steadyItems = Settings.ShowsSummary(EffectiveStyle) ? QuotaRings(Settings.EnabledApps) : [];
+        var apps = _app.HasContribution("brimdeck.usage.compact") && Settings.ShowsSummary(EffectiveStyle) ? Settings.EnabledApps : [];
+        var steadyItems = QuotaRings(apps);
         // The clock keeps its own width; shown alone, it is centred.
-        var clock = Settings.ShowsClock(EffectiveStyle) ? new ClockFace(Settings.ClockStyle, Settings.Clock24Hour, Settings.ClockSeconds, ClockFace.Palette(Settings, CoverColor, Look), DateTime.Now, scale, Look, ClockDate.Of(Settings)) : null;
+        var clock = Settings.ShowsClock(EffectiveStyle) ? CreateClockView(scale) : null;
         // The file transfer's count keeps one width, as the clock does; with both, they are counted as one fixed part with a gap between.
         var transfer = TransferBadge(scale);
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
@@ -1428,9 +1445,12 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         // The planner's part (today's event, to-dos and note), a fixed part as well (MainWindow.CompactAgenda.cs).
         var agenda = CompactAgenda(scale);
         double agendaWidth = agenda?.Width ?? 0;
-        double transferWidth = transfer?.Width ?? 0, fixedFace = FixedFace(scale, clock?.ReservedWidth ?? 0, transferWidth, devicesWidth, weatherWidth, noticesWidth, agendaWidth);
+        double transferWidth = transfer?.Width ?? 0;
+        var extraParts = CreateRegisteredParts(scale);
+        double FaceWidth(double notice, double planner) => FixedFace(scale, [clock?.Width ?? 0, transferWidth, devicesWidth, weatherWidth, notice, planner, .. extraParts.Select(part => part.Width)]);
+        double fixedFace = FaceWidth(noticesWidth, agendaWidth);
         // The system readings ask for the width of everything chosen, on whole device pixels; the whole ones that fit their region show.
-        var strip = Settings.ShowsMonitor(EffectiveStyle) ? new MonitorStrip(Settings.CompactReadings, MonitorThemeColors.Strip(Settings, Look), scale,
+        var strip = Settings.ShowsMonitor(EffectiveStyle) ? new MonitorStrip(Settings.CompactReadings, new StripColors(MonitorThemeColors.For(Settings, Look)), scale,
             !(media && showCover) && !equalizer && apps.Count == 0 && text.Length == 0 && clock is null && transfer is null && devices is null && weather is null && notices is null && agenda is null, _stripPresence, dpi, _stripUnavailable = _stripAdmission.Hidden, _stripAdmission, coreDisplay: Settings.CoreDisplay, free: Settings.MonitorShowFree, matrixColumns: Settings.CoreMatrixColumns,
                 coreCount: _app.Monitor?.Latest?.Cpu.OrDefault?.Cores.Count ?? 0) : null;
         _stripLayout = _stripAdmission.Layout;
@@ -1447,7 +1467,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
             // width less what everything else needs and the gap the part brings.
             if (agenda is not null && Need() > given + .5)
             {
-                double Face(double width) => FixedFace(scale, clock?.ReservedWidth ?? 0, transferWidth, devicesWidth, weatherWidth, noticesWidth, width);
+                double Face(double width) => FaceWidth(noticesWidth, width);
                 fixedFace = Face(0);
                 double without = Need();
                 fixedFace = Face(1);
@@ -1460,7 +1480,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
             {
                 notices = CompactAttention(scale, level);
                 noticesWidth = notices?.Width ?? 0;
-                fixedFace = FixedFace(scale, clock?.ReservedWidth ?? 0, transferWidth, devicesWidth, weatherWidth, noticesWidth, agendaWidth);
+                fixedFace = FaceWidth(noticesWidth, agendaWidth);
             }
         }
         var layout = CompactMusicLayout.Calculate(contentWidth, scale, media, apps.Count, text.Length > 0, fixedFace, strip?.PreferredWidth ?? 0, equalizer, Settings.EqualizerBars, showCover, ringDiameter);
@@ -1486,7 +1506,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
             steadyRings > 0 ? CompactMusicLayout.RingSizeFor(ringDiameter, scale) : 0, CompactSpacing.Minimum(readingWidths, strip?.Gap ?? 0), equalizer, Settings.EqualizerBars, showCover);
         if (double.IsNaN(_compactWanted) || Math.Abs(wanted - _compactWanted) > .5 || Math.Abs(required - _compactRequired) > .5)
         { _compactWanted = wanted; _compactRequired = required; Dispatcher.BeginInvoke(DispatcherPriority.Background, FitCompactToContent); }
-        double row = layout.RowHeight, unit = CompactMusicLayout.Gap(scale);
+        double row = layout.RowHeight, unit = CompactGeometry.Gap(scale);
         var grid = new Grid { Width = SnapDown(contentWidth, dpi), Height = row };
         // Each part shows whole or not at all. The title wants the share the layout gives it, which follows the row's width and
         // never the text: the row is not built again for a new lyric line, so a width taken from one line would stay with the
@@ -1498,16 +1518,16 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         bool hasFixed = fixedFace > 0 && layout.ClockWidth >= fixedFace - .001;
         bool hasClock = clock is not null && hasFixed, hasTransfer = transfer is not null && hasFixed, hasDevices = devices is not null && hasFixed, hasNotices = notices is not null && hasFixed, hasAgenda = agenda is not null && hasFixed, hasText = layout.TextWidth > 0 && text.Length > 0;
         double titleWanted = hasText ? layout.TextWidth : 0;
-        double shortest = CompactMusicLayout.Whole(CompactMusicLayout.MinimumText * scale);
+        double shortest = CompactGeometry.Whole(CompactMusicLayout.MinimumText * scale);
         // The title's first room: the room its text asked for when it follows its length, else TitleMax.
-        double titleFirst = textSlot > 0 ? textSlot : CompactMusicLayout.Whole(CompactSpacing.TitleMax * scale);
+        double titleFirst = textSlot > 0 ? textSlot : CompactGeometry.Whole(CompactSpacing.TitleMax * scale);
         double titleShare = hasText ? Math.Min(titleWanted, Math.Max(shortest, titleFirst)) : 0;
         double titleFloor = hasText ? Math.Min(shortest, titleWanted) : 0;
         var ringWidths = apps.Select(_ => layout.RingSize).ToList();
         bool hasRings = ringWidths.Count > 0, hasReadings = readingWidths.Count > 0;
         bool hasWeather = hasFixed && weather is not null;
-        int parts = (hasWeather ? 1 : 0) + (hasCover ? 1 : 0) + (hasEqualizer ? 1 : 0) + (hasClock ? 1 : 0) + (hasTransfer ? 1 : 0) + (hasDevices ? 1 : 0) + (hasNotices ? 1 : 0) + (hasAgenda ? 1 : 0) + (hasText ? 1 : 0) + (hasRings ? 1 : 0) + (hasReadings ? 1 : 0);
-        double others = (hasWeather ? weatherWidth : 0) + (hasCover ? layout.CoverSize : 0) + (hasEqualizer ? layout.EqualizerSize : 0) + (hasClock ? clock!.ReservedWidth : 0) + (hasTransfer ? transferWidth : 0) + (hasDevices ? devicesWidth : 0) + (hasNotices ? noticesWidth : 0) + (hasAgenda ? agendaWidth : 0) + Math.Max(0, parts - 1) * unit;
+        int parts = (hasFixed ? extraParts.Count : 0) + (hasWeather ? 1 : 0) + (hasCover ? 1 : 0) + (hasEqualizer ? 1 : 0) + (hasClock ? 1 : 0) + (hasTransfer ? 1 : 0) + (hasDevices ? 1 : 0) + (hasNotices ? 1 : 0) + (hasAgenda ? 1 : 0) + (hasText ? 1 : 0) + (hasRings ? 1 : 0) + (hasReadings ? 1 : 0);
+        double others = (hasFixed ? extraParts.Sum(part => part.Width) : 0) + (hasWeather ? weatherWidth : 0) + (hasCover ? layout.CoverSize : 0) + (hasEqualizer ? layout.EqualizerSize : 0) + (hasClock ? clock!.Width : 0) + (hasTransfer ? transferWidth : 0) + (hasDevices ? devicesWidth : 0) + (hasNotices ? noticesWidth : 0) + (hasAgenda ? agendaWidth : 0) + Math.Max(0, parts - 1) * unit;
         double pool = SnapDown(contentWidth, dpi) - others - titleShare;
         // Too short for both narrowest windows, the title gives way down to its shortest.
         double needed = CompactSpacing.Minimum(ringWidths, layout.RingGap) + CompactSpacing.Minimum(readingWidths, strip?.Gap ?? 0);
@@ -1540,11 +1560,17 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
             else if (part == CompactPart.Music && hasText) shown.Add((part, new(0)));
             else if (part == CompactPart.Monitor && readings.Window > 0) shown.Add((part, new(readings.Window)));
             else if (part == CompactPart.Equalizer && hasEqualizer) shown.Add((part, new(layout.EqualizerSize)));
-            else if (part == CompactPart.Clock && hasClock) shown.Add((part, new(clock!.ReservedWidth)));
+            else if (part == CompactPart.Clock && hasClock) shown.Add((part, new(clock!.Width)));
             else if (part == CompactPart.Transfer && hasTransfer) shown.Add((part, new(transferWidth)));
             else if (part == CompactPart.Devices && hasDevices) shown.Add((part, new(devicesWidth)));
             else if (part == CompactPart.Notices && hasNotices) shown.Add((part, new(noticesWidth)));
             else if (part == CompactPart.Agenda && hasAgenda) shown.Add((part, new(agendaWidth)));
+        }
+        if (hasFixed && extraParts.Count > 0)
+        {
+            shown.AddRange(extraParts.Select(part => ((object)part, new CompactSpacing.Part(part.Width))));
+            var ids = CompactIds(extraParts);
+            shown = shown.OrderBy(entry => CompactIndex(ids, entry.Part)).ToList();
         }
         int title = shown.FindIndex(entry => entry.Part is CompactPart.Music);
         // One gap between every two parts; what is left widens them evenly and then centres the row.
@@ -1556,6 +1582,8 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
             FrameworkElement element;
             switch (shown[i].Part)
             {
+                case RegisteredPart extra:
+                    element = CompactRegion(extra.View, room, extra.Width, extra.Height, row, RegionAnchor.Left, dpi); break;
                 case CompactPart.Weather:
                     element = CompactRegion(weather!, room, weatherWidth, weather!.Height, row, RegionAnchor.Left, dpi); break;
                 case "cover":
@@ -1565,7 +1593,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
                     _compactEqualizer = new MusicEqualizer { Bars = Settings.EqualizerBars, Width = layout.EqualizerSize, Height = layout.EqualizerHeight, BarWidth = layout.EqualizerBar, Color = EqualizerColor, OnRowLine = true };
                     element = CompactRegion(_compactEqualizer, room, layout.EqualizerSize, layout.EqualizerHeight, row, RegionAnchor.Left, dpi); break;
                 case CompactPart.Clock:
-                    element = CompactRegion(clock!, room, clock!.ReservedWidth, clock.Height, row, RegionAnchor.Left, dpi, top: CompactLine.TopOfCentred(row, clock.Height, dpi)); _compactClock = clock; break;
+                    element = CompactRegion(clock!, room, clock!.Width, clock.Height, row, RegionAnchor.Left, dpi, top: CompactLine.TopOfCentred(row, clock.Height, dpi)); break;
                 case CompactPart.Transfer:
                     element = CompactRegion(transfer!, room, transferWidth, transfer!.Height, row, RegionAnchor.Left, dpi); break;
                 case CompactPart.Devices:
@@ -1647,7 +1675,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         // The display name (AppEntry.Name: the name the user gave the application, else the source's own), so a renamed application's letter follows.
         // A reading of the previous run (UsageLastSeen) shows dimmed, and its tip says when it was read.
         bool stale = snapshot.LastSeenAt is not null;
-        return (ring.Shares, Look.QuotaTheme(entry), entry.Name + " · " + ring.Detail + (snapshot.LastSeenAt is { } seen ? " · " + UsageLastSeen.Label(seen, DateTimeOffset.Now) : ""), CompactMusicLayout.RingLetterFor(Settings.QuotaRingLetters, entry.Name), stale);
+        return (ring.Shares, Look.QuotaTheme(entry), entry.Name + " · " + ring.Detail + (snapshot.LastSeenAt is { } seen ? " · " + UsageLastSeen.Label(seen, DateTimeOffset.Now) : ""), CompactGeometry.RingLetterFor(Settings.QuotaRingLetters, entry.Name), stale);
     }).ToArray();
     // The collapsed equalizer and the music page's share one color.
     private Brush EqualizerColor => MusicColor(Settings.EqualizerColor, Settings.EqualizerCustomColor, "equalizer");
@@ -1664,13 +1692,13 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         return ClockColors.Shown(chosen, Look.HighContrast) switch
         {
             ClockColor.Cover => text ? Readable(((SolidColorBrush)_musicAccent).Color) : _musicAccent,
-            ClockColor.Custom => Readable(ClockFace.Parse(custom)),
-            var preset when ClockColors.Swatches.Contains(preset) => Readable(ClockFace.Preset(preset, Look)),
+            ClockColor.Custom => Readable(SwatchBrushes.Parse(custom)),
+            var preset when ClockColors.Swatches.Contains(preset) => Readable(SwatchBrushes.Preset(preset, Look)),
             _ => UI.Brush(Look.Hex(theme))
         };
     }
     // The collapsed bars: while a song is playing, or at all times when chosen (EqualizerAlways — then system sound while idle).
-    private bool CompactEqualizerShown => Settings.ShowsEqualizer(EffectiveStyle) && (Settings.EqualizerAlways || MusicAudioActive);
+    private bool CompactEqualizerShown => _app.HasContribution("brimdeck.music.equalizer") && Settings.ShowsEqualizer(EffectiveStyle) && (Settings.EqualizerAlways || MusicAudioActive);
     private bool TitleGliding => !_expanded && _compactEqualizer is not null && _compactMarquee?.IsGliding == true;
     private void MusicGliding(bool gliding) => UpdateMusicTimer();
     // A display frame while the collapsed title glides (Motion): the bars move once at least a timer's interval has passed,
@@ -1754,5 +1782,5 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         if (!_expanded) { if (flowing) _compactEqualizer?.Show(bandLevels, compactPlaying); else _compactEqualizer?.Tick(peak, compactPlaying, seconds); }
         if ((now - _positionTick).TotalMilliseconds >= 250) { _positionTick = now; UpdateMusicPosition(); }
     }
-    private void DisposeMusic() { CloseSourceMenu(); _musicTick.Stop(); _lyricsRequest?.Cancel(); _app.MediaChanged -= MediaChanged; _app.Lyrics.AppleLyricsWritten -= LocalLyricsWritten; _app.Lyrics.KugouLyricsWritten -= LocalLyricsWritten; DisplayPower.Changed -= DisplayPowerChanged; _app.PresentMedia(this, false, false); }
+    private void DisposeMusic() { CloseSourceMenu(); _musicTick.Stop(); _lyricsRequest?.Cancel(); _app.MediaChanged -= MediaChanged; BindMusicLyrics(null); DisplayPower.Changed -= DisplayPowerChanged; _app.PresentMedia(this, false, false); }
 }

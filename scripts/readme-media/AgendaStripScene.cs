@@ -16,12 +16,10 @@ internal sealed partial class Renderer
     {
         const double scale = 3;
         Program.SetProperty(app, "Exiting", true);
-        var folder = Path.Combine(Path.GetTempPath(), "BrimDeck.AgendaStripScene." + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
-        var center = Activator.CreateInstance(Type.GetType("BrimDeck.AgendaCenter, BrimDeck")!, Program.Any, null, [folder, Dispatcher.CurrentDispatcher], null)!;
-        Program.SetProperty(app, "Agenda", center);
+        var center = Program.GetProperty(app, "Agenda")!;
         for (int i = 0; i < 200 && Program.GetProperty(center, "ReadState") is null; i++) await Task.Delay(20);
         var book = (AgendaBook)Program.GetProperty(center, "Book")!;
+        book.Load(new AgendaData());
         var day = new DateTime(2026, 11, 22);
         var now = day.AddHours(15).AddMinutes(10);
         Program.SetProperty(_deck, "AgendaClock", (Func<DateTime>)(() => now));

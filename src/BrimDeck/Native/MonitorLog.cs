@@ -12,6 +12,7 @@ internal static class MonitorLog
     private const long Limit = 1_048_576;
     private static readonly FailureNotes Notes = new(() => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency, Deliver);
     // Where the lines go instead of the log file (the tests).
+    public static string? DataDirectory { get; set; }
     public static Action<string>? Sink { get; set; }
 
     public static void Note(string source, Exception error)
@@ -38,7 +39,7 @@ internal static class MonitorLog
     {
         lock (Gate)
         {
-            var log = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BrimDeck", "monitor.log");
+            var log = Path.Combine(DataDirectory ?? AppDataDirectory.Path, "monitor.log");
             Directory.CreateDirectory(Path.GetDirectoryName(log)!);
             if (File.Exists(log) && new FileInfo(log).Length > Limit) File.Delete(log);
             File.AppendAllText(log, $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}] {ApplicationVersion.Current}{Environment.NewLine}{line}{Environment.NewLine}{Environment.NewLine}");

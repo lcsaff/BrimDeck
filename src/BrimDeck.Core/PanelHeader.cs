@@ -33,7 +33,6 @@ public sealed record PanelHeader(double Row, double Height, double Side, double 
             inset - GearInset, height >= 32 ? 24 : 20);
     }
 
-    public static PanelHeader Music(MusicMetrics metrics) => For(metrics.Toolbar + metrics.Top, metrics.Side);
 
     public static double ToolbarFor(double panelHeight) => panelHeight < 150 ? 28 : panelHeight >= 290 ? 40 : 36;
     public static PanelHeader ForPanel(double height) => For(ToolbarFor(height), height < 170 ? 14 : 20);

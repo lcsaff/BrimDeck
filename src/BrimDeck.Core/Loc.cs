@@ -19,6 +19,14 @@ public static class Loc
     public static string T(string chinese, string english) => IsEnglish ? english : chinese;
     // An English count with its noun: "1 item", "2 items".
     public static string Count(long count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
+    public static string Duration(TimeSpan time)
+    {
+        int minutes = (int)Math.Round(time.TotalMinutes);
+        if (minutes < 1) return Loc.T("不到 1 分钟", "under a minute");
+        if (minutes < 60) return Loc.T($"{minutes} 分钟", $"{minutes} min");
+        int hours = minutes / 60, rest = minutes % 60;
+        return rest == 0 ? Loc.T($"{hours} 小时", $"{hours} h") : Loc.T($"{hours} 小时 {rest} 分", $"{hours} h {rest} min");
+    }
     // Chinese text built around a name that may be Chinese or Latin ("请先在 {name} 中登录"): the spaces kept beside a Latin name are
     // dropped where they fall between two Chinese characters.
     public static string Joined(string chinese) => CjkSpace.Replace(chinese, "");

@@ -30,6 +30,8 @@ public sealed partial class SettingsWindow
         intro.TextWrapping = TextWrapping.Wrap; intro.Margin = new Thickness(0, 0, 0, 24);
         _content.Children.Add(intro);
 
+        if (_app.Agenda?.CanNotify != true)
+            _content.Children.Add(TextLine(Loc.T("启用通知插件和动态通知后可接收日程提醒。", "Enable the notifications plugin and dynamic notices to receive event reminders."), 12, TextSecondary));
         AgendaStripSection();
 
         SectionTitle(Loc.T("月历", "Month"));
@@ -117,7 +119,8 @@ public sealed partial class SettingsWindow
             return;
         }
         var look = PanelTheme.Main;
-        var part = AgendaStripView.Row(content, shown, now, S.AgendaStripEventForm, S.AgendaStripTodoForm, 0, 0, 1, VisualTreeHelper.GetDpi(this).DpiScaleX, look).Element;
+        if (_app.PlannerPlugin is not { } planner) return;
+        var part = planner.Row(content, shown, now, S.AgendaStripEventForm, S.AgendaStripTodoForm, 0, 0, 1, VisualTreeHelper.GetDpi(this).DpiScaleX, look).Element;
         part.VerticalAlignment = VerticalAlignment.Center;
         preview.Child = new Border
         {
@@ -165,7 +168,7 @@ public sealed partial class SettingsWindow
     // agenda.json: where it is, and copies of it out and in. Without the planner's data (the README renderer) the buttons are off.
     private void AgendaDataSection()
     {
-        AgendaCenter? agenda = _app.Agenda;
+        BrimDeck.DesktopContracts.IAgendaData? agenda = _app.Agenda;
         Button Action(string text, Action action) { var button = ActionButton(text, action); button.Style = (Style)FindResource("SettingsOutlineButton"); button.IsEnabled = agenda is not null; return button; }
         SectionTitle(Loc.T("数据", "Data"));
         var open = Action(Loc.T("打开文件夹", "Open folder"), () =>

@@ -13,7 +13,7 @@ public partial class MainWindow
     private List<FileShareTarget> FileShareTargets(IReadOnlyList<TransferFile> files)
     {
         List<FileShareTarget> targets = [];
-        if (_app.ClipboardSync.Connected(false))
+        if (_app.ClipboardSync?.Connected(false) == true)
         {
             var paths = files.Select(file => file.Path).Where(File.Exists).ToArray();
             if (paths.Length > 0)
@@ -25,8 +25,8 @@ public partial class MainWindow
                         ShowShelfNotice(Loc.T("请先关闭当前的文件发送窗口", "Close the current file transfer first"));
                         return;
                     }
-                    if (!_app.ClipboardSync.Connected(false)) return;
-                    var dialog = new WeTypeShareWindow(Settings.Theme, _app.ClipboardSync, paths, _app.Lifetime.Token);
+                    if (_app.ClipboardSync?.Connected(false) != true) return;
+                    var dialog = new WeTypeShareWindow(Settings.Theme, _app.ClipboardSync, paths, _app.ClipboardSync.Lifetime);
                     _weTypeShare = dialog;
                     dialog.Owner = this;
                     dialog.Closed += (_, _) => _weTypeShare = null;

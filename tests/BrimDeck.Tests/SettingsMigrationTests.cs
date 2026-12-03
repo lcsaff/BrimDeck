@@ -4,6 +4,7 @@ internal static class SettingsMigrationTests
 {
     public static void Run(string root, Action<string, bool> check)
     {
+        PluginSettingsMigrationTests.Run(root, check);
         var v010 = new Version(0, 1, 0);
         check("application versions compare by major, minor and patch", ApplicationVersion.Parse("0.2.0+abc") == new Version(0, 2, 0)
             && ApplicationVersion.Parse("0.2.0-beta") == new Version(0, 2, 0) && ApplicationVersion.Parse("") == new Version(0, 0, 0)
@@ -45,8 +46,8 @@ internal static class SettingsMigrationTests
             {"AppVersion":"1.3.3","ClockStyle":1,"ThemeChoices":{"dark":{"ClockStyle":1},"light":{"ClockStyle":5}},
              "Profiles":[{"Name":"work","Values":{"ClockStyle":1}},{"Name":"home","Values":{"ClockStyle":3}}]}
             """, new Version(1, 3, 3), out _);
-        var workValues = twoLine.Profiles.Single(profile => profile.Name == "work").Values!;
-        var homeValues = twoLine.Profiles.Single(profile => profile.Name == "home").Values!;
+        var workValues = PluginSettings.Read(twoLine, "brimdeck.clock", twoLine.Profiles.Single(profile => profile.Name == "work").Id);
+        var homeValues = PluginSettings.Read(twoLine, "brimdeck.clock", twoLine.Profiles.Single(profile => profile.Name == "home").Id);
         check("the two-line clock becomes the minimal clock with the date below it", twoLine.ClockStyle == ClockStyle.Minimal && twoLine.ClockDate
             && twoLine.ClockDatePosition == ClockDatePosition.Below && twoLine.ClockDateFormat == ClockDateFormat.MonthDaySlash && twoLine.ClockWeekday == ClockWeekday.After
             && twoLine.ThemeChoices["dark"].ClockStyle == ClockStyle.Minimal && twoLine.ThemeChoices["light"].ClockStyle == ClockStyle.Neon
@@ -110,5 +111,17 @@ internal static class SettingsMigrationTests
         file = SettingsMigrations.Parse(File.ReadAllText(Path.Combine(many, "settings.json")));
         check("at most five earlier versions are kept", file["Snapshots"] is System.Text.Json.Nodes.JsonObject kept && kept.Count == 5
             && kept.ContainsKey("0.7.0") && kept.ContainsKey("0.3.0") && !kept.ContainsKey("0.2.0"));
+
+        var previews = Path.Combine(root, "version-previews");
+        var earlier = new SettingsStore(previews, "1.4.0-alpha.1");
+        var earlierSettings = earlier.Load();
+        earlierSettings.Width = 620;
+        earlier.Save(earlierSettings);
+        var later = new SettingsStore(previews, "1.4.0-alpha.2");
+        var laterSettings = later.Load();
+        laterSettings.Width = 750;
+        later.Save(laterSettings);
+        check("rolling back between prereleases restores the exact earlier settings", earlier.Load().Width == 620 &&
+            later.Load().Width == 750);
     }
 }

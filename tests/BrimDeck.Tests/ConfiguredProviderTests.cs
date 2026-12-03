@@ -27,7 +27,7 @@ internal static class ConfiguredProviderTests
         check("Quota source identifiers migrate existing numeric settings", JsonSerializer.Serialize(legacy).Contains("\"QuotaSource\":\"claude\"") && legacy.Apps[0].UsageSource == ProviderId.Codex && legacy.Apps[0].Name == "原名");
         var blank = new AppEntry { QuotaSource = ProviderId.Custom, Script = " " }; blank.Normalize();
         var written = new AppEntry { QuotaSource = ProviderId.Custom, Script = "function fetchUsage() {}" }; written.Normalize();
-        check("Empty custom rows receive the template while written scripts are kept", blank.Script == ProviderScripts.Example && written.Script == "function fetchUsage() {}");
+        check("Empty custom rows receive the template while written scripts are kept", ProviderScripts.ForEntry(blank) == ProviderScripts.Example && ProviderScripts.ForEntry(written) == "function fetchUsage() {}");
         check("Gateway address normalization preserves deployment paths", ProviderCatalog.NormalizeSite(" https://example.test/deploy/v1/// ") == "https://example.test/deploy");
         var now = DateTimeOffset.Parse("2026-09-20T12:00:00Z");
         var entry = new AppEntry { QuotaSource = ProviderId.NewApi, Site = "https://example.test/deploy", SecretRevision = Guid.NewGuid() };
@@ -151,7 +151,7 @@ internal static class ConfiguredProviderTests
         var kimiSaved = JsonSerializer.Deserialize<DeckSettings>(JsonSerializer.Serialize(new DeckSettings { Apps = [new AppEntry { QuotaSource = ProviderId.KimiApi }] }))!;
         check("Kimi Code API is saved as kimi-api and shares the color of sources entered by hand",
             ProviderCatalog.Key(ProviderId.KimiApi) == "kimi-api" && kimiSaved.Apps.Single().QuotaSource == ProviderId.KimiApi &&
-            AppPresets.ThemeColor(ProviderId.KimiApi) == AppPresets.ManualColor && PanelThemes.AppKey(ProviderId.KimiApi) == "manual");
+            ProviderAppearance.ThemeColor(ProviderId.KimiApi) == ProviderAppearance.ManualColor && ProviderAppearance.AppKey(ProviderId.KimiApi) == "manual");
         entry.QuotaSource = ProviderId.KimiApi;
         var hosts = new List<string>();
         HttpResponseMessage Rejected() => new(HttpStatusCode.Unauthorized) { Content = new StringContent("""{"error":"unauthorized"}""") };
@@ -192,7 +192,7 @@ internal static class ConfiguredProviderTests
             ProviderCatalog.Name(ProviderId.KimiPlatform) == "Kimi 开放平台" && ProviderCatalog.Group(ProviderId.KimiPlatform) == "手动填写" &&
             ProviderCatalog.Key(ProviderId.KimiPlatform) == "kimi-platform" && (int)ProviderId.KimiPlatform == 30 && !ProviderCatalog.NeedsSite(ProviderId.KimiPlatform) &&
             !ProviderCatalog.IsUsageSource(ProviderId.KimiPlatform) && ProviderCatalog.HasAccountBalance(ProviderId.KimiPlatform) &&
-            AppPresets.ThemeColor(ProviderId.KimiPlatform) == AppPresets.ManualColor && PanelThemes.AppKey(ProviderId.KimiPlatform) == "manual" &&
+            ProviderAppearance.ThemeColor(ProviderId.KimiPlatform) == ProviderAppearance.ManualColor && ProviderAppearance.AppKey(ProviderId.KimiPlatform) == "manual" &&
             JsonSerializer.Deserialize<DeckSettings>(JsonSerializer.Serialize(new DeckSettings { Apps = [new AppEntry { QuotaSource = ProviderId.KimiPlatform }] }))!.Apps.Single().QuotaSource == ProviderId.KimiPlatform);
         entry.QuotaSource = ProviderId.KimiPlatform;
         const string platformBalance = """{"code":0,"data":{"available_balance":49.58894,"voucher_balance":46.58893,"cash_balance":3.00001},"scode":"0x0","status":true}""";
@@ -251,7 +251,7 @@ internal static class ConfiguredProviderTests
         check("OpenRouter is entered by hand after Command Code API and before New API, sharing the manual color",
             manual.IndexOf(ProviderId.OpenRouter) == manual.IndexOf(ProviderId.CommandCodeApi) + 1 && ProviderCatalog.Name(ProviderId.OpenRouter) == "OpenRouter" &&
             ProviderCatalog.Key(ProviderId.OpenRouter) == "openrouter" && (int)ProviderId.OpenRouter == 19 && !ProviderCatalog.NeedsSite(ProviderId.OpenRouter) &&
-            !ProviderCatalog.IsUsageSource(ProviderId.OpenRouter) && AppPresets.ThemeColor(ProviderId.OpenRouter) == AppPresets.ManualColor && PanelThemes.AppKey(ProviderId.OpenRouter) == "manual");
+            !ProviderCatalog.IsUsageSource(ProviderId.OpenRouter) && ProviderAppearance.ThemeColor(ProviderId.OpenRouter) == ProviderAppearance.ManualColor && ProviderAppearance.AppKey(ProviderId.OpenRouter) == "manual");
         string routerKey = """{"data":{"limit":null,"limit_reset":null,"limit_remaining":null,"effective_budget":null,"usage":82.47,"usage_daily":1.5,"usage_weekly":3,"usage_monthly":12.25}}""";
         string routerCredits = """{"data":{"total_credits":95,"total_usage":82.47}}""";
         HttpResponseMessage RouterReply(HttpRequestMessage request) => request.RequestUri!.AbsoluteUri switch

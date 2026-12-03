@@ -1,3 +1,4 @@
+using BrimDeck.DesktopContracts;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
@@ -198,7 +199,7 @@ public sealed partial class SettingsWindow
             {
                 // A town whose county was not among the places found: its county's position and city come first.
                 Searching(true);
-                try { ready = await PlaceFinder.Shared.ResolveAsync(place, stop); }
+                try { ready = WeatherData.Provider is { } weather ? await weather.ResolveAsync(place, stop) : null; }
                 catch (OperationCanceledException) { return; }
                 finally { if (!stop.IsCancellationRequested) Searching(false); }
                 if (ready is null) { Message(Loc.T("暂时无法添加这个地点", "This place cannot be added for now")); return; }
@@ -263,7 +264,7 @@ public sealed partial class SettingsWindow
             {
                 // Once typing stops for 400 ms; new words cancel what is still on its way.
                 await Task.Delay(400, token);
-                var answer = await PlaceFinder.Shared.SearchAsync(words, token);
+                var answer = WeatherData.Provider is { } weather ? await weather.SearchAsync(words, token) : PlaceAnswer.Failed;
                 if (token.IsCancellationRequested) return;
                 Show(answer);
             }

@@ -13,7 +13,7 @@ namespace BrimDeck;
 // the settings window and anything not on a panel; a panel's code asks its own look.
 internal static class PanelTheme
 {
-    public static string Folder { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BrimDeck", "themes");
+    public static string Folder => Path.Combine(AppDataDirectory.Path, "themes");
     // Every look's Generation is drawn from this one count, so a cache keyed on a generation never mistakes one look for another.
     // Declared before Main, which takes the first.
     private static int _generations;
@@ -101,13 +101,6 @@ internal static class PanelTheme
     public static Color ColorOf(string key) => Main.ColorOf(key);
     public static string Readable(string color, double minimum = PanelThemes.GraphicContrast) => Main.Readable(color, minimum);
     public static Color Readable(Color color, double minimum = PanelThemes.GraphicContrast) => Main.Readable(color, minimum);
-    public static string AppTheme(AppEntry entry) => Main.AppTheme(entry);
-    public static string AppWarning(AppEntry entry) => Main.AppWarning(entry);
-    public static string AppCritical(AppEntry entry) => Main.AppCritical(entry);
-    public static string QuotaTheme(AppEntry entry) => Main.QuotaTheme(entry);
-    public static string QuotaColor(AppEntry entry, double usedPercent) => Main.QuotaColor(entry, usedPercent);
-    public static string DefaultAppColor(ProviderId id) => Main.DefaultAppColor(id);
-    public static string AppDefault(ProviderId id) => Main.AppDefault(id);
     public static string WarningDefault => Main.WarningDefault;
     public static string CriticalDefault => Main.CriticalDefault;
     public static void Dress(IslandBorder island, PanelPalette? palette = null, double dpiScale = 1) => Main.Dress(island, palette, dpiScale);
@@ -125,7 +118,7 @@ internal static class PanelTheme
 
 // A panel theme as one profile's settings draw it: the palette, its day or night look, high contrast and the see-through surface.
 // Generation counts the changes, so panels can tell that what they built is out of date.
-internal sealed class PanelLook
+internal sealed class PanelLook : BrimDeck.DesktopContracts.IPanelPalette
 {
     // The look a panel's elements draw with, inherited down its window's tree (MainWindow sets it); elements outside a panel take the main look.
     public static readonly DependencyProperty LookProperty = DependencyProperty.RegisterAttached("Look", typeof(PanelLook), typeof(PanelLook),
@@ -170,8 +163,6 @@ internal sealed class PanelLook
     private string? _chosen;
     // Every token's text form and the default app colors as drawn, made once per theme: they are read hundreds of times per render.
     private Dictionary<string, string> _hex;
-    private readonly Dictionary<ProviderId, string> _appColors = [];
-    private string? _warningColor, _criticalColor;
     // Colors chosen outside the theme, as drawn on it. Every new cover color adds an entry, so a resident app empties them now and then.
     private readonly Dictionary<(string, double), string> _readable = [];
     private readonly Dictionary<(Color, double), Color> _readableColors = [];
@@ -211,7 +202,7 @@ internal sealed class PanelLook
         // Moving into or out of dusk fades as slowly as the night does.
         Changing?.Invoke(Current.Id == palette.Id && Current.Look != palette.Look);
         _signature = signature; Current = palette; Generation = PanelTheme.NextGeneration();
-        _hex = Hexes(palette); _appColors.Clear(); _warningColor = _criticalColor = null;
+        _hex = Hexes(palette);
         _readable.Clear(); _readableColors.Clear();
         _published = null;
         if (IsMain) PublishTo(Application.Current?.Resources); else if (_target is not null) PublishTo(_target);
@@ -319,27 +310,6 @@ internal sealed class PanelLook
         return _readableColors[(color, minimum)] = PanelTheme.ToColor(Current.Readable(new ThemeColor(color.A, color.R, color.G, color.B), minimum));
     }
 
-    // An application column's colors: the color chosen for it, else the theme's default for its source, as the panel draws them.
-    // Under high contrast every application shows the system's colors (PanelThemes.HighContrast), whatever was chosen for it.
-    public string AppTheme(AppEntry entry) => entry.ThemeColor.Length > 0 && !HighContrast ? Readable(entry.ThemeColor) : DefaultAppColor(entry.QuotaSource);
-    // The warning and critical colors also color the quota's number, so a chosen one is held to the text minimum like the
-    // theme's (PanelThemes.LevelContrast).
-    public string AppWarning(AppEntry entry) => entry.WarningColor.Length > 0 && !HighContrast ? Readable(entry.WarningColor, PanelThemes.LevelContrast) : _warningColor ??= Readable(WarningDefault, PanelThemes.LevelContrast);
-    public string AppCritical(AppEntry entry) => entry.CriticalColor.Length > 0 && !HighContrast ? Readable(entry.CriticalColor, PanelThemes.LevelContrast) : _criticalColor ??= Readable(CriticalDefault, PanelThemes.LevelContrast);
-    // A quota's color below the warning level: the off-peak color, when one is chosen, while the row is in one of its off-peak periods.
-    public string QuotaTheme(AppEntry entry) => entry.OffPeakColor.Length > 0 && !HighContrast && entry.IsOffPeak(DateTime.Now) ? Readable(entry.OffPeakColor) : AppTheme(entry);
-    // At the warning and critical levels, an off-peak color chosen for that level replaces the usual one.
-    public string QuotaColor(AppEntry entry, double usedPercent)
-    {
-        if (usedPercent < AppPresets.WarningPercent) return QuotaTheme(entry);
-        bool critical = usedPercent >= AppPresets.CriticalPercent;
-        string offPeak = critical ? entry.OffPeakCriticalColor : entry.OffPeakWarningColor;
-        if (offPeak.Length > 0 && !HighContrast && entry.IsOffPeak(DateTime.Now)) return Readable(offPeak, PanelThemes.LevelContrast);
-        return critical ? AppCritical(entry) : AppWarning(entry);
-    }
-    public string DefaultAppColor(ProviderId id) => _appColors.TryGetValue(id, out var color) ? color : _appColors[id] = Current.AppColor(id).ToString();
-    // The theme's defaults as written, for the settings swatches and the color picker.
-    public string AppDefault(ProviderId id) => Current.AppDefault(id)?.ToString() ?? AppPresets.ThemeColor(id);
     public string WarningDefault => Current.WarningDefault?.ToString() ?? AppPresets.WarningColor;
     public string CriticalDefault => Current.CriticalDefault?.ToString() ?? AppPresets.CriticalColor;
 

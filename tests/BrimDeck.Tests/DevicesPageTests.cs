@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using BrimDeck.Core;
 
 // The devices page: its layout steps, its settings, and the collapsed battery reading's place among the readings.
@@ -48,9 +48,9 @@ static class DevicesPageTests
             DeviceChoices = [new() { Key = "bt:AA", Name = "Mouse", Label = "  ", Color = "#12345G" }, new() { Key = "bt:AA" }, new() { Key = " " },
                 new() { Key = "bt:BB", Label = new string('x', 80), Kind = (DeviceKind)40, ChargeColor = "#00ff00" }] };
         saved.Normalize();
-        check("Devices settings: normalized", saved.DevicesWidth == 1200 && saved.DevicesHeight == 200 && saved.DeviceLowPercent == Devices.DefaultLowPercent
-            && saved.DeviceWarningPercent == Devices.DefaultWarningPercent && saved.DeviceChoices.Count == 2 && saved.DeviceChoices[0] is { Label: null, Color: null }
-            && saved.DeviceChoices[1].Label!.Length == DeviceLists.MaximumLabel && saved.DeviceChoices[1].Kind == DeviceKind.Other && saved.DeviceChoices[1].ChargeColor == "#00FF00");
+        check("Devices settings: normalized", saved.DevicesWidth == 1200 && saved.DevicesHeight == 200 && saved.DeviceLowPercent == DeviceThresholds.DefaultLowPercent
+            && saved.DeviceWarningPercent == DeviceThresholds.DefaultWarningPercent && saved.DeviceChoices.Count == 2 && saved.DeviceChoices[0] is { Label: null, Color: null }
+            && saved.DeviceChoices[1].Label!.Length == DeviceChoice.MaximumLabel && saved.DeviceChoices[1].Kind == DeviceKind.Other && saved.DeviceChoices[1].ChargeColor == "#00FF00");
         var crossed = new DeckSettings { DeviceLowPercent = 30, DeviceWarningPercent = 20 };
         crossed.Normalize();
         check("Devices settings: getting low stays above low", crossed.DeviceWarningPercent == 35);
@@ -73,7 +73,7 @@ static class DevicesPageTests
         // its default place in the page order and the scale and the other settings read as they were.
         var older = SettingsMigrations.Read("""{"AppVersion":"1.2.2","MonitorPage":true,"PanelScale":150,"PageOrder":[2,0,1]}""");
         check("Devices settings: a file from before the page reads with the page's defaults, in its default place",
-            older.DevicesPage && older.DevicesWidth == 460 && older.DevicesHeight == 200 && older.DeviceChoices.Count == 0 && older.DeviceLowPercent == Devices.DefaultLowPercent
+            older.DevicesPage && older.DevicesWidth == 460 && older.DevicesHeight == 200 && older.DeviceChoices.Count == 0 && older.DeviceLowPercent == DeviceThresholds.DefaultLowPercent
             && older.PageOrder.SequenceEqual([DeckPage.Monitor, DeckPage.Usage, DeckPage.Music, DeckPage.Clipboard, DeckPage.Devices, DeckPage.Weather, DeckPage.Notices, DeckPage.Agenda]) && older.PanelScale == 150);
         // 1.3.0: a device switched off was off on the page and in the collapsed row; the battery reading among the system readings
         // becomes the devices' own part where the readings showed it; getting low was ten points above low.

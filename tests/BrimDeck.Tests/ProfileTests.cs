@@ -32,14 +32,14 @@ internal static class ProfileTests
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
 
-        var settings = new DeckSettings();
+        var settings = ThemePreferenceFixture.Install(new DeckSettings());
         settings.Normalize();
         check("Settings without profiles get one current profile, named as the first, holding them",
             settings.Profiles.Count == 1 && settings.Profiles[0].Id == settings.CurrentProfile && settings.Profiles[0].Values is not null
             && settings.Profiles[0].Name == Loc.T("配置 1", "Profile 1"));
         check("The next profile is named after the last number taken", Profiles.NextName(settings) == Loc.T("配置 2", "Profile 2"));
         var values = Profiles.Values(settings);
-        check("A profile holds the panel's own settings", values.ContainsKey(nameof(DeckSettings.Style)) && values.ContainsKey(nameof(DeckSettings.PanelTheme)) && values.ContainsKey(nameof(DeckSettings.UsagePage)));
+        check("A profile holds the panel's own settings", values.ContainsKey(nameof(DeckSettings.Style)) && values.ContainsKey(nameof(DeckSettings.PanelTheme)) && values[nameof(DeckSettings.PluginValues)]?["brimdeck.usage"] is JsonObject);
         check("A profile leaves out what every profile shares",
             !values.ContainsKey(nameof(DeckSettings.Language)) && !values.ContainsKey(nameof(DeckSettings.Apps)) && !values.ContainsKey(nameof(DeckSettings.Profiles))
             && !values.ContainsKey(nameof(DeckSettings.DisplayMonitors)) && !values.ContainsKey(nameof(DeckSettings.HideHotkey)) && !values.ContainsKey(nameof(DeckSettings.KugouFullControl)));
@@ -94,7 +94,7 @@ internal static class ProfileTests
         var returned = Profiles.Switch(Profiles.Switch(working, focus.Id), original);
         check("A change to the profile in use is kept when switching away and back", returned.ClockSeconds == working.ClockSeconds);
         var kept = working.Copy(); Profiles.Keep(kept);
-        check("The profile in use holds the settings in use", Profiles.Find(kept, original)!.Values![nameof(DeckSettings.ClockSeconds)]!.GetValue<bool>() == working.ClockSeconds);
+        check("The profile in use holds the settings in use", Profiles.Find(kept, original)!.Values![nameof(DeckSettings.PluginValues)]!["brimdeck.clock"]![nameof(DeckSettings.ClockSeconds)]!.GetValue<bool>() == working.ClockSeconds);
         check("A new profile from the one in use takes its settings", Profiles.For(Profiles.Switch(Concat(working, "副本", out var copyId), copyId), copyId).ClockSeconds == working.ClockSeconds);
         var blank = working.Copy(); var fresh = Profiles.Blank("空白"); blank.Profiles.Add(fresh); blank.Normalize();
         var blankShown = Profiles.Switch(blank, fresh.Id);

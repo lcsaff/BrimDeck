@@ -30,7 +30,7 @@ public partial class MainWindow
     // which stands right after the switch), and the more button for the rest.
     private void FitPageSwitch()
     {
-        var shown = DeckPages.Visible(Settings).ToList();
+        var shown = VisiblePageIds();
         int direct = shown.Count;
         double width = ContentCanvas.Width, each = SwitchButtonWidth;
         if (double.IsFinite(width) && direct > 0)
@@ -41,26 +41,26 @@ public partial class MainWindow
             each = PageSwitchFit.ButtonWidth(shown.Count, room, SwitchButtonWidth, SwitchNarrowWidth, 2 * PanelHeader.SwitchPadding);
             direct = PageSwitchFit.Direct(shown.Count, room, each, SwitchMoreWidth, 2 * PanelHeader.SwitchPadding);
         }
-        _pagesInMenu = shown.Skip(direct).ToList();
+        _overflowIds = shown.Skip(direct).ToList();
+        _pagesInMenu = _overflowIds.Where(LegacyPages.ContainsKey).Select(id => LegacyPages[id]).ToList();
         bool first = true;
-        foreach (var page in DeckPages.Order)
+        foreach (var (id, button) in LegacyPages.Select(k => (k.Key, PageButton(k.Value))).Concat(_registeredButtons.Select(k => (k.Key, k.Value))))
         {
-            var button = PageButton(page);
-            int at = shown.IndexOf(page);
+            int at = shown.IndexOf(id);
             bool visible = at >= 0 && at < direct;
             button.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             button.Width = each;
-            if (visible) { button.Margin = new Thickness(first ? 0 : 1, 0, 0, 0); first = false; }
+            if (visible) { button.Margin = new Thickness(at == 0 ? 0 : 1, 0, 0, 0); first = false; }
         }
-        PageMoreButton.Visibility = _pagesInMenu.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PageMoreButton.Visibility = _overflowIds.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         PageMoreButton.Margin = new Thickness(first ? 0 : 1, 0, 0, 0);
         UpdateMoreButton();
-        double switchWidth = PageSwitchFit.Width(direct, _pagesInMenu.Count > 0, each, SwitchMoreWidth, 2 * PanelHeader.SwitchPadding);
+        double switchWidth = PageSwitchFit.Width(direct, _overflowIds.Count > 0, each, SwitchMoreWidth, 2 * PanelHeader.SwitchPadding);
         ApplicationPages.Margin = new Thickness(_header.Side + switchWidth + (shown.Count <= 1 ? 4 : PagerGap), 0, 0, 0);
         // The capsule moves when the chosen page's button changes, and also when the same button moves or changes its width: the
         // more button stands one place further left or right when a page leaves or joins the switch (the clock's text or the pager
         // can change the room), and the buttons narrow or widen with the room.
-        var fit = (direct, _pagesInMenu.Count > 0, each);
+        var fit = (direct, _overflowIds.Count > 0, each);
         bool moved = fit != _switchFit;
         _switchFit = fit;
         if (_capsuleOn is { } on && (moved || !ReferenceEquals(on, SwitchButton(CurrentPage)))) PlacePageCapsule();
@@ -83,30 +83,30 @@ public partial class MainWindow
     // has notices not seen yet, unless the button already shows the bell with its own dot.
     private void UpdateMoreButton()
     {
-        bool chosenInside = _pagesInMenu.Contains(CurrentPage);
+        bool chosenInside = _overflowIds.Contains(CurrentPageId);
         PageMoreButton.Foreground = UI.Brush(chosenInside ? Look.Primary : Look.Secondary);
         // Made again only when what it shows changed: this runs several times on every step of a resize.
-        object glyph = chosenInside ? (CurrentPage, ShelfPageIcon.Data, NoticesBadge.Visibility, NoticesBadge.Fill) : "dots";
+        object glyph = chosenInside ? (CurrentPageId, ShelfPageIcon.Data, NoticesBadge.Visibility, NoticesBadge.Fill) : "dots";
         if (!Equals(glyph, _moreGlyphKey))
         {
             _moreGlyphKey = glyph;
-            PageMoreGlyph.Content = chosenInside ? PageGlyph(CurrentPage, PageMoreButton) : MoreDots(PageMoreButton);
+            PageMoreGlyph.Content = chosenInside && _registeredPage is null ? PageGlyph(CurrentPage, PageMoreButton) : MoreDots(PageMoreButton);
         }
         PageMoreBadge.Visibility = _pagesInMenu.Contains(DeckPage.Notices) && CurrentPage != DeckPage.Notices && NoticesBadge.Visibility == Visibility.Visible
             ? Visibility.Visible : Visibility.Collapsed;
-        AutomationProperties.SetName(PageMoreButton, chosenInside ? Loc.T("更多页面：", "More pages: ") + PageTitle(CurrentPage) : Loc.T("更多页面", "More pages"));
+        AutomationProperties.SetName(PageMoreButton, chosenInside ? Loc.T("更多页面：", "More pages: ") + RegisteredTitle(CurrentPageId) : Loc.T("更多页面", "More pages"));
     }
 
     // One row per page in the list, each with its icon and name; the chosen page's row is checked.
     private void PageMore_Click(object sender, RoutedEventArgs e)
     {
         if (_shelfMenu is { IsOpen: true } open && ReferenceEquals(open.PlacementTarget, PageMoreButton)) { CloseMenu(); return; }
-        if (_pagesInMenu.Count == 0) return;
+        if (_overflowIds.Count == 0) return;
         var menu = NewMenu();
-        foreach (var page in _pagesInMenu)
+        foreach (var id in _overflowIds)
         {
-            var glyph = new Viewbox { Width = 14, Height = 14, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, Child = PageGlyph(page, null) };
-            menu.Items.Add(Item(PageTitle(page), () => SelectPage(page), check: page == CurrentPage, glyph: glyph));
+            var glyph = new Viewbox { Width = 14, Height = 14, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, Child = LegacyPages.TryGetValue(id, out var page) ? PageGlyph(page, null) : MoreDots(null) };
+            menu.Items.Add(Item(RegisteredTitle(id), () => SelectPageId(id), check: id == CurrentPageId, glyph: glyph));
         }
         OpenMenu(menu, PageMoreButton);
     }

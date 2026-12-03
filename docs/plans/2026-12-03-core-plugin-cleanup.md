@@ -1,0 +1,112 @@
+# BrimDeck 核心与插件旧代码清理实施计划
+
+> 实施者可用 `executing-plans` 按阶段执行。每一批都从已记录的基线出发，提交可独立构建和回退的改动。
+
+**目标**　在保留现有用户行为、插件热插拔和旧数据可读性的前提下，让每段生产逻辑有一个可识别的维护位置，删除已经失去消费者的旧实现。
+
+**架构选择**　沿用一个 Git 仓库和一个解决方案。宿主管窗口、注册、包生命周期和共用服务；各插件管业务、视图、设置语义和业务数据；确实跨模块使用的接口、数据类型和组件有明确的共享位置。拆分远程仓库和改变发布版本策略属于另外的决策。
+
+**技术范围**　Windows x64、.NET 10、WPF、MSBuild、PowerShell、官方插件包及其桌面验收程序。
+
+## 1. 审计起点
+
+2026-12-03 工作区位于 `codex/official-plugins-plan`，检查时 HEAD 为 `30900738`。下列数字属于当时的工作树。实施前重新采集，以便纳入并行开发的变化。
+
+| 维度 | 核对到的现状 | 清理时的含义 |
+|---|---|---|
+| Git | `src/` 和 `plugins/` 共用仓库根；无 Git 子模块。`git ls-files -- plugins` 为空，`git ls-files --others --exclude-standard -- plugins` 有 781 项。新增的契约和加载器目录也尚未跟踪。 | 单独检出当前 HEAD 无法复现眼前的模块化工作区。第一批要收齐构建输入和必要夹具。 |
+| 构建与发布 | `plugins/official.txt` 列出 13 个包，包有自己的工程、入口和清单；`src/BrimDeck/OfficialPlugins.targets` 把官方目录与配套包纳入宿主构建。 | 分开构建程序集、分包加载，与独立发版是三件事。以官方清单和发布包确认模块，目录名只作线索。 |
+| 桌面源码 | 在 `src/BrimDeck/` 被 `rg --files` 枚举的 334 个 C#/XAML 文件中，146 个进入 Release/x64 宿主的 `Compile`、`Page` 或 `ApplicationDefinition`，188 个未进入这三类输入。 | 188 是待分类范围。还需检查其他工程、其他构建配置、资源路径、工具和测试。 |
+| 活跃与退役入口 | `App.Plugins.cs`、`RegisteredPanelWindow.cs`、`SettingsWindow.Modular.cs`、`ToolbarResources.xaml` 和 `Native/TaskbarMirror.cs` 进入当前宿主。`MainWindow.xaml`、`MainWindow.xaml.cs`、宿主下的 `ClockFace.cs`、`MonitorDraw.cs` 未进入上述编译项。 | `ClockFace.cs` 仍被视觉测试链接，`MonitorDraw.cs` 仍被监控与设备插件编译。逐文件追查，特别注意先 Remove 后 Include 的项目项。 |
+| 配置与协作 | 插件有按 ID 和方案隔离的设置读写入口；桌面层也暴露可变的整个 `DeckSettings`。邮箱删除账户时会直接清通知规则。Agent 还链接通知包的存储源码。 | 需要分别处理运行时接口、可变数据和构建时源码依赖。只移动目录解决不了后两项。 |
+
+## 2. 按依赖顺序实施
+
+### 第一批 · 固定可重建基线
+
+- [ ] 在仓库根记录 HEAD、分支、`git status --short`、未跟踪文件清单、SDK 版本和已有失败。逐项审阅插件、契约、宿主、打包 targets、脚本、安装器、测试和夹具，把属于本次模块化的工作做成可恢复的 Git 检查点。无关的在制修改单独保留。不要用整树暂存或清理来代替审阅。
+- [ ] 从检查点建立独立检出，在没有原工作区 `bin/`、`obj/`、`.artifacts/` 和 `artifacts/` 的条件下还原、构建并运行下方基线。核对包清单中声明的私有 DLL、资源和外部 helper 均能由源码或项目约定的输入产生。
+- [ ] 核对 `docs/plans/official-plugins/ownership.md`、`regression.md`、`dev-ui-open-gaps.md`。历史证据单独标记版本；未核实的交互或视觉差异先记基线，再判断本次是否引入退化。同步核对同日设置导航计划对 `SettingsWindow.Modular.cs` 的在制改动。
+
+**退出条件**　独立检出能重建现状，缺失输入和已有失败均能指向具体工程和命令。后续回退点取此检查点，不能用旧 HEAD 覆盖现工作区。
+
+### 第二批 · 逐文件盘点消费者
+
+- [ ] 从 `BrimDeck.sln`、所有 `*.csproj`、`*.targets`、`scripts/` 和 `installer/` 收集消费者。先查 Debug、Release/x64 项目求值，再查 win-x64 publish 的复制项、资源名、WPF pack URI、反射入口、清单字段和读源码的测试。工程外的截图、README 生成工具也算消费者。
+- [ ] 在实施记录中为每个候选文件记录“原路径、生产消费者、测试/工具消费者、兼容责任、拟归属、替代实现、验证命令”。文本搜索同时查路径、类型名及资源键。对按约定发现的资源再查打包产物。
+- [ ] 分成四类处理：完全无消费者者进入删除批；只有测试或工具引用者先改消费者；仍被生产插件编译者先迁移到真实所有者；旧数据导入、协议及系统恢复功能进入兼容保留清单。所有权不明的文件先留在台账。
+
+可从 Windows 仓库根运行以下只读检查。最后一条会同时列出宿主、插件及测试声明的源链接。
+
+```powershell
+git status --short
+git ls-files --others --exclude-standard -- plugins src tests scripts
+dotnet msbuild src/BrimDeck/BrimDeck.csproj -nologo -p:Configuration=Release -p:Platform=x64 -getItem:Compile,Page,ApplicationDefinition,Resource,Content,EmbeddedResource,ProjectReference
+rg -n 'Compile Include=|Page Include=|Resource Include=|ProjectReference Include=' src plugins tests scripts -g '*.csproj' -g '*.targets'
+```
+
+**退出条件**　188 项的复核结果均有处置记录；新增、移动或消失的候选能与基线对账。删除清单中的每一项都有替代路径或零消费者证据。
+
+### 第三批 · 先改仍在消费旧实现的代码
+
+| 首批路径 | 处置 | 回归入口 |
+|---|---|---|
+| `tests/BrimDeck.IslandChecks/BrimDeck.IslandChecks.csproj` 中的旧 ClockFace、CompactStacks、MusicVisuals | 时钟用真实包的视图工厂渲染；紧凑组合用正在运行的宿主组合器；音乐用真实音乐包视图。若旧绘制是必要的历史对照，保留有来源的输入和期望图，或把最小对照夹具显式放进测试目录。 | ClockTests、CompactCompositionTests、IslandChecks 的时钟、工具栏与音乐渲染检查。先记录旧断言及视觉差异，再断开源码链接。 |
+| `tests/BrimDeck.WindowsTests/BrimDeck.WindowsTests.csproj` 的 MainWindow.Shadow、MainWindow.PageSwitch | 查清断言是否仍对应当前窗口。将有效断言移至 RegisteredPanelWindow 或对应的现行布局逻辑；已退役的交互记录替代场景后再移除夹具。 | WindowsTests 的 hosted 子集，以及实际桌面的切页、阴影和多屏检查。 |
+| `plugins/brimdeck.monitor/BrimDeck.Monitor.csproj`、`plugins/brimdeck.devices/BrimDeck.Devices.csproj`、`plugins/readings/` | 追踪 MonitorDraw、绘制与动效辅助的真实消费者。仅监控/设备共用者归入已有 readings 共享目录；宿主也需要的通用能力交给现有平台实现或中立共享库。核对命名空间、包私有依赖、XAML 资源解析和辅助功能。 | DevicesTests、WindowsTests、IslandChecks 的读数渲染，以及各插件独立加载。 |
+| `plugins/brimdeck.agenda/BrimDeck.Agenda.csproj`、`plugins/brimdeck.agent/BrimDeck.Agent.csproj` 及其 Sessions 工程 | 日程专用表单归日程；通知与 Agent 共用的历史文件访问明确单一实现位置。核对未安装通知插件时 Agent 的历史读写，保留旧路径、格式、权限和并发约束。共享代码依赖与必需的运行时插件依赖分别登记。 | AgendaMailTests、AgentTests、通知关闭时的会话上报、历史恢复和退出刷新。 |
+
+- [ ] 对其余插件重复消费者盘点。优先复用现有共享工程和契约，仅为确有多个消费者、生命周期一致的逻辑增加共享实现。移动与行为变更分批提交。
+- [ ] 每迁一项，就更新真实消费者、相关测试工程和包清单；跑完对应回归后才移除旧路径。两个同名类型先比对职责、渲染和事件生命周期。
+
+**退出条件**　插件业务和测试都能经当前入口运行。保留的历史对照位于测试范围，每个跨目录生产链接都有归属与原因。
+
+### 第四批 · 删除已退役的桌面入口
+
+- [ ] 按“旧主窗口与页面切换 → 旧业务页面和设置窗 → 旧 XAML、图标、原生适配和辅助类”逐批核对。候选包括 `src/BrimDeck/MainWindow*.cs`、`MainWindow.xaml`、`WeatherPanel.cs`、`SettingsRegistered.cs`；只执行第二、三批已验证的条目。
+- [ ] 删除每一小组后同步收缩 `src/BrimDeck/BrimDeck.csproj` 对应的排除项。逐项检查后来重新包含的文件，以及默认 glob 可能重新引入的文件。重跑 Debug、Release 和发布项差异，解释所有新增的程序集类型与资源。
+- [ ] 检查 `scripts/readme-media/`、安装器和发布脚本。需要保留的模板、恢复系统横幅的 helper、通知/WSL 协议、兼容命令仍随其生产消费者归属管理。
+
+**退出条件**　退役业务实现已从生产目录移除；仍在使用的设置窗口、工具栏资源、任务栏镜像、原生输入及系统恢复 helper 均能从当前入口运行。
+
+### 第五批 · 收紧配置与插件协作边界
+
+- [ ] 从 `src/BrimDeck.DesktopContracts/DesktopPlatform.cs`、`src/BrimDeck.Core/DeckSettings.PackageOptions.cs`、`PluginSettings.cs` 和每个包的设置视图入手，列出调用方持有其他包可变设定的地方。先迁移实际跨包写入，再逐步缩小读取面。
+- [ ] 先处理 `plugins/brimdeck.mail/MailPlugin.cs` 删除邮箱时直接写 `NoticeApps` 的路径。邮箱提供被删除账户的稳定标识，通知规则由其所有者清理。覆盖通知插件在场、缺席后重装，以及重复删除三种情况；按原行为处理缺席期间残留的规则，避免后来复用标识时恢复旧规则。
+- [ ] 设置项由插件负责字段、校验、编辑和应用，宿主继续负责按包 ID 与方案分区、原子落盘、备份和恢复。将确属只读的环境信息与可修改的设置分开。按包逐批缩减兼容访问器，每次确认旧配置及插件缺席时的未知字段仍能往返。
+- [ ] 明确通知调用语义。普通提醒复用 `DesktopNoticeDelivery.Post`；需要撤回、更新或取得处理结果时使用 `INoticesDesktop`。分别验证通知包启用、已加载但用户关闭提醒、未安装时的原有行为。邮箱、日程、Agent 的可选联动保留各自当前的降级策略；`sync → shelf` 的必需依赖保留清单声明。
+- [ ] 保留确有读者的兼容边界，尤其是 `ContributionIds.cs` 的旧枚举映射、旧通知键、方案范围、未知包字段与备份路径。用 `PluginSettingsMigrationTests.cs`、`ConfigBackupTests.cs` 和 `docs/plans/official-plugins/fixtures/` 验证旧配置导入、保存、包卸载保留数据、重装还原及显式清除数据。涉及共享契约签名时，同一次构建重新生成官方目录并验证兼容版本。
+
+**退出条件**　业务包的新增写入能追溯到配置所有者；保留的兼容入口注明调用方和覆盖用例；通知、独立邮箱/日程/Agent、剪贴板同步的降级语义有回归覆盖。
+
+### 第六批 · 验证发布物并把边界检查纳入日常维护
+
+- [ ] 在 `.github/workflows/ci.yml` 的现有 Windows 构建与测试基础上补齐插件宿主和官方包检查。扩展现有架构检查以检测新增的“插件编译宿主私有源码”“宿主直接引用具体插件程序集”“测试重新引用退役入口”。例外逐条给出消费者、原因和测试，新增违规应输出源文件与引用工程。
+- [ ] 用干净检出构建同一版本的 Core、完整 Portable 和各官方插件包。复用 `scripts/Test-ModularRelease.ps1` 验证空核心启动、装包/卸包/重装、依赖缺失、核心与完整版宿主一致；再分别验收单时钟、全部插件，以及移除可选通知提供者。
+- [ ] 在交互式 Windows 桌面用 `scripts/Test-DevExperience.ps1` 复验通知问答和焦点、工具栏、设置导航与生命周期、主题、音乐、原生滚轮、收起/展开。受桌面会话或设备限制的用例标出原因并在具备条件的机器复验。涉及采样、定时器或卸载时，再用现有性能脚本和同条件基线对比。
+- [ ] 更新已有 `docs/plans/official-plugins/ownership.md` 的当前入口或补上当前索引，保留其历史基线标签。构建缓存和临时截图按现有忽略规则处理；逐项核对仍被测试引用的历史夹具。
+
+## 3. 验收命令与回退
+
+在独立检出根目录使用 Windows x64 .NET 10 SDK。先确认 `dotnet --version` 返回 10.x。项目里的多数测试是可执行程序，使用 `dotnet run`。每条命令分别检查退出码。
+
+```powershell
+dotnet build BrimDeck.sln -c Release
+dotnet run --project tests/BrimDeck.PluginHostTests -c Release
+dotnet run --project tests/BrimDeck.OfficialPackageTests -c Release
+dotnet run --project tests/BrimDeck.ClockTests -c Release
+dotnet run --project tests/BrimDeck.Tests -c Release
+dotnet run --project tests/BrimDeck.MediaTests -c Release
+dotnet run --project tests/BrimDeck.WindowsTests -c Release -- --hosted
+```
+
+修改某个插件时追加对应工程，例如 `dotnet run --project tests/BrimDeck.AgentTests -c Release`。发布验收使用同一次构建的目录。以下变量分别指向含 Core/Portable ZIP 和 update.json 的发布目录、含完整配套包的解包宿主目录、含 BrimDeck.IslandChecks.dll 的测试目录，以及新的证据目录。
+
+```powershell
+./scripts/Test-ModularRelease.ps1 -ReleaseDirectory $releaseDir -HarnessDirectory $harnessDir -EvidenceDirectory $modularEvidence
+./scripts/Test-DevExperience.ps1 -HostDirectory $publishedHostDir -HarnessDirectory $harnessDir -EvidenceDirectory $desktopEvidence
+```
+
+**交付判据**　所有候选都有去向，零消费者旧实现已删除，源码与清单已纳入版本控制，独立检出可重建所有包。核心空载、插件组合、旧数据往返和当前桌面交互均有与该提交匹配的验收结果。保留的兼容代码可说明仍服务哪一种用户数据、协议或发布场景。
+
+**回退办法**　每批记录起止提交、受影响工程、发布包和验收结果。出现跨模块回归时先回退引入问题的一批，再用相同夹具复现。所有迁移和卸载测试使用临时用户数据目录；项目清理只作用于核准的仓库路径。

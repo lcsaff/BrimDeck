@@ -52,7 +52,7 @@ internal static class AgentShowTests
         // AgentAsks.Tell takes the questions away; the hook's category ("info" for a question, "warning" for an approval) stays.
         var toldQuestion = new NoticeMessage { ReplaceId = AgentKeys.For("codeagent", "s"), Category = "info", Wait = true, Holds = true, Questions = [new() { Id = "0", Question = "q" }] };
         var toldApproval = new NoticeMessage { ReplaceId = AgentKeys.For("codex", "s"), Category = "warning", Wait = true, Holds = true };
-        AgentAsks.Tell(toldQuestion); AgentAsks.Tell(toldApproval);
+        BrimDeck.Core.Notices.HookNoticeFallback.Tell(toldQuestion); BrimDeck.Core.Notices.HookNoticeFallback.Tell(toldApproval);
         check("AgentShows: a told question stays a question and a told approval an approval",
             AgentShows.Moment(toldQuestion) == AgentMoment.Question && AgentShows.Moment(toldApproval) == AgentMoment.Approval
             && AgentShows.Moment(Ask(category: NoticeCategory.Info, awaited: false)) == AgentMoment.Question);

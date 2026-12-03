@@ -62,6 +62,11 @@ internal static class PanelThemeEditorTests
         additions.SetApp(sparseFile, "codex", C("#222222"));
         additions.SetEffect(sparseFile, "rimWidth", 2);
         var grown = PanelThemes.WriteDraft(sparse, additions);
+        var layered = PanelThemes.WriteDraft(sparse, additions, "night");
+        var layeredFile = PanelThemes.Parse(layered);
+        check("Night drafts preserve the day appearance, comments and other theme data",
+            layeredFile.Colors is null && layeredFile.Night?.Colors?["surface"] == "#123456"
+            && layeredFile.Night.Effects?.RimWidth == 2 && layered.Contains("// Just a name.", StringComparison.Ordinal));
         var grownFile = PanelThemes.Parse(grown);
         check("Missing objects and keys are added: on their own line, on the same line, and into an empty object",
             grownFile.Colors!["surface"] == "#123456" && grownFile.Apps!["codex"] == "#222222" && grownFile.Apps["claude"] == "#111111" && grownFile.Effects!.RimWidth == 2

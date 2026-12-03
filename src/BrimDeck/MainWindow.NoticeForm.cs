@@ -70,7 +70,7 @@ public partial class MainWindow
         if (!ReferenceEquals(_noticeForm, state) || state.Form.Value is not { } value) return;
         var notice = _app.Notices.Hub.Notices.FirstOrDefault(n => n.Id == state.NoticeId);
         CloseNoticeForm();
-        var book = _app.Agenda.Book;
+        if (_app.Agenda?.Book is not { } book) return;
         var now = DateTime.Now;
         if (state.EventId is { } eventId && book.FindEvent(eventId) is { } item)
         {

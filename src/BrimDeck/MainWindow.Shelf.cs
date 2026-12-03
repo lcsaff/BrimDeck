@@ -57,16 +57,45 @@ public partial class MainWindow
         || IsActive && _searchBox?.IsKeyboardFocusWithin == true || AgendaHolds;
     private ShelfData ShelfData => _app.Shelf.Data;
 
+    private object? _observedShelf;
+    private Action? _releaseShelf;
+    private void RebindShelf()
+    {
+        if (_app.ClipboardSync == null) _weTypeShare?.Close();
+        var workspace = _app.Shelf;
+        if (ReferenceEquals(_observedShelf, workspace)) return;
+        _releaseShelf?.Invoke();
+        _releaseShelf = null; _observedShelf = workspace;
+        HoverZone.AllowDrop = workspace != null;
+        _movingTimer?.Stop(); _shelfPrebuild?.Stop(); _dropLeave?.Stop(); _flashTimer?.Stop();
+        _movingOut.Clear(); _picked.Clear(); _shelfDetail = null; _shelfEdit = null; _shelfBuilt = null; _shelfStale = true;
+        if (workspace == null)
+        {
+            CloseMenu();
+            _dropping = false; _shelfRows.Clear(); ShelfContent.Children.Clear();
+            return;
+        }
+        void TabChanged()
+        {
+            _shelfStale = true;
+            if (IsShelfPage && _expanded && !_preview) Dispatcher.BeginInvoke(() => RenderShelf(lazy: true));
+        }
+        workspace.Changed += ShelfChanged;
+        workspace.TabChanged += TabChanged;
+        ShelfFiles.Changed += FolderFiguresChanged;
+        _releaseShelf = () =>
+        {
+            workspace.Changed -= ShelfChanged;
+            workspace.TabChanged -= TabChanged;
+            ShelfFiles.Changed -= FolderFiguresChanged;
+        };
+    }
+
     private void InitializeShelf()
     {
-        Action changed = ShelfChanged, figures = FolderFiguresChanged;
-        _app.Shelf.Changed += changed;
-        // Another panel chose a category: this one shows it the next time its page is built (the panel that chose builds at once).
-        Action tab = () => { _shelfStale = true; if (IsShelfPage && _expanded && !_preview) Dispatcher.BeginInvoke(() => RenderShelf(lazy: true)); };
-        _app.Shelf.TabChanged += tab;
-        ShelfFiles.Changed += figures;
-        Closed += (_, _) => { _app.Shelf.Changed -= changed; _app.Shelf.TabChanged -= tab; ShelfFiles.Changed -= figures; _movingTimer?.Stop(); _shelfPrebuild?.Stop(); };
-        HoverZone.AllowDrop = true;
+        HoverZone.AllowDrop = false;
+        RebindShelf();
+        Closed += (_, _) => { _releaseShelf?.Invoke(); _releaseShelf = null; _movingTimer?.Stop(); _shelfPrebuild?.Stop(); };
         HoverZone.PreviewDragEnter += ShelfDragEnter;
         HoverZone.PreviewDragOver += ShelfDragOver;
         HoverZone.PreviewDragLeave += ShelfDragLeave;
@@ -97,7 +126,7 @@ public partial class MainWindow
     private void ShelfChanged()
     {
         if (IsShelfPage && _expanded && !_preview) RenderShelf(); else { _shelfStale = true; QueueShelfPrebuild(); }
-        int count = Settings.ShowsTransfer(EffectiveStyle) ? ShelfData.Files.Count : 0;
+        int count = Settings.ShowsTransfer(EffectiveStyle) ? _app.Shelf?.Data.Files.Count ?? 0 : 0;
         if (count != _transferShown && !_expanded) RenderCompact();
     }
     // The smooth memory mode builds the page a while after a copy or a file arrived while the panel is closed on it, as the notices
@@ -137,12 +166,12 @@ public partial class MainWindow
     private static double FixedFace(double scale, params double[] widths)
     {
         var shown = widths.Where(width => width > 0).ToArray();
-        return shown.Sum() + Math.Max(0, shown.Length - 1) * CompactMusicLayout.Gap(scale);
+        return shown.Sum() + Math.Max(0, shown.Length - 1) * CompactGeometry.Gap(scale);
     }
     private FrameworkElement? _compactTransfer;
     private FrameworkElement? TransferBadge(double scale)
     {
-        int count = Settings.ShowsTransfer(EffectiveStyle) ? ShelfData.Files.Count : 0;
+        int count = Settings.ShowsTransfer(EffectiveStyle) ? _app.Shelf?.Data.Files.Count ?? 0 : 0;
         _transferShown = count; _compactTransfer = null;
         if (count == 0) return null;
         var badge = CompactStacks.Tray(count, scale, VisualTreeHelper.GetDpi(this).DpiScaleX, Look);
@@ -169,6 +198,7 @@ public partial class MainWindow
     // opens (ApplyDefaultMusicPage), as it is after a copy made meanwhile.
     private void RenderShelf(bool lazy = false)
     {
+        if (_app.Shelf == null) return;
         RefreshStatus();
         ShowPageContent(DeckPage.Clipboard);
         ModelToolbar.Visibility = Visibility.Collapsed; ApplicationPages.Visibility = Visibility.Collapsed;
@@ -1029,7 +1059,7 @@ public partial class MainWindow
             suppressMenu = right;
             // The setting is what the left button does; the right button does the other.
             bool move = (Settings.TransferDragOut == TransferDragOut.Move) != right;
-            var data = ShelfService.FileData(list.Select(file => file.Path), move);
+            var data = DesktopContracts.ShelfFormats.FileData(list.Select(file => file.Path), move);
             data.SetData(ShelfFormat, ShelfSide.Files + "|" + string.Join(",", list.Select(file => file.Id)));
             if (source is Border row) row.Background = _picked.Count > 0 && list.Count > 1 ? PickedFill : row.Tag as Brush ?? Brushes.Transparent;
             bool removeCopy = move && Settings.TransferRemoveAfterCopyDrop;
@@ -1175,7 +1205,7 @@ public partial class MainWindow
     {
         var present = files.Where(file => ShelfFiles.Exists(file.Path)).ToList();
         if (present.Count == 0) return;
-        _app.Shelf.Paste(ShelfService.FileData(present.Select(file => file.Path)), result => { string word = PasteWord(result); foreach (var file in present) Flash(file.Id, word); });
+        _app.Shelf.Paste(DesktopContracts.ShelfFormats.FileData(present.Select(file => file.Path)), result => { string word = PasteWord(result); foreach (var file in present) Flash(file.Id, word); });
     }
     // Another program held the clipboard for over a second, and nothing was put there.
     private static string ClipboardBusyWord => Loc.T("剪贴板被占用", "Clipboard busy");

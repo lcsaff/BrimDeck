@@ -4,6 +4,9 @@ internal static class MediaAppTargetTests
 {
     internal static void Run(Action<string, bool> check)
     {
+        check("player identification and window matching ship in the music package",
+            typeof(MediaAppTarget).Assembly.GetName().Name == "BrimDeck.Music.Model"
+            && typeof(MediaSources).Assembly == typeof(MediaAppTarget).Assembly);
         check("Media session ids map to player process names",
             MediaAppTarget.ProcessName("cloudmusic.exe") == "cloudmusic" && MediaAppTarget.ProcessName("D:\\Tencent\\QQMusic\\QQMusic.exe") == "QQMusic"
             && MediaAppTarget.ProcessName("Chrome") == "chrome" && MediaAppTarget.ProcessName("MSEdge") == "msedge"

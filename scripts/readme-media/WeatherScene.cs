@@ -8,6 +8,8 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using BrimDeck;
 using BrimDeck.Core;
+using BrimDeck.DesktopContracts;
+using System.Runtime.Loader;
 using BrimDeck.Core.Notices;
 
 namespace ReadmeMedia;
@@ -20,6 +22,16 @@ namespace ReadmeMedia;
 // fixed at 2026-11-25 14:20 in the city; nothing is fetched (the view only shows what it is given). For checking, not the README.
 internal sealed partial class Renderer
 {
+    private IWeatherDesktop Weather => (IWeatherDesktop)(typeof(App).Assembly.GetType("BrimDeck.WeatherData")!
+        .GetProperty("Provider", Program.Any)!.GetValue(null) ?? throw new InvalidOperationException("The official weather package is unavailable."));
+    private Type WeatherType(string name) => Weather.GetType().Assembly.GetType("BrimDeck.Weather." + name, true)!;
+    private void UseWeatherFolder(string path)
+    {
+        var services = AssemblyLoadContext.GetLoadContext(Weather.GetType().Assembly)!
+            .LoadFromAssemblyName(typeof(WeatherFiles).Assembly.GetName());
+        services.GetType(typeof(WeatherFiles).FullName!, true)!.GetMethod("UseRoot")!.Invoke(null, [path]);
+    }
+
     private static readonly DateTimeOffset WeatherNow = new(2026, 11, 25, 14, 20, 0, TimeSpan.FromHours(8));
 
     private async Task WeatherScene()
@@ -27,7 +39,7 @@ internal sealed partial class Renderer
         const double scale = 2;
         var folder = Path.Combine(Path.GetTempPath(), "BrimDeck.WeatherScene." + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
-        WeatherFiles.UseRoot(folder);
+        UseWeatherFolder(folder);
         _settings.Animations = false; _settings.WeatherPage = true;
         _settings.NotchWeather = false; _settings.CapsuleWeather = false;
         _settings.Weather.Warnings = false; _settings.Weather.RainAlerts = false;
@@ -68,7 +80,7 @@ internal sealed partial class Renderer
         }
         void Located(bool windows)
         {
-            var data = Type.GetType("BrimDeck.WeatherData, BrimDeck")!;
+            var data = WeatherType("WeatherData");
             data.GetProperty("Located", Program.Any)!.SetValue(null, true);
             data.GetProperty("LocatedByWindows", Program.Any)!.SetValue(null, windows);
         }
@@ -192,7 +204,7 @@ internal sealed partial class Renderer
         await WeatherSettingsAlign();
         await WeatherAddCity();
         AlignmentSummary();
-        WeatherFiles.UseRoot(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BrimDeck"));
+        UseWeatherFolder(app.Store.DirectoryPath);
         _settings.Animations = true;
         try { Directory.Delete(folder, true); } catch (IOException) { }
     }
@@ -340,13 +352,16 @@ internal sealed partial class Renderer
         var look = Type.GetType("BrimDeck.PanelTheme, BrimDeck")!.GetProperty("Main", Program.Any)!.GetValue(null)!;
         string Ink(string name) => (string)Program.GetProperty(look, name)!;
         string Hex(string key) => (string)Program.Call(look, "Hex", [typeof(string)], key)!;
+        var weatherHost = Weather.Panel(null);
         var shots = new List<(string Name, FrameworkElement Content)>();
         FrameworkElement Badge(bool city, bool condition, bool feels, double temperature = 13, int code = 2)
         {
-            var prefs = _settings.Weather.Copy();
+            var previous = _settings.Weather;
+            var prefs = previous.Copy();
             prefs.CompactCity = city; prefs.CompactCondition = condition; prefs.CompactFeelsLike = feels;
-            var type = Type.GetType("BrimDeck.CompactWeatherBadge, BrimDeck")!;
-            return (FrameworkElement)type.GetMethod("Build", Program.Any)!.Invoke(null, [Loc.T("五常街道 · 余杭区", "San Francisco · California"), temperature, (double?)12.0, (int?)code, true, prefs, 1.0, Ink("Primary"), Ink("Secondary"), Activator.CreateInstance(Type.GetType("BrimDeck.WeatherInks, BrimDeck")!, Program.Any, null, [look], null), 1.0])!;
+            _settings.Weather = prefs;
+            try { return Weather.CreateBadge(weatherHost, new(Loc.T("五常街道 · 余杭区", "San Francisco · California"), temperature, 12, code, true, WeatherNow), 1, 1); }
+            finally { _settings.Weather = previous; }
         }
         shots.Add(("collapsed-default", Badge(false, false, false)));
         shots.Add(("collapsed-place-condition", Badge(true, true, false)));
@@ -356,7 +371,7 @@ internal sealed partial class Renderer
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             // The capsule's clock, centred by its ink as the island's own is.
-            var clock = (FrameworkElement)Type.GetType("BrimDeck.WeatherInkText, BrimDeck")!.GetMethod("Of", Program.Any)!.Invoke(null, ["14:20", 12.5, Ink("Secondary"), null])!;
+            var clock = BrimDeck.Weather.WeatherInkText.Of(weatherHost.Controls, "14:20", 12.5, Ink("Secondary"));
             clock.Height = 16;
             row.Children.Add(clock);
             content.Margin = new Thickness(14, 0, 0, 0);
@@ -378,8 +393,12 @@ internal sealed partial class Renderer
         // The alerts as notices of BrimDeck's own on the island, at level 2 (shown once).
         Program.SetProperty(app, "Notices", Activator.CreateInstance(Type.GetType("BrimDeck.NoticeCenter, BrimDeck")!, Program.Any, null, [app], null)!);
         var island = Type.GetType("BrimDeck.IslandNotice, BrimDeck")!;
-        var swatch = (Func<WarningTone, string>)Delegate.CreateDelegate(typeof(Func<WarningTone, string>), Type.GetType("BrimDeck.WeatherNotices, BrimDeck")!.GetMethod("Swatch", Program.Any)!);
-        var ink = (Func<WarningTone, string>)Delegate.CreateDelegate(typeof(Func<WarningTone, string>), Type.GetType("BrimDeck.WeatherNotices, BrimDeck")!.GetMethod("Ink", Program.Any)!);
+        string PaintWarning(string method, WarningTone tone)
+        {
+            var render = WeatherType("WeatherNotices").GetMethod(method, Program.Any)!;
+            var privateTone = Enum.Parse(render.GetParameters()[0].ParameterType, tone.ToString());
+            return (string)render.Invoke(null, [privateTone])!;
+        }
         foreach (var style in new[] { CompactStyle.Notch, CompactStyle.Capsule })
         {
             _settings.Style = style; Refresh();
@@ -405,9 +424,9 @@ internal sealed partial class Renderer
                 Console.WriteLine($"weather-alert-{name}-{style}");
             }
             Alert("rain", Loc.T("25 分钟后有雨", "Rain in 25 min"), NoticeStyle.Swatches[0], "accent", "glyph:cloud", NoticeCategory.Info, .12);
-            Alert("yellow", Loc.T("大风黄色预警", "Yellow warning: Gale"), swatch(WarningTone.Yellow), ink(WarningTone.Yellow), "glyph:warning", NoticeCategory.Warning, .12);
-            Alert("orange", Loc.T("寒潮橙色预警", "Orange warning: Cold wave"), swatch(WarningTone.Orange), ink(WarningTone.Orange), "glyph:warning", NoticeCategory.Warning, .12);
-            Alert("red", Loc.T("暴雪红色预警", "Red warning: Blizzard"), swatch(WarningTone.Red), ink(WarningTone.Red), "glyph:warning", NoticeCategory.Warning, .12);
+            Alert("yellow", Loc.T("大风黄色预警", "Yellow warning: Gale"), PaintWarning("Swatch", WarningTone.Yellow), PaintWarning("Ink", WarningTone.Yellow), "glyph:warning", NoticeCategory.Warning, .12);
+            Alert("orange", Loc.T("寒潮橙色预警", "Orange warning: Cold wave"), PaintWarning("Swatch", WarningTone.Orange), PaintWarning("Ink", WarningTone.Orange), "glyph:warning", NoticeCategory.Warning, .12);
+            Alert("red", Loc.T("暴雪红色预警", "Red warning: Blizzard"), PaintWarning("Swatch", WarningTone.Red), PaintWarning("Ink", WarningTone.Red), "glyph:warning", NoticeCategory.Warning, .12);
             window.Close();
         }
         _settings.Style = CompactStyle.Notch; Refresh();
@@ -426,7 +445,7 @@ internal sealed partial class Renderer
         _settings.NotchWeather = true; _settings.CapsuleWeather = true; _settings.NotchClock = true; _settings.CapsuleClock = true;
         _settings.NotchNotices = false; _settings.CapsuleNotices = false; _settings.NotchTransfer = false; _settings.CapsuleTransfer = false;
         _settings.NotchAgenda = false; _settings.CapsuleAgenda = false;
-        var readingType = Type.GetType("BrimDeck.WeatherLive+Reading, BrimDeck")!;
+        var readingType = typeof(WeatherReading);
         object Reading(double temperature, int code, bool day) => Activator.CreateInstance(readingType, [Loc.T("五常街道 · 余杭区 · 杭州市", "Mission · San Francisco · California"), temperature, (double?)(temperature - 1), (int?)code, day, DateTimeOffset.UtcNow])!;
         var report = new StringBuilder();
         double worst = 0;

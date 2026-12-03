@@ -78,6 +78,7 @@ public sealed class InstallerUpdateBackend : IAppUpdateBackend
     private readonly Func<ProcessStartInfo, bool> _launch;
     private readonly DownloadRoutes? _routes;
     private UpdateManifest? _available;
+    public Action<string>? PreparePortableSource { private get; init; }
 
     // appPath is the running executable; a portable copy replaces the folder it is in. betaManifest is the newest beta's
     // update.json, read only when betas are asked for. routes picks the addresses a package is downloaded from; the manifests
@@ -234,6 +235,7 @@ public sealed class InstallerUpdateBackend : IAppUpdateBackend
         if (Directory.Exists(staging)) Directory.Delete(staging, true);
         ZipFile.ExtractToDirectory(zip, staging);
         var source = PortableUpdate.FindPackage(staging) ?? throw new InvalidDataException("The portable package has no file list.");
+        PreparePortableSource?.Invoke(source);
         var helper = Path.Combine(source, Path.GetFileName(_appPath));
         if (!File.Exists(helper)) throw new InvalidDataException("The portable package has no " + Path.GetFileName(_appPath) + ".");
         var start = new ProcessStartInfo(helper) { UseShellExecute = false, WorkingDirectory = source };

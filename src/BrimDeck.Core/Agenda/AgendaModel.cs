@@ -75,51 +75,7 @@ public sealed record AgendaEvent
     // Whether this event (one time of it, for a series) shows on day.
     public bool Covers(DateOnly day) => day >= FirstDay && day <= LastDay;
 
-    // Whether a time of the event starts on day.
-    public bool Occurs(DateOnly day)
-    {
-        if (Repeat == AgendaRepeat.None) return day == FirstDay;
-        if (day < FirstDay || Until is { } until && day > until || Skipped.Contains(day)) return false;
-        if (day == FirstDay) return true;
-        return Repeat switch
-        {
-            AgendaRepeat.Daily => true,
-            AgendaRepeat.Weekdays => day.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday),
-            AgendaRepeat.Weekly => day.DayOfWeek == FirstDay.DayOfWeek,
-            AgendaRepeat.Monthly => day.Day == FirstDay.Day,
-            AgendaRepeat.Yearly => day.Month == FirstDay.Month && day.Day == FirstDay.Day,
-            _ => false
-        };
-    }
 
-    // The time of the event that starts on day: the series moved there whole (call it for a day it Occurs on).
-    public AgendaEvent Occurrence(DateOnly day)
-    {
-        int days = day.DayNumber - FirstDay.DayNumber;
-        return days == 0 ? this : this with { Start = Start.AddDays(days), End = End.AddDays(days) };
-    }
-
-    // The times of the event that show on any day from first to last, in order of their start.
-    public IEnumerable<AgendaEvent> Occurrences(DateOnly first, DateOnly last)
-    {
-        if (Repeat == AgendaRepeat.None)
-        {
-            if (FirstDay <= last && LastDay >= first) yield return this;
-            yield break;
-        }
-        var from = first.AddDays(-(DayCount - 1));
-        if (from < FirstDay) from = FirstDay;
-        if (Until is { } until && last > until) last = until;
-        for (var day = from; day <= last; day = day.AddDays(1))
-            if (Occurs(day)) yield return Occurrence(day);
-    }
-
-    // Whether the series has a time before day (to tell whether deleting the times from a day on leaves any).
-    public bool OccursBefore(DateOnly day)
-    {
-        for (var at = FirstDay; at < day; at = at.AddDays(1)) if (Occurs(at)) return true;
-        return false;
-    }
 }
 
 // A to-do. Day: the day it belongs to, or null for "长期" (no day). Due: the day it must be done by, or null. DoneAt: when it was

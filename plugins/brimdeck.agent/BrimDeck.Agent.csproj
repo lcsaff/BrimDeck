@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\Agents\*.png" LogicalName="BrimDeck.Agents.%(Filename)%(Extension)" />
+    <Compile Remove="Sessions/**" />
+    <ProjectReference Include="Sessions/BrimDeck.Agent.Sessions.csproj" />
+    <ProjectReference Include="../brimdeck.notices/History/BrimDeck.Notices.History.csproj" />
+    <ProjectReference Include="../../src/BrimDeck.DesktopContracts/BrimDeck.DesktopContracts.csproj" />
+    <ProjectReference Include="../../src/BrimDeck.PluginContracts/BrimDeck.PluginContracts.csproj" />
+    <Compile Include="../brimdeck.notices/NoticeStorage.cs" Link="NoticeStorage.cs" />
+  </ItemGroup>
+</Project>

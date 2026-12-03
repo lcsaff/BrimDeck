@@ -23,10 +23,10 @@ static class MiMoApiTests
             manual.IndexOf(ProviderId.MiMoApi) == manual.IndexOf(ProviderId.GlmGlobal) + 1 && manual.IndexOf(ProviderId.MiMoTokenPlan) == manual.IndexOf(ProviderId.MiMoApi) + 1 &&
             manual.IndexOf(ProviderId.DeepSeek) == manual.IndexOf(ProviderId.MiMoTokenPlan) + 1 &&
             ProviderCatalog.Name(ProviderId.MiMoTokenPlan) == "Xiaomi MiMo Token Plan" && ProviderCatalog.Key(ProviderId.MiMoTokenPlan) == "mimo-token-plan" && (int)ProviderId.MiMoTokenPlan == 28 &&
-            !ProviderCatalog.NeedsSite(ProviderId.MiMoTokenPlan) && PanelThemes.AppKey(ProviderId.MiMoTokenPlan) == "manual" &&
+            !ProviderCatalog.NeedsSite(ProviderId.MiMoTokenPlan) && ProviderAppearance.AppKey(ProviderId.MiMoTokenPlan) == "manual" &&
             ProviderCatalog.Name(ProviderId.MiMoApi) == "Xiaomi MiMo API" && ProviderCatalog.Key(ProviderId.MiMoApi) == "mimo-api" && (int)ProviderId.MiMoApi == 27 &&
             !ProviderCatalog.NeedsSite(ProviderId.MiMoApi) && !ProviderCatalog.IsUsageSource(ProviderId.MiMoApi) && ProviderCatalog.HasAccountBalance(ProviderId.MiMoApi) &&
-            AppPresets.ThemeColor(ProviderId.MiMoApi) == AppPresets.ManualColor && PanelThemes.AppKey(ProviderId.MiMoApi) == "manual");
+            ProviderAppearance.ThemeColor(ProviderId.MiMoApi) == ProviderAppearance.ManualColor && ProviderAppearance.AppKey(ProviderId.MiMoApi) == "manual");
 
         var balance = MiMoUsage.Balance(Json(BalanceJson), out bool available);
         check("The balance shows the total, the topped-up and the granted amounts; a frozen amount of 0 is left out",
@@ -80,7 +80,7 @@ static class MiMoApiTests
         check("Xiaomi MiMo is read automatically, saved as mimo-linked, in MiMo's color, its statistics MiMo's",
             ProviderCatalog.IsBuiltIn(ProviderId.MiMoLinked) && ProviderCatalog.Group(ProviderId.MiMoLinked) == ProviderCatalog.Group(ProviderId.Claude) &&
             !ProviderCatalog.IsUsageSource(ProviderId.MiMoLinked) && ProviderCatalog.Name(ProviderId.MiMoLinked) == "Xiaomi MiMo" && ProviderCatalog.Key(ProviderId.MiMoLinked) == "mimo-linked" &&
-            (int)ProviderId.MiMoLinked == 29 && PanelThemes.AppKey(ProviderId.MiMoLinked) == "mimo" && ProviderCatalog.HasAccountBalance(ProviderId.MiMoLinked) &&
+            (int)ProviderId.MiMoLinked == 29 && ProviderAppearance.AppKey(ProviderId.MiMoLinked) == "mimo" && ProviderCatalog.HasAccountBalance(ProviderId.MiMoLinked) &&
             new AppEntry { QuotaSource = ProviderId.MiMoLinked }.UsageSource == ProviderId.MiMo);
         var data = Path.Combine(root, "mimo-linked"); Directory.CreateDirectory(data);
         var database = Path.Combine(data, "mimocode.db"); var auth = Path.Combine(data, "auth.json");

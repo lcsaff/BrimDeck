@@ -57,6 +57,7 @@ public partial class MainWindow
     {
         if (AIUsageButton.Parent is not Panel buttons) return;
         var order = Settings.PageOrder.Select(PageButton).Append(PageMoreButton).ToList();
+        OrderRegisteredButtons(order);
         if (!buttons.Children.Cast<UIElement>().SequenceEqual(order))
         {
             buttons.Children.Clear();
@@ -68,7 +69,14 @@ public partial class MainWindow
     private List<DeckPage> _pagesInMenu = [];
 
     // The button that stands for a page: its own button, or the more button while the page is in the more button's list.
-    private Button SwitchButton(DeckPage page) => _pagesInMenu.Contains(page) ? PageMoreButton : PageButton(page);
+    partial void OrderRegisteredButtons(List<Button> order);
+    partial void ResolveRegisteredButton(DeckPage page, ref Button button);
+    private Button SwitchButton(DeckPage page)
+    {
+        var button = _pagesInMenu.Contains(page) ? PageMoreButton : PageButton(page);
+        ResolveRegisteredButton(page, ref button);
+        return button;
+    }
 
     private Button PageButton(DeckPage page) => page switch { DeckPage.Music => MusicPageButton, DeckPage.Monitor => MonitorPageButton, DeckPage.Clipboard => ShelfPageButton, DeckPage.Weather => WeatherPageButton, DeckPage.Devices => DevicesPageButton, DeckPage.Notices => NoticesPageButton, DeckPage.Agenda => AgendaPageButton, _ => AIUsageButton };
 }

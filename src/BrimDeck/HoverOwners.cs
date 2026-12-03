@@ -18,7 +18,7 @@ internal static class HoverOwners
 
     public static bool DrawsOwn(FrameworkElement control)
     {
-        if (Feedback.GetFade(control) || Feedback.GetOwnHover(control) || control is MusicControlButton) return true;
+        if (Feedback.GetFade(control) || Feedback.GetOwnHover(control)) return true;
         if (control is Control { Template: { } template } owner && (Parts.Any(part => template.FindName(part, owner) is not null) || Reacts(template))) return true;
         for (var style = control.Style; style is not null; style = style.BasedOn)
             if (Reacts(style)) return true;

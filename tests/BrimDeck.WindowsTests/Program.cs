@@ -13,10 +13,12 @@ internal static class Program
     private static int Main(string[] args)
     {
         // No check writes to the user's real log: the monitor's failure notes go nowhere here (SensorGuardChecks looks at them by itself).
+        ThemeFixtures.Load();
         MonitorLog.Sink = _ => { };
         try
         {
             // "--only power": just the power and battery checks, for a quick look at what this machine reports.
+            if (args is ["--only", "readings-packages"]) { ReadingsPackageChecks.Run(Check); return Finish(); }
             if (args is ["--only", "power"]) { PowerChecks.Run(Check); return Finish(); }
             if (args is ["--only", "cpu"]) { CpuProviderChecks.Run(Check); return Finish(); }
             if (args is ["--only", "gpu"]) { CheckGpus(); return Finish(); }

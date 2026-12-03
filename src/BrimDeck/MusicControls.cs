@@ -10,6 +10,8 @@ namespace BrimDeck;
 
 public sealed class MusicControlButton : Button
 {
+    public MusicControlButton() => Feedback.SetOwnHover(this, true);
+
     // The look of the panel this element is drawn in (PanelLook.Of); the main look outside a panel.
     private PanelLook Look => PanelLook.Of(this);
     private bool _animationsEnabled;

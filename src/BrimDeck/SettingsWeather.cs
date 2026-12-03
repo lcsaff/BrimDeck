@@ -1,3 +1,4 @@
+using BrimDeck.DesktopContracts;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -48,7 +49,7 @@ public sealed partial class SettingsWindow
                 located.Text = state.LocatedCity is not null ? Loc.T("当前位置", "Current location") + " · " + how : Loc.T("尚未定位", "Not located yet");
                 return;
             }
-            var (name, parent) = WeatherView.PlaceNames(city.Name);
+            var (name, parent) = WeatherSelection.PlaceNames(city.Name);
             string place = Loc.T(parent.Length > 0 ? parent + " " + name : name, parent.Length > 0 ? name + ", " + parent : name);
             located.Text = known ? place + " · " + how : place;
         }
@@ -148,8 +149,9 @@ public sealed partial class SettingsWindow
             var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var clock = UI.Centered(DateTime.Now.ToString("HH:mm"), 12.5, look.Secondary);
             row.Children.Add(new WeatherInkText(clock) { Height = 16 });
-            var badge = CompactWeatherBadge.Build(Loc.T("五常街道 · 余杭区", "San Francisco · California"), 13, 12, 2, true, S.Weather, 1, look.Primary, look.Secondary, new WeatherInks(look),
-                VisualTreeHelper.GetDpi(preview).DpiScaleX);
+            var badge = WeatherData.Provider?.CreateBadge(new WeatherViewHost(_app, look),
+                new(Loc.T("五常街道 · 余杭区", "San Francisco · California"), 13, 12, 2, true, DateTimeOffset.Now), 1, VisualTreeHelper.GetDpi(preview).DpiScaleX);
+            if (badge is null) return;
             badge.Margin = new Thickness(14, 0, 0, 0);
             row.Children.Add(badge);
             preview.Child = new Border
@@ -174,8 +176,9 @@ public sealed partial class SettingsWindow
 
         // ---- 数据来源 ----
         SectionTitle(Loc.T("数据来源", "Data source"));
-        string[] sources = [BrimDeck.Core.WeatherSettings.AutoSource, HeFengSource.Id];
-        var source = Row(Loc.T("来源", "Source"), ProfileCombo(Loc.T("来源", "Source"), [Loc.T("自动", "Automatic"), WeatherSources.Name(HeFengSource.Id)],
+        var provider = WeatherData.Provider;
+        string[] sources = [BrimDeck.Core.WeatherSettings.AutoSource, "hefeng"];
+        var source = Row(Loc.T("来源", "Source"), ProfileCombo(Loc.T("来源", "Source"), [Loc.T("自动", "Automatic"), Loc.T("和风天气", "QWeather")],
                 Math.Max(0, Array.IndexOf(sources, S.Weather.Source)), index => { Change(s => s.Weather.Source = sources[index]); Notify(); }, 160),
             Note(Loc.T("自动：根据地点所在的地区，自动选用合适的天气服务获取天气。\n和风天气：使用和风天气获取天气，需要填写 API Host 与 API Key。",
                 "Automatic: picks a suitable weather service for the region of each place.\nQWeather: gets the weather from QWeather; needs your API Host and API Key.")));
@@ -184,7 +187,7 @@ public sealed partial class SettingsWindow
         var statusText = new WeatherInkText(status) { Height = 28, Margin = new Thickness(6, 0, 16, 0) };
         void ShowStatus()
         {
-            var check = HeFengMonitor.Current;
+            var check = provider?.SourceStatus ?? new HeFengCheck(HeFengState.Untested, "", default);
             var (text, color, filled) = !S.Weather.HeFengReady ? (Loc.T("未设置", "Not set up"), TextTertiary, false)
                 : check.State switch
                 {
@@ -202,7 +205,7 @@ public sealed partial class SettingsWindow
         fill.Style = (Style)FindResource("SettingsOutlineButton");
         var hefengControls = new StackPanel { Orientation = Orientation.Horizontal };
         hefengControls.Children.Add(dot); hefengControls.Children.Add(statusText); hefengControls.Children.Add(fill);
-        var hefeng = Row(WeatherSources.Name(HeFengSource.Id), hefengControls,
+        var hefeng = Row(Loc.T("和风天气", "QWeather"), hefengControls,
             Note(Loc.T("可选。填写自己的 API Host 与 API Key 后，可在“来源”中选择和风天气。", "Optional. Once your own API host and key are filled in, QWeather can be chosen as the source.")));
         Group(source, hefeng);
 
@@ -215,17 +218,17 @@ public sealed partial class SettingsWindow
                 if (lifetime.IsCancellationRequested) return;
                 if (city is null) { failed = true; ShowLocated(); return; }
                 state.LocatedCity = city;
-                WeatherLive.Located(city);
+                WeatherData.Provider?.LocatedAt(city);
                 ShowLocated();
             }
             catch (Exception) when (!lifetime.IsCancellationRequested) { failed = true; ShowLocated(); }
             catch { }
         }
         if (S.Weather.UseLocation) _ = LocateAsync();
-        HeFengMonitor.Changed += OnStatus;
+        if (provider is not null) provider.SourceStatusChanged += OnStatus;
         // The page rebuilt (opened again from the panel, or after a change) sets its own rows first and this one leaves after: only its
         // own rows are let go, or the new page's would no longer be filled when a city is added.
-        cityRows.Unloaded += (_, _) => { HeFengMonitor.Changed -= OnStatus; lifetime.Cancel(); lifetime.Dispose(); if (ReferenceEquals(_fillWeatherCities, fillRows)) _fillWeatherCities = null; };
+        cityRows.Unloaded += (_, _) => { if (provider is not null) provider.SourceStatusChanged -= OnStatus; lifetime.Cancel(); lifetime.Dispose(); if (ReferenceEquals(_fillWeatherCities, fillRows)) _fillWeatherCities = null; };
     }
 
     // The saved cities' rows of the page on screen, filled again after a city is added.
@@ -252,7 +255,7 @@ public sealed partial class SettingsWindow
     // The window for QWeather's API host and key, with the test of the connection.
     private void ShowHeFengDialog()
     {
-        var shell = SyncDialog(WeatherSources.Name(HeFengSource.Id), 460);
+        var shell = SyncDialog(Loc.T("和风天气", "QWeather"), 460);
         // The steps in the console, by the names QWeather's own documents give its pages.
         string[] steps = Loc.IsEnglish
             ? ["Sign in to the QWeather console (console.qweather.com). Under Project Management, open a project (create one if there is none), choose Create credential in its credentials, pick API KEY as the authentication method and create it. Copy the API key it shows.",
@@ -301,7 +304,7 @@ public sealed partial class SettingsWindow
                 catch { MessageBox.Show(shell.Window, Loc.T("密钥保存失败。请检查写入权限后重试。", "The key could not be saved. Check the write permissions and try again.")); }
             }
             if (!changed) return false;
-            _app.QueueSave(); HeFengMonitor.Invalidate();
+            _app.QueueSave(); WeatherData.Provider?.InvalidateSource();
             foreach (var deck in _app.Decks) deck.WeatherSelectionChanged();
             return true;
         }
@@ -315,7 +318,7 @@ public sealed partial class SettingsWindow
             Save();
             test.IsEnabled = false; result.Text = Loc.T("正在测试…", "Testing…"); result.Foreground = UI.Brush(TextSecondary);
             HeFengCheck check;
-            try { check = await HeFengSource.ProbeAsync(S.Weather, _app.Lifetime.Token); }
+            try { check = WeatherData.Provider is { } weather ? await weather.ProbeAsync(S.Weather, _app.Lifetime.Token) : new(HeFengState.NotSent, Loc.T("天气已停用", "Weather is disabled"), default); }
             catch { check = new(HeFengState.Failed, Loc.T("无法完成测试", "The test could not complete"), default); }
             test.IsEnabled = true;
             (result.Text, result.Foreground) = check.State == HeFengState.Connected

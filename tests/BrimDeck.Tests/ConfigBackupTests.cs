@@ -175,11 +175,11 @@ internal static class ConfigBackupTests
 
         // The imported sounds the settings name, wherever they name them, go with the file and come back into the sounds folder.
         var voiced = settings.Copy();
-        voiced.NoticeStyles.Stay.Sound = NoticeSounds.ForFile(NoticeSoundKind.Loop, "alarm.wav");
+        voiced.NoticeStyles.Stay.Sound = NoticeSoundFiles.ForFile(NoticeSoundKind.Loop, "alarm.wav");
         voiced.NoticeApps = [new NoticeAppRule { Key = WeChatRows.AppKey, Name = "微信", Styles = new NoticeLevelStyles() }];
-        voiced.NoticeApps[0].Styles!.Flash.Sound = NoticeSounds.ForFile(NoticeSoundKind.Short, "bell.mp3");
-        voiced.AgentStyles[0].Done.Look.Sound = NoticeSounds.ForFile(NoticeSoundKind.Short, "bell.mp3");
-        voiced.AgentStyles[0].Approval.Look.Sound = NoticeSounds.ForFile(NoticeSoundKind.Short, "gone.mp3");
+        voiced.NoticeApps[0].Styles!.Flash.Sound = NoticeSoundFiles.ForFile(NoticeSoundKind.Short, "bell.mp3");
+        voiced.AgentStyles[0].Done.Look.Sound = NoticeSoundFiles.ForFile(NoticeSoundKind.Short, "bell.mp3");
+        voiced.AgentStyles[0].Approval.Look.Sound = NoticeSoundFiles.ForFile(NoticeSoundKind.Short, "gone.mp3");
         check("the sounds the settings name are found once each", ConfigBackup.SoundFiles(voiced).Order().SequenceEqual(["flash/bell.mp3", "flash/gone.mp3", "stay/alarm.wav"]));
         check("sound paths keep to the sounds folder", ConfigBackup.SoundPath("flash/bell.mp3") == "flash/bell.mp3" && ConfigBackup.SoundPath("stay/a b.wav") == "stay/a b.wav"
             && ConfigBackup.SoundPath("../bell.mp3") is null && ConfigBackup.SoundPath("flash/../../x.mp3") is null && ConfigBackup.SoundPath("other/bell.mp3") is null
@@ -212,10 +212,17 @@ internal static class ConfigBackupTests
             check("only sound files of a usable path are read", Unpack(oddSounds.ToArray()).Sounds.Keys.SequenceEqual(["stay/fine.wav"]));
         }
 
-        var notes = ConfigBackup.Notes([], [], [], [], ["someone@qq.com"], [], ["Claude Code"], ["微信"], ["gone.mp3"]);
-        check("the mailboxes, agents, message reading and sounds left to do are told in order", notes.Count == 4
-            && notes[0].Names.SequenceEqual(["someone@qq.com"]) && notes[1].Names.SequenceEqual(["Claude Code"]) && notes[2].Names.SequenceEqual(["微信"])
-            && notes[3].Names.SequenceEqual(["gone.mp3"]) && ConfigBackup.Notes([], [], [], [], [], [], [], [], []).Count == 0);
+        var rows = new System.Text.Json.Nodes.JsonArray { new System.Text.Json.Nodes.JsonObject { ["id"] = "custom" } };
+        var extra = new BackupContent(new BackupManifest { Version = "1.4.0" }, ConfigBackup.SettingsText(new()), new Dictionary<string, byte[]>(), null, null)
+            { Collections = new Dictionary<string, System.Text.Json.Nodes.JsonArray> { ["plugin-data/example.one/rows.json"] = rows } };
+        using (var archive = new MemoryStream())
+        {
+            ConfigBackup.Write(archive, extra);
+            archive.Position = 0;
+            var roundTripped = ConfigBackup.Read(archive, new Version(1, 4, 0));
+            check("a package-owned collection roundtrips through the backup without a host schema",
+                System.Text.Json.Nodes.JsonNode.DeepEquals(rows, roundTripped.Collections["plugin-data/example.one/rows.json"]));
+        }
 
         check("an export's file name says whether it holds keys", ConfigBackup.FileName(new DateTime(2026, 11, 17), false).EndsWith("2026-11-17.brimbackup")
             && ConfigBackup.FileName(new DateTime(2026, 11, 17), true) != ConfigBackup.FileName(new DateTime(2026, 11, 17), false));

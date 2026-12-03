@@ -59,6 +59,7 @@ public static class Profiles
     // profile's unless it is listed here.
     public static readonly IReadOnlySet<string> GlobalKeys = new HashSet<string>(StringComparer.Ordinal)
     {
+        nameof(DeckSettings.PluginGlobals), nameof(DeckSettings.DisabledPlugins), "SettingsFormat",
         nameof(DeckSettings.AppVersion), nameof(DeckSettings.LaunchAtStartup), nameof(DeckSettings.ShowTrayIcon), nameof(DeckSettings.Theme),
         nameof(DeckSettings.ThemeChoices), nameof(DeckSettings.Language), nameof(DeckSettings.UiFont), nameof(DeckSettings.SettingsFollowsFont),
         nameof(DeckSettings.HideHotkey), nameof(DeckSettings.ExpandHotkey), nameof(DeckSettings.ResizeHotkey), nameof(DeckSettings.MoveHotkey),
@@ -93,7 +94,7 @@ public static class Profiles
     // A profile's part of these settings, as settings.json writes it.
     public static JsonObject Values(DeckSettings settings)
     {
-        var all = JsonSerializer.SerializeToNode(settings)!.AsObject();
+        var all = PluginSettings.Serialize(settings);
         return new JsonObject(all.Where(pair => IsProfileKey(pair.Key)).Select(pair => KeyValuePair.Create(pair.Key, pair.Value?.DeepClone())));
     }
 
@@ -106,15 +107,19 @@ public static class Profiles
     // changes every profile's values with the ordinary settings.)
     public static DeckSettings With(DeckSettings settings, JsonObject? values)
     {
-        var all = JsonSerializer.SerializeToNode(settings)!.AsObject();
+        var all = PluginSettings.Serialize(settings);
         if (values is not null)
         {
             foreach (var (key, value) in Defaults.Value)
                 if (!values.ContainsKey(key)) all[key] = value?.DeepClone();
             foreach (var (key, value) in values)
                 if (IsProfileKey(key)) all[key] = value?.DeepClone();
+            // Old in-memory profiles and callers may supply their saved flat overrides.
+            if (values.Any(pair => PluginSettings.IsLegacyKey(pair.Key))) PluginSettings.ImportRow(all, false);
         }
         var merged = all.Deserialize<DeckSettings>() ?? new();
+        merged.PackageValidation = settings.PackageValidation;
+        merged.ActiveThemePreferences = settings.ActiveThemePreferences;
         merged.Normalize();
         return merged;
     }
@@ -139,18 +144,10 @@ public static class Profiles
     {
         if (id == settings.CurrentProfile || Find(settings, id) is not { } profile) return settings;
         var shown = With(settings, profile.Values);
-        AppColorsFor(shown, settings);
-        return shown;
-    }
-
-    // The applications' colors for the settings' theme: those kept for it (ThemeChoices), else the ones in use.
-    private static void AppColorsFor(DeckSettings shown, DeckSettings current)
-    {
         var theme = PanelThemes.NormalizeId(shown.PanelTheme);
-        if (theme == PanelThemes.NormalizeId(current.PanelTheme) || !shown.ThemeChoices.TryGetValue(theme, out var kept)) return;
-        foreach (var app in shown.Apps)
-            if (kept.Apps.TryGetValue(app.InstanceId.ToString("N"), out var colors))
-            { app.ThemeColor = colors.Theme; app.WarningColor = colors.Warning; app.CriticalColor = colors.Critical; }
+        if (theme != PanelThemes.NormalizeId(settings.PanelTheme) && shown.ThemeChoices.TryGetValue(theme, out var kept))
+            PanelThemes.RestoreShared(shown, kept, clearMissing: false);
+        return shown;
     }
 
     // The current profile keeps the settings in use: every change to them is the profile's at once.
@@ -167,13 +164,9 @@ public static class Profiles
         var theme = PanelThemes.NormalizeId(next.PanelTheme);
         if (from != theme)
         {
-            next.ThemeChoices[from] = ThemeChoices.From(left);
+            PanelThemes.SaveChoices(next, left, from);
             if (next.ThemeChoices.TryGetValue(theme, out var kept))
-                foreach (var app in next.Apps)
-                {
-                    var colors = kept.Apps.GetValueOrDefault(app.InstanceId.ToString("N"));
-                    app.ThemeColor = colors?.Theme ?? ""; app.WarningColor = colors?.Warning ?? ""; app.CriticalColor = colors?.Critical ?? "";
-                }
+                PanelThemes.RestoreShared(next, kept, clearMissing: true);
         }
         next.CurrentProfile = to;
         next.Normalize();
@@ -189,9 +182,8 @@ public static class Profiles
         var next = With(edited, Values(settings));
         if (PanelThemes.NormalizeId(edited.PanelTheme) != PanelThemes.NormalizeId(settings.PanelTheme))
         {
-            next.ThemeChoices[PanelThemes.NormalizeId(edited.PanelTheme)] = ThemeChoices.From(edited);
-            foreach (var app in next.Apps)
-                if (settings.Entry(app.InstanceId) is { } own) { app.ThemeColor = own.ThemeColor; app.WarningColor = own.WarningColor; app.CriticalColor = own.CriticalColor; }
+            PanelThemes.SaveChoices(next, edited, PanelThemes.NormalizeId(edited.PanelTheme));
+            PanelThemes.RestoreShared(next, ThemeChoices.From(settings), clearMissing: false);
         }
         // The profiles are the current settings' own: the edit carries the list as it was read.
         next.Profiles = [.. settings.Profiles.Select(p => p.Copy())];

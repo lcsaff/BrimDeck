@@ -13,6 +13,12 @@ internal static class PortableUpdateTests
     {
         Manifest(check);
         await Backend(Path.Combine(root, "portable-backend"), check);
+        var stage = Directory.CreateDirectory(Path.Combine(root, "select-packages")).FullName;
+        File.WriteAllLines(Path.Combine(stage, PortableUpdate.ListFile), ["BrimDeck.exe", "sample-cli.exe", "BrimDeck.full-only", @"plugins\one\manifest.json", @"plugins\two\manifest.json"]);
+        File.WriteAllText(Path.Combine(stage, "BrimDeck.full-only"), "sample-cli.exe");
+        PortableUpdate.SelectPackageSources(stage, new HashSet<string> { "two" });
+        check("portable core update preserves edition and refreshes only selected plugins",
+            PortableUpdate.Files(stage).ToHashSet().SetEquals(["BrimDeck.exe", @"plugins\two\manifest.json", PortableUpdate.CoreMarker, PortableUpdate.ListFile]));
         Replace(Path.Combine(root, "portable-replace"), check);
     }
 

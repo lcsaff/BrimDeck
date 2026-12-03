@@ -67,7 +67,7 @@ public sealed class NoticeLevelStyles
 
     public NoticeLevelStyles Copy() => new() { Flash = Flash.Copy(), Stay = Stay.Copy(), Call = Call?.Copy() };
 
-    internal void Normalize()
+    public void Normalize()
     {
         Flash ??= new(); Stay ??= new() { Liquid = true };
         Flash.Normalize(); Stay.Normalize(); Call?.Normalize();

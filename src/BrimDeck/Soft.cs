@@ -48,16 +48,21 @@ internal static class Soft
     public static bool For(DeckSettings? settings) =>
         MotionConditions.Allowed(settings?.Animations != false, SystemParameters.ClientAreaAnimation, SystemParameters.HighContrast);
     // For something on screen: its panel's settings when it belongs to a panel, otherwise the profile in use.
-    public static bool At(DependencyObject? element) => PanelOf(element) is { } deck ? For(deck.PanelSettings) : Enabled;
+    private static readonly DependencyProperty PanelSettingsProperty = DependencyProperty.RegisterAttached(
+        "PanelSettings", typeof(DeckSettings), typeof(Soft));
+
+    internal static void SetPanelSettings(Window panel, DeckSettings settings) => panel.SetValue(PanelSettingsProperty, settings);
+
+    public static bool At(DependencyObject? element) => PanelSettingsOf(element) is { } settings ? For(settings) : Enabled;
     // The panel something belongs to. A menu or pop-up belongs to what it opens from, and a window a panel opened (the model
     // details' date and filter windows) to its owner, so the walk goes through those as well as through parents.
-    private static MainWindow? PanelOf(DependencyObject? element)
+    private static DeckSettings? PanelSettingsOf(DependencyObject? element)
     {
         for (int step = 0; element is not null && step < 512; step++)
         {
             switch (element)
             {
-                case MainWindow deck: return deck;
+                case Window window when window.GetValue(PanelSettingsProperty) is DeckSettings settings: return settings;
                 case Window window: element = window.Owner; continue;
                 case System.Windows.Controls.ContextMenu { PlacementTarget: { } target }: element = target; continue;
                 case System.Windows.Controls.ToolTip { PlacementTarget: { } target }: element = target; continue;
@@ -148,16 +153,7 @@ internal static class Soft
     private static IEasingFunction Frozen(Freezable ease) { ease.Freeze(); return (IEasingFunction)ease; }
 }
 
-// Cubic Bézier easing with CSS semantics, so the surface follows the same curve as the approved mock-up. EasingFunctionBase
-// mirrors EaseInCore unless the mode is EaseIn (its default is EaseOut), which turned every curve here back to front: the
-// soft landing started slowly and stopped hard. The curve is the whole easing, so the mode is EaseIn.
-public sealed class BezierEase : EasingFunctionBase
-{
-    private readonly double _x1, _y1, _x2, _y2;
-    public BezierEase(double x1, double y1, double x2, double y2) { _x1 = x1; _y1 = y1; _x2 = x2; _y2 = y2; EasingMode = EasingMode.EaseIn; }
-    protected override Freezable CreateInstanceCore() => new BezierEase(_x1, _y1, _x2, _y2);
-    protected override double EaseInCore(double normalizedTime) => Curves.Bezier(_x1, _y1, _x2, _y2, normalizedTime);
-}
+
 
 // Curves.Follow as a WPF easing; see BezierEase for the mode.
 public sealed class FollowEase : EasingFunctionBase

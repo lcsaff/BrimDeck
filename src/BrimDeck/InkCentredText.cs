@@ -33,7 +33,7 @@ internal sealed class InkCentredText : FrameworkElement
         _text = text;
         AddVisualChild(text);
         AddLogicalChild(text);
-        IsVisibleChanged += (_, _) => FitBox();
+        IsVisibleChanged += (_, args) => { if ((bool)args.NewValue) FitBox(); };
     }
 
     public TextBlock Text => _text;

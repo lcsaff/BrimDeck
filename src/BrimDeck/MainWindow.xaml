@@ -54,6 +54,8 @@
             <Grid x:Name="ContentCanvas" Width="760" Height="240" Margin="0" HorizontalAlignment="Center">
               <Grid.RowDefinitions><RowDefinition x:Name="ToolbarRow" Height="36"/><RowDefinition Height="*"/></Grid.RowDefinitions>
               <Grid Grid.Row="1" x:Name="UsageContent" Margin="6,0,6,10"/>
+              <ContentControl Grid.Row="1" x:Name="PluginPageContent" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+              <TextBlock Grid.Row="1" x:Name="EmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource PanelSecondary}" Visibility="Collapsed"/>
               <Grid Grid.Row="1" x:Name="MonitorContent" Visibility="Collapsed"/>
               <Grid Grid.Row="1" x:Name="MusicContent" Visibility="Collapsed"/>
               <Grid Grid.Row="1" x:Name="NoticesContent" Visibility="Collapsed"/>

@@ -165,11 +165,11 @@ static class StripAdmissionTests
         drives.Sources = ["C:", "E:", "F:"];
         var admission = new StripAdmission();
         admission.Update(snapshot, readings, states);
-        check("Letters: only the letters with a figure show, in order", admission.Letters(drives).SequenceEqual(["C:", "E:"])
-            && admission.Shows(Storage_, "C:" + Heat) && !admission.Shows(Storage_, "E:" + Heat));
+        check("Letters: storage capacity boxes appear for the listed volumes, in order", admission.Letters(drives).SequenceEqual(["C:", "E:"])
+            && admission.Shows(Storage_, "C:") && !admission.Shows(Storage_, "F:"));
         string layout = admission.Layout;
-        drives.Figures = [CompactFigures.Temperature];
-        check("Letters: with only the temperature chosen, a hard disk's letter does not show", admission.Letters(drives).SequenceEqual(["C:"]));
+        drives.Gauge = DriveGauge.Activity;
+        check("Letters: a box waiting for its first active-time value stays hidden", admission.Letters(drives).Count == 0);
         admission.Update(snapshot, readings, states);
         check("Letters: a change of the figures builds the row again", admission.Layout != layout);
         drives.Sources = ["D:"];

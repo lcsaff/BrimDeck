@@ -28,7 +28,7 @@ static class QianwenUsageTests
             !ProviderCatalog.IsUsageSource(ProviderId.Qianwen) && !ProviderCatalog.IsUsageSource(ProviderId.QwenCloud) &&
             ProviderCatalog.Key(ProviderId.Qianwen) == "qianwen" && ProviderCatalog.Key(ProviderId.QwenCloud) == "qwencloud" &&
             (int)ProviderId.Qianwen == 33 && (int)ProviderId.QwenCloud == 34 && ProviderCatalog.Name(ProviderId.QwenCloud) == "QwenCloud" &&
-            PanelThemes.AppKey(ProviderId.Qianwen) == "manual" && AppPresets.ThemeColor(ProviderId.QwenCloud) == AppPresets.ManualColor &&
+            ProviderAppearance.AppKey(ProviderId.Qianwen) == "manual" && ProviderAppearance.ThemeColor(ProviderId.QwenCloud) == ProviderAppearance.ManualColor &&
             ProviderCatalog.QuotaDescription(ProviderId.Qianwen).Length > 0 && ProviderCatalog.QuotaDescription(ProviderId.QwenCloud).Length > 0 &&
             JsonSerializer.Deserialize<DeckSettings>(JsonSerializer.Serialize(new DeckSettings { Apps = [new AppEntry { QuotaSource = ProviderId.QwenCloud }] }))!.Apps.Single().QuotaSource == ProviderId.QwenCloud);
         check("Each edition signs in and reads at its own hosts and region, with a sign-in kept apart from the other's",

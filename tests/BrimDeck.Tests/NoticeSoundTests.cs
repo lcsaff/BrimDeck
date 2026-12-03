@@ -33,7 +33,7 @@ internal static class NoticeSoundTests
             NoticeSounds.BuiltIn.Any(sound => sound.Id == NoticeSounds.DefaultShort && sound.Kind == NoticeSoundKind.Short)
             && NoticeSounds.BuiltIn.Any(sound => sound.Id == NoticeSounds.DefaultLoop && sound.Kind == NoticeSoundKind.Loop)
             && NoticeSounds.BuiltIn.Select(sound => sound.Id).Distinct().Count() == NoticeSounds.BuiltIn.Count
-            && NoticeSounds.BuiltIn.All(sound => sound.Id.Length > 0 && !sound.Id.StartsWith(NoticeSounds.FilePrefix) && sound.Chinese.Length > 0 && sound.English.Length > 0));
+            && NoticeSounds.BuiltIn.All(sound => sound.Id.Length > 0 && !sound.Id.StartsWith(NoticeSoundFiles.FilePrefix) && sound.Chinese.Length > 0 && sound.English.Length > 0));
         check("Sound: the volume slider's half is a quarter of the amplitude, and it stays within 0 and 1",
             NoticeSounds.Gain(0) == 0 && NoticeSounds.Gain(100) == 1 && Math.Abs(NoticeSounds.Gain(50) - .25) < 1e-9 && NoticeSounds.Gain(-5) == 0 && NoticeSounds.Gain(400) == 1);
     }
@@ -41,9 +41,9 @@ internal static class NoticeSoundTests
     private static void Files(Action<string, bool> check)
     {
         check("Sound file: an imported file is named by its group and a plain file name with a known extension",
-            NoticeSounds.Imported("file:flash/bell.mp3") == (NoticeSoundKind.Short, "bell.mp3") && NoticeSounds.Imported("file:stay/我的 铃声.WAV") == (NoticeSoundKind.Loop, "我的 铃声.WAV")
-            && NoticeSounds.Imported("ding") is null && NoticeSounds.ForFile(NoticeSoundKind.Short, "a.wav") == "file:flash/a.wav" && NoticeSounds.ForFile(NoticeSoundKind.Loop, "a.wav") == "file:stay/a.wav"
-            && NoticeSounds.GroupFolder(@"C:\Data\sounds", NoticeSoundKind.Short) == @"C:\Data\sounds\flash" && NoticeSounds.GroupFolder(@"C:\Data\sounds", NoticeSoundKind.Loop) == @"C:\Data\sounds\stay");
+            NoticeSoundFiles.Imported("file:flash/bell.mp3") == (NoticeSoundKind.Short, "bell.mp3") && NoticeSoundFiles.Imported("file:stay/我的 铃声.WAV") == (NoticeSoundKind.Loop, "我的 铃声.WAV")
+            && NoticeSoundFiles.Imported("ding") is null && NoticeSoundFiles.ForFile(NoticeSoundKind.Short, "a.wav") == "file:flash/a.wav" && NoticeSoundFiles.ForFile(NoticeSoundKind.Loop, "a.wav") == "file:stay/a.wav"
+            && NoticeSoundFiles.GroupFolder(@"C:\Data\sounds", NoticeSoundKind.Short) == @"C:\Data\sounds\flash" && NoticeSoundFiles.GroupFolder(@"C:\Data\sounds", NoticeSoundKind.Loop) == @"C:\Data\sounds\stay");
         check("Sound file: a file plays only at the levels of the group it was imported into; at the other group's level the default plays",
             NoticeSounds.Of("file:flash/bell.mp3", NoticeLevel.Glow) == "file:flash/bell.mp3" && NoticeSounds.Of("file:flash/bell.mp3", NoticeLevel.Lively) == "file:flash/bell.mp3"
             && NoticeSounds.Of("file:stay/bell.mp3", NoticeLevel.Persistent) == "file:stay/bell.mp3"
@@ -52,12 +52,12 @@ internal static class NoticeSoundTests
         check("Sound file: a name without a known group, that leaves the group's folder or is no audio file is never a file (the default plays)",
             new[] { "file:bell.mp3", "file:other/a.wav", "file:/a.wav", "file:Flash/a.wav", "file:flash/..\\secrets.dat", "file:flash/../a.wav", "file:flash/C:\\a.wav", "file:flash/sub/a.wav",
                     "file:flash/a.exe", "file:flash/a", "file:flash/.wav", "file:flash/ a.wav", "file:flash/", "file:flash/a.wav:stream", "file:flash/" + new string('a', 130) + ".wav" }
-                .All(sound => NoticeSounds.Imported(sound) is null && NoticeSounds.Of(sound, NoticeLevel.Glow) == NoticeSounds.DefaultShort));
+                .All(sound => NoticeSoundFiles.Imported(sound) is null && NoticeSounds.Of(sound, NoticeLevel.Glow) == NoticeSounds.DefaultShort));
         check("Sound file: an import keeps the file's name, numbers it when the folder has one of that name, and lowers the extension",
             NoticeSounds.ImportName(@"C:\Music\Bell.MP3", []) == "Bell.mp3" && NoticeSounds.ImportName(@"C:\Music\bell.mp3", ["Bell.mp3"]) == "bell (2).mp3"
             && NoticeSounds.ImportName(@"C:\Music\bell.mp3", ["bell.mp3", "bell (2).mp3"]) == "bell (3).mp3"
-            && NoticeSounds.SafeFileName(NoticeSounds.ImportName(@"C:\Music\" + new string('长', 200) + ".flac", []))
-            && NoticeSounds.SafeFileName(NoticeSounds.ImportName(@"C:\Music\.hidden.wav", [])));
+            && NoticeSoundFiles.SafeFileName(NoticeSounds.ImportName(@"C:\Music\" + new string('长', 200) + ".flac", []))
+            && NoticeSoundFiles.SafeFileName(NoticeSounds.ImportName(@"C:\Music\.hidden.wav", [])));
         string folder = Path.Combine(Path.GetTempPath(), "BrimDeck-Sounds-" + Guid.NewGuid().ToString("N"));
         try
         {

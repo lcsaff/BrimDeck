@@ -30,7 +30,7 @@ public partial class MainWindow
     // The unread notices' number and the newest of each application, newest first.
     private (int Count, List<Notice> Apps) NoticeStripContent()
     {
-        if (_app.Notices is not { } center || !Settings.ShowsNotices(EffectiveStyle)) return (0, []);
+        if (!_app.HasContribution("brimdeck.notices.compact") || _app.Notices is not { } center || !Settings.ShowsNotices(EffectiveStyle)) return (0, []);
         var hub = center.Hub;
         int count = UnreadCount(hub);
         if (count == 0) return (0, []);
@@ -66,7 +66,7 @@ public partial class MainWindow
         var (count, apps) = NoticeStripContent();
         _noticeStripShown = NoticeStripKey(count, apps); _compactNotices = null;
         if (count == 0) return null;
-        double s = CompactMusicLayout.SafeScale(scale), dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double s = CompactGeometry.SafeScale(scale), dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         var marks = new List<FrameworkElement>();
         if (apps.Count == 0) marks.Add(CompactStacks.Plate(CompactStacks.Diameter(s), s, Look, NoticeBadges.Glyph(NoticeGlyph.Bell, Math.Round(CompactStacks.Diameter(s) * .5), Look.ColorOf("textPrimary"))));
         // Oldest of those shown at the left, the newest at the right, on top.

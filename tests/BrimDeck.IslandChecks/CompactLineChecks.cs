@@ -5,6 +5,8 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using BrimDeck;
 using BrimDeck.Core;
+using BrimDeck.PluginHost;
+using System.Text.Json.Nodes;
 
 // The collapsed row's one line (CompactLine), measured on the row's own parts drawn offscreen at 100 to 300 % and at several
 // heights of the row: the system readings, the devices' batteries, a quota ring, the notices' icons with their number, the file
@@ -28,6 +30,11 @@ internal static class CompactLineChecks
     {
         // The clock's own fonts are read through pack URIs, which an Application registers.
         var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var packages = OfficialPackages.Discover(AppContext.BaseDirectory, typeof(App).Assembly);
+        using var runtime = new PluginRuntime(ApplicationVersion.Parse(typeof(App).Assembly.GetName().Version?.ToString()), new NoSettings());
+        runtime.Load(packages.Plugins.Where(p => p.Manifest.Id == "brimdeck.clock"));
+        if (runtime.Contributions.All(c => c.Contribution.Id != ClockViews.CompactId))
+            throw new InvalidOperationException("The verified clock plugin is required for compact line checks. " + packages.Errors.GetValueOrDefault("brimdeck.clock"));
         var main = new Window();
         app.MainWindow = main;
         Motion.Enabled = false;
@@ -44,11 +51,19 @@ internal static class CompactLineChecks
                 double row = layout.RowHeight, middle = CompactLine.Middle(row, dpi) * dpi;
                 var inks = new List<Ink>();
                 var pictures = new List<(byte[] Pixels, int Width, int Height)>();
-                foreach (var (name, part, figures, marks) in Parts(scale, dpi, layout))
+                foreach (var (name, part, figures, marks) in Parts(scale, dpi, layout, runtime))
                 {
-                    var (pixels, width, height) = Render(part, row, dpi);
+                    var (pixels, width, height) = Render(part, row, dpi, name == "clock");
                     pictures.Add((pixels, width, height));
                     var runs = Runs(pixels, width, height, (int)Math.Floor(2.6 * dpi * scale));
+                    // A rate has one arrow followed by one numeric quantity. At large scales the gaps inside
+                    // "181K" split its digits into several ink runs. Measure the full quantity, as for "118K",
+                    // so the font's rounded-digit overshoot is not compared with the flat bottom of only "1K".
+                    if (name is "download" or "upload" && runs.Count > 1)
+                    {
+                        var quantity = runs.Skip(1).ToArray();
+                        runs = [runs[0], (quantity.Min(run => run.Top), quantity.Max(run => run.Bottom))];
+                    }
                     for (int i = 0; i < runs.Count; i++)
                     {
                         bool figure = figures.Contains(i) || figures.Contains(i - runs.Count), mark = marks.Contains(i) || marks.Contains(i - runs.Count);
@@ -66,7 +81,7 @@ internal static class CompactLineChecks
                 }
                 // The dial's circle and the device's ring, both sixteen DIPs at the row's scale, start on the same row.
                 // Where the circle is an odd number of pixels across, its first row is half covered and may or may not count.
-                double dialTop = inks.First(ink => ink.Name == "memory[0]").Top, ringTop = inks.First(ink => ink.Name == "device[0]").Top, across = CompactMusicLayout.Whole(16 * scale) * dpi;
+                double dialTop = inks.First(ink => ink.Name == "memory[0]").Top, ringTop = inks.First(ink => ink.Name == "device[0]").Top, across = CompactGeometry.Whole(16 * scale) * dpi;
                 bool whole = Math.Abs(across - Math.Round(across)) < 1e-6 && (int)Math.Round(across) % 2 == 0;
                 if (Math.Abs(dialTop - ringTop) > (whole ? 0 : 1))
                 {
@@ -98,11 +113,17 @@ internal static class CompactLineChecks
 
     // The row's parts, each with which of its runs of ink are figures (digits ending on the baseline) and which are marks centred
     // on the midline; an index below zero counts from the last run.
-    private static IEnumerable<(string Name, FrameworkElement Part, int[] Figures, int[] Marks)> Parts(double scale, double dpi, CompactMusicLayout layout)
+    private sealed class NoSettings : IPluginSettingsStore
+    {
+        public JsonNode? Read(string pluginId, string? profileId) => null;
+        public void Write(string pluginId, string? profileId, JsonNode? value) => throw new NotSupportedException();
+    }
+
+    private static IEnumerable<(string Name, FrameworkElement Part, int[] Figures, int[] Marks)> Parts(double scale, double dpi, CompactMusicLayout layout, PluginRuntime runtime)
     {
         var look = PanelTheme.Main;
         var settings = new DeckSettings();
-        var colors = MonitorThemeColors.Strip(settings, look);
+        var colors = new StripColors(MonitorThemeColors.For(settings, look));
         // The cores at full load, so the columns show their whole height.
         var core = new CoreSample(0, 0, CoreTier.Performance, 1, 1, 2000d, 4000);
         var snapshot = new MonitorSnapshot(DateTimeOffset.Now, 2, new CpuSample([core, core with { Id = 1 }], 3000d), new MemorySample(100, 81, 10, 100),
@@ -128,7 +149,7 @@ internal static class CompactLineChecks
         var rings = new QuotaCarousel([(new double?[] { 60 }, "#E08A4A", "check", "", false)], layout.RingSize, layout.RingThickness, layout.RingScale, layout.RingGap, 1, 0, animate: false, rowHeight: layout.RowHeight);
         yield return ("quota", rings, [], [0]);
         // The notices' icon and their number; the file count.
-        double s = CompactMusicLayout.SafeScale(scale);
+        double s = CompactGeometry.SafeScale(scale);
         var icon = CompactStacks.Icon(null, CompactStacks.Diameter(s), s, look, "Q", Colors.Orange);
         var number = CompactStacks.Words("18", s, look.Primary);
         yield return ("notices", CompactStacks.Row(CompactStacks.Stack([(icon, 0.0)], s), number, s, dpi), [-1], [0]);
@@ -137,28 +158,27 @@ internal static class CompactLineChecks
         var title = new MusicMarquee { Text = "18 81", Width = 60 * scale, Height = layout.TextHeight, FontSize = layout.TextFont, Baseline = CompactLine.Baseline(layout.TextHeight, layout.TextFont, dpi) };
         yield return ("title", title, [0, 1], []);
         // The quota notice's words, a text block with a line height of its own, placed by its baseline in the row.
-        var words = UI.Fixed("81", layout.TextFont, Math.Max(1, CompactMusicLayout.Whole(16 * scale)), look.Primary, FontWeights.SemiBold);
+        var words = UI.Fixed("81", layout.TextFont, Math.Max(1, CompactGeometry.Whole(16 * scale)), look.Primary, FontWeights.SemiBold);
         words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var notice = new Canvas { Width = 40 * scale, Height = layout.RowHeight };
         words.UseLayoutRounding = false; Canvas.SetTop(words, CompactLine.Baseline(layout.RowHeight, layout.TextFont, dpi) - words.BaselineOffset);
         notice.Children.Add(words);
         yield return ("notice", notice, [0], []);
         // The clock and the equalizer at rest.
-        var clock = new ClockFace(ClockStyle.Minimal, true, false, [Colors.White], new DateTime(2026, 1, 1, 18, 11, 0), scale, look);
-        clock.Width = clock.ReservedWidth;
+        var clock = ClockViews.Create(runtime, settings, look, null, scale, new DateTime(2026, 1, 1, 18, 11, 0))!;
         yield return ("clock", clock, [], [0, 1, 2]);
         yield return ("equalizer", new MusicEqualizer { Bars = 4, Width = layout.EqualizerSize, Height = layout.EqualizerHeight, BarWidth = layout.EqualizerBar, OnRowLine = true }, [], [0]);
     }
 
     // The part in a row of its own, where the window puts it, as device pixels (BGRA).
-    private static (byte[] Pixels, int Width, int Height) Render(FrameworkElement part, double row, double dpi)
+    private static (byte[] Pixels, int Width, int Height) Render(FrameworkElement part, double row, double dpi, bool centered)
     {
         double width = Math.Ceiling(double.IsFinite(part.Width) ? part.Width : 200) + 4;
         // No layout rounding: outside a window an element rounds to the system's scale, not to the one rendered at. In the window
         // the parts' tops are whole device pixels (CompactLine.Top) and what stands inside them is kept off the rounding.
         var host = new Canvas { Width = width, Height = row, UseLayoutRounding = false };
         part.UseLayoutRounding = false;
-        Canvas.SetLeft(part, Math.Round(2 * dpi) / dpi); Canvas.SetTop(part, part is ClockFace ? CompactLine.TopOfCentred(row, part.Height, dpi) : CompactLine.Top(row, part.Height, dpi));
+        Canvas.SetLeft(part, Math.Round(2 * dpi) / dpi); Canvas.SetTop(part, centered ? CompactLine.TopOfCentred(row, part.Height, dpi) : CompactLine.Top(row, part.Height, dpi));
         host.Children.Add(part);
         VisualTreeHelper.SetRootDpi(host, new DpiScale(dpi, dpi));
         host.Measure(new Size(width, row)); host.Arrange(new Rect(0, 0, width, row)); host.UpdateLayout();

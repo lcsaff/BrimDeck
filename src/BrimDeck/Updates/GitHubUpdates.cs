@@ -16,14 +16,18 @@ internal static class GitHubUpdates
     // /releases/latest skips drafts and prereleases. The release workflow copies each beta's update.json to the beta-channel
     // release. Packages are fetched from their own tag so a release published between the check and the download cannot swap the file.
     // update.json is always read from GitHub; the package may come through a gh-proxy mirror when GitHub itself is slow.
-    public static InstallerUpdateBackend Create(string dataDirectory) => Create(new Uri(RepositoryUrl + "/releases/latest/download/" + UpdateManifest.FileName),
+    public static InstallerUpdateBackend Create(string dataDirectory, Func<IReadOnlySet<string>> installed) => Create(new Uri(RepositoryUrl + "/releases/latest/download/" + UpdateManifest.FileName),
         (manifest, package) => new Uri($"{RepositoryUrl}/releases/download/v{manifest.Version}/{package.File}"), Http, InstallerAppId, dataDirectory,
-        new Uri(RepositoryUrl + "/releases/download/beta-channel/" + UpdateManifest.FileName), new DownloadRoutes(Http, GitHubMirrors.For));
+        new Uri(RepositoryUrl + "/releases/download/beta-channel/" + UpdateManifest.FileName), new DownloadRoutes(Http, GitHubMirrors.For), installed);
 
     internal static InstallerUpdateBackend Create(Uri manifest, Func<UpdateManifest, UpdatePackage, Uri> package, HttpClient http, string appId, string dataDirectory,
-        Uri? betaManifest = null, DownloadRoutes? routes = null) =>
+        Uri? betaManifest = null, DownloadRoutes? routes = null, Func<IReadOnlySet<string>>? installed = null) =>
         new(http, manifest, package, BuildVersion, Path.Combine(dataDirectory, "updates"), Mode(appId, AppContext.BaseDirectory), betaManifest: betaManifest,
-            routes: routes);
+            routes: routes)
+        {
+            PreparePortableSource = installed is not null && File.Exists(Path.Combine(AppContext.BaseDirectory, PortableUpdate.CoreMarker))
+                ? source => PortableUpdate.SelectPackageSources(source, installed()) : null
+        };
 
     // A copy the installer registered updates through the installer; a portable copy replaces its own files.
     internal static UpdateMode Mode(string appId, string directory) =>

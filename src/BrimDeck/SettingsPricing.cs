@@ -39,7 +39,14 @@ public sealed partial class SettingsWindow
         refresh.Click+=async(_,_)=>
         {
             refresh.IsEnabled=false;refresh.Content=Loc.T("正在更新…", "Updating…");
-            try {await _app.Prices.RefreshAsync(true,_app.Lifetime.Token);foreach(var deck in _app.Decks)deck.RenderUsage();RefreshPriceRows();}
+            try
+            {
+                if (_app.UsagePlugin is not { } usage) return;
+                await usage.Prices.RefreshAsync(true, usage.Lifetime);
+                if (usage.Lifetime.IsCancellationRequested) return;
+                foreach (var deck in _app.Decks) deck.RenderUsage();
+                RefreshPriceRows();
+            }
             catch(OperationCanceledException) { }
             finally {refresh.IsEnabled=true;refresh.Content=Loc.T("更新价格", "Update prices");}
         };
@@ -105,7 +112,7 @@ public sealed partial class SettingsWindow
     {for(var item=element;item is not null;item=VisualTreeHelper.GetParent(item))if(item is T match)return match;return null;}
     internal void RefreshPriceRows()
     {
-        if(_page!=4||_priceTable is null)return;
+        if(_page!=4||_priceTable is null||_app.Prices is null)return;
         var query=_priceSearch?.Text.Trim()??"";
         var models=_app.Prices.Models.Where(m=>m.Model.Contains(query,StringComparison.OrdinalIgnoreCase)).Select(m=>new PriceRow(m)).ToArray();
         _priceTable.ItemsSource=models;
@@ -170,6 +177,7 @@ public sealed partial class SettingsWindow
             }
             var next=new TokenPrices(prices[0]!.Value,prices[1]!.Value,prices[2],prices[3],prices[4]);
             if(!adding&&model!.Prices==next){error.Visibility=Visibility.Collapsed;return true;}
+            if (_app.Prices is null) return false;
             if(!_app.Prices.TrySetManual(id.Text,next,!adding,out var message)){error.Text=message;error.Visibility=Visibility.Visible;return false;}
             if(!adding)model=model! with {Prices=next,Tiers=[]};
             error.Visibility=Visibility.Collapsed;foreach(var deck in _app.Decks)deck.RenderUsage();RefreshPriceRows();return true;

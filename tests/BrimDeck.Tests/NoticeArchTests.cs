@@ -77,6 +77,12 @@ internal static class NoticeArchTests
         var list = System.Text.RegularExpressions.Regex.Match(script, @"foreach \(\$rid in ([^)]*)\)");
         var rids = list.Success ? System.Text.RegularExpressions.Regex.Matches(list.Groups[1].Value, "'([^']+)'").Select(match => match.Groups[1].Value).ToList() : [];
         check("W15: Publish-Release.ps1 publishes every build WslPlatform picks, and no other", rids.Order().SequenceEqual(WslPlatform.Rids.Order()));
-        check("W15: each into wsl\\<rid>", script.Contains("\"wsl\\$rid\"", StringComparison.Ordinal) && script.Contains("-r $rid", StringComparison.Ordinal));
+        using var manifest = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(source.FullName, "plugins", "brimdeck.notices", "plugin.json")));
+        var files = manifest.RootElement.GetProperty("releaseFiles").EnumerateArray().Select(entry => entry.GetString()).ToHashSet();
+        check("W15: notices package owns all four verified WSL helpers",
+            script.Contains("brimdeck.notices/wsl/$rid", StringComparison.Ordinal) &&
+            files.Where(path => path?.StartsWith("wsl/", StringComparison.Ordinal) == true)
+                .ToHashSet().SetEquals(WslPlatform.Rids.Select(rid => $"wsl/{rid}/{WslPlatform.AgentName}")));
+        check("W15: notices package owns the Windows notification helper", files.Contains("helpers/BrimDeck.Notify.exe"));
     }
 }

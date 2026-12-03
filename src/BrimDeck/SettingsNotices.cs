@@ -1,3 +1,4 @@
+using BrimDeck.DesktopContracts;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -153,10 +154,10 @@ public sealed partial class SettingsWindow
             var next = new List<(string Sound, string Label)> { (NoticeSounds.None, Loc.T("无", "None")) };
             next.AddRange(NoticeSounds.BuiltIn.Where(sound => sound.Kind == kind).Select(sound => (sound.Id, sound.Name)));
             // Only the files imported into this group: those of the other group are not offered.
-            var files = NoticeSounds.Files(NoticeSounds.GroupFolder(center.SoundFolder, kind));
-            next.AddRange(files.Select(file => (NoticeSounds.ForFile(kind, file), file)));
+            var files = NoticeSounds.Files(NoticeSoundFiles.GroupFolder(center.SoundFolder, kind));
+            next.AddRange(files.Select(file => (NoticeSoundFiles.ForFile(kind, file), file)));
             // A chosen file that has left the folder stays listed, so that the row shows what is saved (the default plays meanwhile).
-            if (NoticeSounds.Imported(chosen) is { } gone && !files.Contains(gone.Name, StringComparer.OrdinalIgnoreCase)) next.Add((chosen, gone.Name + Loc.T("（文件不存在）", " (missing)")));
+            if (NoticeSoundFiles.Imported(chosen) is { } gone && !files.Contains(gone.Name, StringComparer.OrdinalIgnoreCase)) next.Add((chosen, gone.Name + Loc.T("（文件不存在）", " (missing)")));
             if (next.SequenceEqual(choices)) return;
             choices.Clear(); choices.AddRange(next);
             var labels = choices.Select(choice => choice.Label).ToList();
@@ -175,7 +176,7 @@ public sealed partial class SettingsWindow
                 string sound = choices[picked].Sound;
                 if (string.Equals(sound, chosen, StringComparison.OrdinalIgnoreCase)) return;
                 chosen = sound;
-                center.Sounds.Once(sound);
+                center.Sounds?.Once(sound);
                 edit(s => s.Sound = sound);
                 return;
             }
@@ -183,7 +184,7 @@ public sealed partial class SettingsWindow
             Show();
             if (await ImportSoundAsync(center, kind) is not { } imported) return;
             chosen = imported;
-            center.Sounds.Once(imported);
+            center.Sounds?.Once(imported);
             edit(s => s.Sound = imported);
             Fill();
             Show();
@@ -196,15 +197,16 @@ public sealed partial class SettingsWindow
     // imported into the group before, is not copied again.
     private async Task<string?> ImportSoundAsync(NoticeCenter center, NoticeSoundKind group)
     {
-        string kinds = string.Join(';', NoticeSounds.FileExtensions.Select(extension => "*" + extension));
+        string kinds = string.Join(';', NoticeSoundFiles.FileExtensions.Select(extension => "*" + extension));
         var dialog = new Microsoft.Win32.OpenFileDialog { Title = Loc.T("导入提示音", "Import a sound"), Filter = Loc.T("音频文件", "Audio files") + $" ({kinds})|{kinds}", CheckFileExists = true };
         if (dialog.ShowDialog(this) != true) return null;
-        string source = dialog.FileName, folder = NoticeSounds.GroupFolder(center.SoundFolder, group);
+        string source = dialog.FileName, folder = NoticeSoundFiles.GroupFolder(center.SoundFolder, group);
         try
         {
             long length = new FileInfo(source).Length;
-            if (length > NoticeSounds.MaxFileBytes) { SaveStatus(Loc.T("文件超过 50 MB，无法导入。", "The file is larger than 50 MB and cannot be imported."), true); return null; }
-            if (!NoticeSounds.FileExtensions.Contains(Path.GetExtension(source).ToLowerInvariant()) || !await NoticeSoundPlayer.PlayableAsync(source))
+            if (length > NoticeSoundFiles.MaxFileBytes) { SaveStatus(Loc.T("文件超过 50 MB，无法导入。", "The file is larger than 50 MB and cannot be imported."), true); return null; }
+            if (!NoticeSoundFiles.FileExtensions.Contains(Path.GetExtension(source).ToLowerInvariant()) ||
+                center.Sounds is not { } player || !await player.PlayableAsync(source))
             {
                 SaveStatus(Loc.T("无法播放这个文件。支持 WAV、MP3、M4A、AAC、FLAC、WMA。", "This file cannot be played. WAV, MP3, M4A, AAC, FLAC and WMA are supported."), true);
                 return null;
@@ -212,12 +214,12 @@ public sealed partial class SettingsWindow
             SaveStatus("");
             string name = NoticeSounds.ImportName(source, []), target = Path.Combine(folder, name);
             bool inFolder = string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase);
-            if (inFolder || File.Exists(target) && new FileInfo(target).Length == length) return NoticeSounds.ForFile(group, name);
+            if (inFolder || File.Exists(target) && new FileInfo(target).Length == length) return NoticeSoundFiles.ForFile(group, name);
             Directory.CreateDirectory(folder);
             name = NoticeSounds.ImportName(source, NoticeSounds.Files(folder));
             target = Path.Combine(folder, name);
             await Task.Run(() => File.Copy(source, target));
-            return NoticeSounds.ForFile(group, name);
+            return NoticeSoundFiles.ForFile(group, name);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -243,7 +245,7 @@ public sealed partial class SettingsWindow
                 _soundTry.Tick += (_, _) =>
                 {
                     _soundTry.Stop();
-                    center.Sounds.Once(NoticeSounds.Of(S.NoticeStyles.Flash.Sound, NoticeLevel.Glow) is { Length: > 0 } sound ? sound : NoticeSounds.DefaultShort);
+                    center.Sounds?.Once(NoticeSounds.Of(S.NoticeStyles.Flash.Sound, NoticeLevel.Glow) is { Length: > 0 } sound ? sound : NoticeSounds.DefaultShort);
                 };
             }
             _soundTry.Stop(); _soundTry.Start();
@@ -374,8 +376,8 @@ public sealed partial class SettingsWindow
         };
         var rows = new List<FrameworkElement> { Row(Loc.T("保留时间", "Keep for"), keep) };
         Button Rebuild() => ActionButton(Loc.T("清空并重建", "Clear and start again"), () => { center.ResetHistory(); ShowPage(NoticesSettingsPage); });
-        string Reason() => center.HistoryState == NoticeHistoryState.Refused && center.HistoryRefusal is { } refusal ? NoticeStorage.Describe(refusal, center.HistoryClosable) : NoticeHistory.Describe(center.HistoryState);
-        if (center.HistoryState == NoticeHistoryState.Unreadable || center.HistoryState == NoticeHistoryState.Refused && center.HistoryRefusal is null)
+        string Reason() => center.HistoryState == NoticeHistoryState.Refused && center.FolderError is { } reason ? reason : NoticeHistory.Describe(center.HistoryState);
+        if (center.HistoryState == NoticeHistoryState.Unreadable || center.HistoryState == NoticeHistoryState.Refused && center.FolderError is null)
             rows.Add(Row(Loc.T("无法读取已保存的通知", "Saved notices unreadable"), Rebuild(), TextLine(Reason(), 11, _palette.Negative)));
         else if (center.HistoryState is NoticeHistoryState.Unavailable or NoticeHistoryState.Refused or NoticeHistoryState.Denied)
         {
@@ -388,7 +390,7 @@ public sealed partial class SettingsWindow
             if (center.HistoryState == NoticeHistoryState.Refused)
             {
                 title = Loc.T("无法使用保存通知的文件夹", "The notices folder cannot be used");
-                if (center.HistoryRefusal == NoticeStorage.FolderTrust.Shared && center.HistoryClosable)
+                if (center.CanRestrictFolder)
                     Add(ActionButton(Loc.T("仅限本人访问", "Make it mine only"), async () => { await center.CloseHistoryFolderAsync(); ShowPage(NoticesSettingsPage); }));
             }
             else
@@ -560,7 +562,7 @@ public sealed partial class SettingsWindow
     // and unchangeable while the application's notifications are off in Windows; none for an id Windows keeps no setting under.
     private CheckBox? BannerSwitch(NoticeCenter center, string appId, string name)
     {
-        if (!NoticeBanners.Usable(appId) || appId == WindowsNoticeSource.OwnAppId) return null;
+        if (!NoticeBanners.Usable(appId) || appId == IWindowsNoticeSource.OwnAppId) return null;
         bool reading = false;
         CheckBox? toggle = null;
         toggle = NoticeToggle(name + " · " + Loc.T("系统横幅", "System banner"), false, value =>
@@ -765,7 +767,7 @@ public sealed partial class SettingsWindow
     private void ProgramSourcesSection(NoticeCenter center)
     {
         // brim.exe, the command line; a copy without it (an older folder) has brim-notify's program in its place.
-        var helper = BrimCommand.Installed ? BrimCommand.File : WslNoticeBridge.HelperPath;
+        var helper = BrimCommand.Installed ? BrimCommand.File : System.IO.Path.Combine(AppContext.BaseDirectory, "BrimDeck.Notify.exe");
         var copy = ActionButton(Loc.T("复制命令行路径", "Copy command line path"), () => { try { Clipboard.SetText(helper); } catch (System.Runtime.InteropServices.ExternalException) { } });
         copy.ToolTip = helper;
         string manageName = Loc.T("管理来源", "Manage sources");
@@ -831,7 +833,7 @@ public sealed partial class SettingsWindow
         SectionTitle("WSL", help: () => Loc.T("开启后，该发行版中的程序可以用命令行工具和 notify-send 在岛上提示。BrimDeck 不会为此启动发行版；发行版中你的程序全部结束 5 分钟后，接收程序自行退出，不妨碍 WSL 停止发行版。",
             "Once on, programs in the distribution can show notices with the command line tool and notify-send. BrimDeck never starts a distribution for this; 5 minutes after the last of your programs there ended, the receiving agent ends by itself, so WSL can stop the distribution."));
         var rows = new List<FrameworkElement>();
-        foreach (var name in WslLocations.Distributions())
+        foreach (var name in WslDistributions.Installed())
         {
             bool on = S.NoticeWslDistros.Contains(name, StringComparer.OrdinalIgnoreCase);
             var toggle = NoticeToggle(name, on, value => Change(s =>

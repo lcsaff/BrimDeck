@@ -20,6 +20,9 @@ internal sealed class GlobalHotkeys : IDisposable
     private const ushort RiKeyBreak = 1;
     private readonly HwndSource _source;
     private readonly HashSet<(HotkeyKind Kind, int Slot)> _registered = [];
+    private readonly Dictionary<int, string> _pluginKeys = [];
+    private int _lastPluginKey;
+    public event Action<string>? PluginPressed;
     private int _watchedKey;
     public event Action<HotkeyKind, int>? Pressed;
     // The watched key went down (auto-repeat while it is held included).
@@ -48,6 +51,25 @@ internal sealed class GlobalHotkeys : IDisposable
     private void Unregister(HotkeyKind kind, int slot)
     {
         if (_registered.Remove((kind, slot))) UnregisterHotKey(_source.Handle, Id(kind, slot));
+    }
+
+    public HotkeyStatus RegisterPlugin(string contributionId, uint modifiers, uint vk)
+    {
+        // Built-in registrations start at 0xB100. Keep the plugin IDs in a disjoint range.
+        // WM_HOTKEY can still be queued for an old registration when a package is reactivated.
+        int id = _lastPluginKey + 1;
+        if (id >= 0xB100) return HotkeyStatus.Invalid;
+        if (!RegisterHotKey(_source.Handle, id, modifiers, vk))
+            return Marshal.GetLastWin32Error() == ErrorHotkeyAlreadyRegistered ? HotkeyStatus.InUse : HotkeyStatus.Invalid;
+        _pluginKeys.Add(id, contributionId);
+        _lastPluginKey = id;
+        return HotkeyStatus.Active;
+    }
+
+    public void UnregisterPlugins()
+    {
+        foreach (int id in _pluginKeys.Keys) UnregisterHotKey(_source.Handle, id);
+        _pluginKeys.Clear();
     }
 
     // Watches a virtual-key code without taking it from other programs; false when Windows refuses the raw input registration.
@@ -94,6 +116,7 @@ internal sealed class GlobalHotkeys : IDisposable
     public void Dispose()
     {
         StopWatching();
+        UnregisterPlugins();
         foreach (var (kind, slot) in _registered.ToList()) Unregister(kind, slot);
         _source.RemoveHook(Hook); _source.Dispose();
     }
@@ -109,6 +132,12 @@ internal sealed class GlobalHotkeys : IDisposable
             return IntPtr.Zero;
         }
         if (message != WmHotkey) return IntPtr.Zero;
+        if (_pluginKeys.TryGetValue(wParam.ToInt32(), out var pluginId))
+        {
+            handled = true;
+            PluginPressed?.Invoke(pluginId);
+            return IntPtr.Zero;
+        }
         foreach (var (kind, slot) in _registered)
             if (wParam.ToInt32() == Id(kind, slot)) { handled = true; Pressed?.Invoke(kind, slot); break; }
         return IntPtr.Zero;

@@ -12,6 +12,14 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../plugins/brimdeck.shelf/Storage/BrimDeck.Shelf.Storage.csproj" />
+    <ProjectReference Include="../../plugins/brimdeck.agent/Sessions/BrimDeck.Agent.Sessions.csproj" />
+    <ProjectReference Include="../../plugins/brimdeck.notices/History/BrimDeck.Notices.History.csproj" />
+    <ProjectReference Include="../../plugins/brimdeck.notices/Engine/BrimDeck.Notices.Engine.csproj" />
+    <ProjectReference Include="../../plugins/brimdeck.weather/BrimDeck.Weather.csproj" />
+    <ProjectReference Include="../../plugins/brimdeck.usage/Readers/BrimDeck.Usage.Readers.csproj" />
+    <ProjectReference Include="../../plugins/brimdeck.mail/Transport/BrimDeck.Mail.Transport.csproj" />
+    <ProjectReference Include="../../plugins/brimdeck.agenda/Storage/BrimDeck.Agenda.Storage.csproj" />
     <ProjectReference Include="..\..\src\BrimDeck\BrimDeck.csproj" />
     <!-- The place services' answers the tests use, for the add-city scenes. -->
     <Compile Include="..\..\tests\BrimDeck.Tests\PlaceSearchTests.Recorded.cs" Link="PlaceSearchTests.Recorded.cs" />

@@ -28,6 +28,19 @@ var root = Path.Combine(Path.GetTempPath(), "BrimDeck-MediaTests-" + Guid.NewGui
 Directory.CreateDirectory(root);
 try
 {
+    string library = Path.Combine(root, "libcef.dll");
+    string heldOriginal = library + ".brimdeck-old-recovery";
+    await File.WriteAllTextAsync(heldOriginal, "original");
+    LibcefFile.CleanUp(library);
+    Check("Missing replacement never deletes the recoverable original", File.Exists(heldOriginal));
+    using (var cancelled = new CancellationTokenSource())
+    {
+        cancelled.Cancel();
+        bool stopped = false;
+        try { await LibcefFile.WriteAsync(library, NeteasePatch.Profile, true, "--netease-patch", cancelled.Token); }
+        catch (OperationCanceledException) { stopped = true; }
+        Check("Cancelled file control never reads or modifies the installed library", stopped && File.ReadAllText(heldOriginal) == "original");
+    }
     byte[] table = Enumerable.Range(0, 256).Select(i => (byte)i).ToArray(); NeteaseLog.Decode(table);
     byte[] inverse = new byte[256]; for (int i = 0; i < 256; i++) inverse[table[i]] = (byte)i;
     byte[] Encode(string s) => Encoding.UTF8.GetBytes(s).Select(b => inverse[b]).ToArray();

@@ -1,0 +1,16 @@
+{
+  "id": "brimdeck.weather",
+  "name": "天气",
+  "nameEn": "Weather",
+  "version": "1.0.0",
+  "settingsAliases": {"legacy:24":"brimdeck.weather.settings"},
+  "credentialIds": ["6f1c9b0e-8a2d-4f57-b3a6-0d5e4a71cf92"],
+  "dataPaths": ["weather","weather-cache"],
+  "minHostVersion": "1.4.0",
+  "maxHostVersion": "1.4.0",
+  "entryAssembly": "BrimDeck.Weather.dll",
+  "entryType": "BrimDeck.Weather.WeatherPlugin",
+  "contributionIds": ["brimdeck.weather.page", "brimdeck.weather.compact", "brimdeck.weather.settings", "brimdeck.weather.refresh", "brimdeck.weather.prompt"],
+  "privateFiles": ["BrimDeck.Notices.Graphics.dll", "BrimDeck.Weather.Services.dll"],
+  "dependencies": []
+}

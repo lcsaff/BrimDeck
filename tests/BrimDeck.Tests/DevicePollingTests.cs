@@ -34,7 +34,7 @@ static class DevicePollingTests
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !File.Exists(Path.Combine(root.FullName, "BrimDeck.sln"))) root = root.Parent;
         if (root is null) { check("Device polling: the source tree is found", false); return; }
-        var files = Directory.EnumerateFiles(Path.Combine(root.FullName, "src", "BrimDeck"), "*.cs", SearchOption.AllDirectories)
+        var files = Directory.EnumerateFiles(Path.Combine(root.FullName, "plugins", "brimdeck.devices"), "*.cs", SearchOption.AllDirectories)
             .Where(file => !file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar) && !file.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar))
             .ToDictionary(file => file, File.ReadAllText);
 

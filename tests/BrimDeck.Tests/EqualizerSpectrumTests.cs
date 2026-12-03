@@ -4,7 +4,7 @@ using static EqualizerAudio;
 // The level bars as a spectrum: every bar is a band of pitch, for every length the settings allow (3 to 20 bars).
 internal static class EqualizerSpectrumTests
 {
-    private static readonly int[] Lengths = Enumerable.Range(CompactMusicLayout.MinimumBars, CompactMusicLayout.MaximumBars - CompactMusicLayout.MinimumBars + 1).ToArray();
+    private static readonly int[] Lengths = Enumerable.Range(EqualizerOptions.MinimumBars, EqualizerOptions.MaximumBars - EqualizerOptions.MinimumBars + 1).ToArray();
 
     private static List<(double Time, double[] Levels)> Play(EqualizerSignal signal, Func<double, float> wave, double seconds, int bars, double start = 0) =>
         EqualizerAudio.Play(signal, wave, seconds, bars, EqualizerMode.Spectrum, start);

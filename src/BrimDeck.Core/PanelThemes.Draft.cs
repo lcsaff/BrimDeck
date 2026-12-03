@@ -70,11 +70,13 @@ public static partial class PanelThemes
 
     // The text of a theme file with the draft's changes written into it. Only the values that changed are touched: comments,
     // layout and everything else stay as they were. A key the file does not have yet goes first in its object.
-    public static string WriteDraft(string text, PanelThemeDraft draft)
+    public static string WriteDraft(string text, PanelThemeDraft draft, string? layer = null)
     {
-        foreach (var (key, value) in draft.Colors) text = SetMember(text, ["colors", key], Quote(value));
-        foreach (var (key, value) in draft.Apps) text = SetMember(text, ["apps", key], Quote(value));
-        foreach (var (key, value) in draft.Effects) text = SetMember(text, ["effects", key], value.ToString("0.###", CultureInfo.InvariantCulture));
+        if (layer is not (null or "night" or "dusk")) throw new ArgumentException("Unknown theme layer.", nameof(layer));
+        string[] Member(string section, string key) => layer is null ? [section, key] : [layer, section, key];
+        foreach (var (key, value) in draft.Colors) text = SetMember(text, Member("colors", key), Quote(value));
+        foreach (var (key, value) in draft.Apps) text = SetMember(text, Member("apps", key), Quote(value));
+        foreach (var (key, value) in draft.Effects) text = SetMember(text, Member("effects", key), value.ToString("0.###", CultureInfo.InvariantCulture));
         // A result that cannot be read back is never written.
         Parse(text);
         return text;

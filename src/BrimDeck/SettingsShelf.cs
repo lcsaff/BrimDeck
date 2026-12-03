@@ -141,16 +141,21 @@ public partial class SettingsWindow
     // A phrase being written (Guid.Empty for a new one), and a category just made, whose name is ready to type.
     private Guid? _phraseEdit;
     private Guid? _namingCategory;
-    private bool _shelfWatching, _shelfOwnEdit;
+    private bool _shelfOwnEdit;
+    private object? _settingsShelf;
+    private Action? _releaseSettingsShelf;
     private ShelfData ShelfData => _app.Shelf.Data;
 
     // Copies and changes made on the panel show on these pages while one is open; what a page changes it rebuilds itself.
     private void WatchShelf()
     {
-        if (_shelfWatching) return;
-        _shelfWatching = true;
-        _app.Shelf.Changed += ShelfDataChanged;
-        Closed += (_, _) => _app.Shelf.Changed -= ShelfDataChanged;
+        var shelf = _app.Shelf;
+        if (ReferenceEquals(_settingsShelf, shelf)) return;
+        _releaseSettingsShelf?.Invoke();
+        _settingsShelf = shelf; _releaseSettingsShelf = null;
+        if (shelf == null) return;
+        shelf.Changed += ShelfDataChanged;
+        _releaseSettingsShelf = () => shelf.Changed -= ShelfDataChanged;
     }
     private void ShelfDataChanged()
     {

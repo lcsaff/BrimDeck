@@ -27,11 +27,10 @@ internal sealed partial class Renderer
         {
             var center = Activator.CreateInstance(Type.GetType("BrimDeck.NoticeCenter, BrimDeck")!, Program.Any, null, [app], null)!;
             Program.SetProperty(app, "Notices", center);
-            agents = Activator.CreateInstance(Type.GetType("BrimDeck.AgentCenter, BrimDeck")!, Program.Any, null, [center], null)!;
-            Program.SetProperty(app, "Agents", agents);
-            sessions = (AgentSessions)agents.GetType().GetField("_sessions", Program.Any)!.GetValue(agents)!;
+            agents = FixtureAgent();
+                sessions = (AgentSessions)agents.GetType().GetField("_sessions", Program.Any)!.GetValue(agents)!;
             hub = (NoticeHub)center.GetType().GetProperty("Hub", Program.Any)!.GetValue(center)!;
-            Program.SetField(_deck, "_sessionsSubscribed", false);
+            Program.SetField(_deck, "_sessionsSubscribed", null);
             Program.SetField(_deck, "_noticesSubscribed", false);
         }
         void Report(string harness, string name, string id, string state, double minutesAgo, string? title = null, string? body = null, string project = "BrimDeck")

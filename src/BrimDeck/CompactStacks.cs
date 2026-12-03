@@ -19,10 +19,10 @@ namespace BrimDeck;
 internal static class CompactStacks
 {
     // An icon's diameter with its outline, at the row's scale.
-    public static double Diameter(double s) => CompactMusicLayout.Whole(19 * s);
+    public static double Diameter(double s) => CompactGeometry.Whole(19 * s);
     private static double Outline(double s) => Math.Max(1, Math.Round(1.5 * s * 2) / 2);
     // How far each next icon stands from the one before it: they overlap by about 40%.
-    private static double Step(double s) => Diameter(s) - CompactMusicLayout.Whole(7.5 * s);
+    private static double Step(double s) => Diameter(s) - CompactGeometry.Whole(7.5 * s);
     // The room the state's ring takes around the front icon.
     public static double RingPad(double s) => Math.Max(1.5, Math.Round(1.5 * s * 2) / 2);
 
@@ -138,7 +138,7 @@ internal static class CompactStacks
     // The row's words beside a stack, as the other parts' (the file transfer's count): 11.5 at scale 1, semibold.
     public static TextBlock Words(string text, double s, string color) => new()
     {
-        Text = text, FontFamily = UI.PanelFont, FontSize = CompactMusicLayout.Half(11.5 * s), FontWeight = FontWeights.SemiBold,
+        Text = text, FontFamily = UI.PanelFont, FontSize = CompactGeometry.Half(11.5 * s), FontWeight = FontWeights.SemiBold,
         Foreground = UI.Brush(color), TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Top
     };
 
@@ -148,7 +148,7 @@ internal static class CompactStacks
     {
         // The icons are centred on the part's midline and the words stand on the row's baseline (CompactLine): centred by its line
         // box, which holds the font's ascent and descent, a number stood a device pixel below the figures of the readings.
-        double height = Math.Max(stack.Height, CompactMusicLayout.Whole(16 * s)), middle = CompactLine.Middle(height, dpi);
+        double height = Math.Max(stack.Height, CompactGeometry.Whole(16 * s)), middle = CompactLine.Middle(height, dpi);
         stack.HorizontalAlignment = HorizontalAlignment.Left; stack.VerticalAlignment = VerticalAlignment.Top;
         stack.UseLayoutRounding = false; stack.Margin = new Thickness(0, middle - stack.Height / 2, 0, 0);
         var row = new Grid { Height = height, Background = Brushes.Transparent };
@@ -158,7 +158,7 @@ internal static class CompactStacks
         {
             double wordsWidth = Measure(words);
             if (reserve is not null) { var widest = Words(reserve, s, "#000000"); Typography.SetNumeralAlignment(widest, FontNumeralAlignment.Tabular); wordsWidth = Math.Max(wordsWidth, Measure(widest)); }
-            double start = DevicePixels.Up(stack.Width + CompactMusicLayout.Whole(5 * s), dpi);
+            double start = DevicePixels.Up(stack.Width + CompactGeometry.Whole(5 * s), dpi);
             words.HorizontalAlignment = HorizontalAlignment.Left; words.Margin = new Thickness(start, 0, 0, 0);
             CompactLine.Place(words, CompactLine.Above(middle, words.FontSize, dpi));
             row.Children.Add(words);
@@ -171,14 +171,14 @@ internal static class CompactStacks
     // The file transfer's count (CompactPart.Transfer): a tray and the number of files, as one fixed part.
     public static Grid Tray(int count, double scale, double dpi, PanelLook look)
     {
-        double s = CompactMusicLayout.SafeScale(scale), icon = CompactMusicLayout.Whole(14 * s), gap = CompactMusicLayout.Whole(3 * s);
+        double s = CompactGeometry.SafeScale(scale), icon = CompactGeometry.Whole(14 * s), gap = CompactGeometry.Whole(3 * s);
         // The number starts on a whole device pixel and the badge ends on one. Layout rounding moves a margin that lies between two
         // pixels onto the next (17 DIPs are 25.5 pixels at 150% and become 26), which took the room from the number: a count of two
         // digits no longer fit and, wrapping as every TextBlock does by default (App.xaml), stood on two lines cut by the badge.
         double start = DevicePixels.Up(icon + gap, dpi);
         var number = new TextBlock
         {
-            Text = count.ToString(CultureInfo.InvariantCulture), FontFamily = UI.PanelFont, FontSize = CompactMusicLayout.Half(11.5 * s), FontWeight = FontWeights.SemiBold,
+            Text = count.ToString(CultureInfo.InvariantCulture), FontFamily = UI.PanelFont, FontSize = CompactGeometry.Half(11.5 * s), FontWeight = FontWeights.SemiBold,
             Foreground = UI.Brush(look.Primary), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, TextWrapping = TextWrapping.NoWrap
         };
         Typography.SetNumeralAlignment(number, FontNumeralAlignment.Tabular);
@@ -188,7 +188,7 @@ internal static class CompactStacks
         // The tray is centred on the part's midline and the number stands on the row's baseline (CompactLine). The number used to be
         // centred by its line box and the tray by its box, whose drawing lay half a unit low: both stood a device pixel below the
         // figures and the rings beside them (150 %).
-        double height = CompactMusicLayout.Whole(16 * s), middle = CompactLine.Middle(height, dpi);
+        double height = CompactGeometry.Whole(16 * s), middle = CompactLine.Middle(height, dpi);
         CompactLine.Place(number, CompactLine.Above(middle, number.FontSize, dpi));
         var badge = new Grid { Width = DevicePixels.Up(start + digits, dpi), Height = height, Background = Brushes.Transparent };
         // The tray on the 16 unit grid of the row's other marks (PowerIcons), scaled to the icon's size with the same 1.35 DIP line,
@@ -280,7 +280,7 @@ internal static class CompactStacks
     // in an outline of the surface's color.
     private static FrameworkElement Badge(AgentState state, double s, PanelLook look, Color color)
     {
-        double size = CompactMusicLayout.Whole(9.5 * s), edge = Math.Max(1, Math.Round(s * 2) / 2), inner = size - 2 * edge;
+        double size = CompactGeometry.Whole(9.5 * s), edge = Math.Max(1, Math.Round(s * 2) / 2), inner = size - 2 * edge;
         var badge = new Grid { Width = size, Height = size, UseLayoutRounding = false, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -edge, -edge, 0) };
         badge.Children.Add(new Ellipse { Fill = UI.Brush(look.Hex("surface")) });
         badge.Children.Add(new Ellipse { Width = inner, Height = inner, Fill = new SolidColorBrush(color) });

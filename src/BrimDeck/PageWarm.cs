@@ -1,7 +1,7 @@
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Windows.Threading;
 using BrimDeck.Core;
+using BrimDeck.DesktopContracts;
 
 namespace BrimDeck;
 
@@ -40,29 +40,12 @@ internal static class PageWarm
 
     private static void Run()
     {
-        const BindingFlags All = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-        foreach (var type in Types) Prepare(type);
+        DesktopCodePreparation.Prepare(Types, CancellationToken.None);
         foreach (var type in Prepared)
         {
             try { RuntimeHelpers.RunClassConstructor(type.TypeHandle); }
             catch (Exception ex) when (ex is not OutOfMemoryException) { System.Diagnostics.Debug.WriteLine(ex); }
         }
 
-        // The type and its nested types: lambdas and local functions are compiled into nested types of their own.
-        static void Prepare(Type type)
-        {
-            if (type.ContainsGenericParameters) return;
-            foreach (var method in type.GetMethods(All)) PrepareMethod(method);
-            foreach (var constructor in type.GetConstructors(All)) PrepareMethod(constructor);
-            foreach (var nested in type.GetNestedTypes(All)) Prepare(nested);
-        }
-        static void PrepareMethod(MethodBase method)
-        {
-            if (method.IsAbstract || method.ContainsGenericParameters || method.GetMethodBody() is null) return;
-            // A method that cannot be prepared ahead (one the runtime would only compile in its own context) is compiled on first use
-            // as before.
-            try { RuntimeHelpers.PrepareMethod(method.MethodHandle); }
-            catch (Exception ex) when (ex is not OutOfMemoryException) { System.Diagnostics.Debug.WriteLine(ex); }
-        }
     }
 }

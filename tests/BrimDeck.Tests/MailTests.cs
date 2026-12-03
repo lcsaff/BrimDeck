@@ -113,10 +113,12 @@ internal static class MailTests
         settings.MailAccounts = [new() { Id = id, Provider = "qq", Address = " a@qq.com " }, new() { Id = id, Provider = "qq", Address = "b@qq.com" }, new() { Provider = "later-service", Address = "c@example.com", Host = "IMAP.example.com" },
             new() { Provider = "qq", Address = "" }];
         settings.Normalize();
+        settings.MailAccounts = MailAccounts.Normalize(settings.MailAccounts);
         check("Mail: saved mailboxes are cleaned: one per id, an address each, an unknown service as the mailbox's own server",
             settings.MailAccounts.Count == 2 && settings.MailAccounts[0].Address == "a@qq.com" && settings.MailAccounts[1] is { Provider: MailProviders.Custom, Host: "imap.example.com" });
         settings.MailAccounts = [.. Enumerable.Range(0, 20).Select(i => new MailAccount { Provider = "qq", Address = $"a{i}@qq.com" })];
         settings.Normalize();
+        settings.MailAccounts = MailAccounts.Normalize(settings.MailAccounts);
         check("Mail: any number of mailboxes is kept", settings.MailAccounts.Count == 20);
         var copy = settings.Copy();
         copy.MailAccounts[0].Address = "changed@qq.com";

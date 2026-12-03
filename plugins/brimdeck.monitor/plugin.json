@@ -1,0 +1,23 @@
+{
+  "id": "brimdeck.monitor",
+  "name": "系统监控",
+  "nameEn": "Monitor",
+  "version": "1.0.0",
+  "settingsAliases": {"legacy:9":"brimdeck.monitor.settings","legacy:10":"brimdeck.monitor.settings"},
+  "dataPaths": ["sensor-stops.json","sensor-pending.json"],
+  "minHostVersion": "1.4.0",
+  "maxHostVersion": "1.4.0",
+  "entryAssembly": "BrimDeck.Monitor.dll",
+  "releaseFiles": ["helpers/BrimDeck.Monitor.Setup.exe"],
+  "entryType": "BrimDeck.MonitorPlugin.MonitorPlugin",
+  "contributionIds": [
+    "brimdeck.monitor.page",
+    "brimdeck.monitor.compact",
+    "brimdeck.monitor.settings",
+    "brimdeck.monitor.sample"
+  ],
+  "dependencies": [],
+  "privateFiles": ["BrimDeck.ReadingColors.dll", "BrimDeck.Monitor.Model.dll",
+    "runtimes/win/lib/net10.0/System.ServiceProcess.ServiceController.dll"
+  ]
+}

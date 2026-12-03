@@ -84,9 +84,7 @@ public sealed class PanelPalette
     public IReadOnlyList<PanelThemeAdjustment> Adjustments { get; }
 
     // The theme's default color for an application column. The dark theme names every source, and every theme builds on it.
-    public ThemeColor? AppDefault(ProviderId id) => _apps.TryGetValue(PanelThemes.AppKey(id), out var color) ? color : _apps.TryGetValue("other", out var other) ? other : null;
-    // The color a column of this source has by default, as the panel draws it.
-    public ThemeColor AppColor(ProviderId id) => Readable(AppDefault(id) ?? ThemeColor.Parse(AppPresets.ThemeColor(id)));
+    public ThemeColor? AppDefault(string key) => _apps.TryGetValue(key, out var color) ? color : _apps.TryGetValue("other", out var other) ? other : null;
     public ThemeColor? WarningDefault => _apps.TryGetValue("warning", out var color) ? color : null;
     public ThemeColor? CriticalDefault => _apps.TryGetValue("critical", out var color) ? color : null;
     public ThemeColor WarningColor => Readable(WarningDefault ?? ThemeColor.Parse(AppPresets.WarningColor));

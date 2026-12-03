@@ -1,4 +1,4 @@
-﻿; BrimDeck installer. Build it with scripts/Publish-Release.ps1, which passes AppVersion and SourceDir.
+; BrimDeck installer. Build it with scripts/Publish-Release.ps1, which passes AppVersion and SourceDir.
 ; The other defines exist so scripts/Test-AppUpdate.ps1 can install an isolated copy under its own identity.
 ;
 ; Install:   install mode (current user / all users) -> folder -> Install -> finished page with
@@ -43,6 +43,12 @@
 ; Value the app writes under HKCU\...\Run for launch at startup (StartupRegistration).
 #ifndef RunValue
   #define RunValue "BrimDeck"
+#endif
+#ifndef SensorsService
+  #define SensorsService "BrimDeckSensors"
+#endif
+#ifndef MonitorSetupHash
+  #define MonitorSetupHash ""
 #endif
 #ifndef AppUserModelId
   #define AppUserModelId "BrimDeck.Desktop"
@@ -117,6 +123,11 @@ cht.LanguageID=$0404
 ExitFirstTitle=请先退出 {#AppName}
 ExitFirstText={#AppName} 正在运行。请右键点击任务栏通知区域中的 {#AppName} 图标，选择“退出”，然后点击“重试”。
 DesktopShortcut=创建桌面快捷方式
+InstallFull=包含官方插件
+InstallHostOnly=仅安装宿主
+HostComponent=BrimDeck 宿主
+InstallCustom=自定义安装
+OfficialPackagesComponent=官方插件离线安装源
 OldVersionNotRemoved=无法卸载已安装的旧版本 {#AppName}（代码 %1）。请在 Windows 设置的“应用”中卸载后，重新运行安装程序。
 OldVersionNotSaved=无法备份已安装的 {#AppName}，安装没有开始。请关闭正在使用 {#AppName} 文件夹中文件的程序，然后重试。
 UninstallTitle=卸载 {#AppName}
@@ -127,6 +138,11 @@ Uninstalled={#AppName} 已卸载。
 en.ExitFirstTitle=Quit {#AppName} first
 en.ExitFirstText={#AppName} is running. Right-click the {#AppName} icon in the notification area of the taskbar, choose "Exit", then click "Retry".
 en.DesktopShortcut=Create a desktop shortcut
+en.InstallFull=Include official plugins
+en.InstallHostOnly=Host only
+en.HostComponent=BrimDeck host
+en.InstallCustom=Custom installation
+en.OfficialPackagesComponent=Offline source for official plugins
 en.OldVersionNotRemoved=The installed version of {#AppName} could not be uninstalled (code %1). Uninstall it from Apps in Windows Settings, then run Setup again.
 en.OldVersionNotSaved=The installed version of {#AppName} could not be backed up, so nothing was installed. Close any program that is using files in the {#AppName} folder, then try again.
 en.UninstallTitle=Uninstall {#AppName}
@@ -144,10 +160,42 @@ Name: "{app}"; AfterInstall: SecureAppDir
 ; aarch64, and musl distributions such as Alpine get one too. The old file goes even if the earlier version's uninstall
 ; left it behind; BrimDeck itself only falls back to it while {app}\wsl\linux-x64 is missing.
 [InstallDelete]
+; Earlier Windows CLI builds used framework sidecars at the installation root.
+Type: files; Name: "{app}\brim.exe"
+Type: files; Name: "{app}\BrimDeck.Notify.exe"
+Type: files; Name: "{app}\brim.dll"
+Type: files; Name: "{app}\brim.pdb"
+Type: files; Name: "{app}\brim.deps.json"
+Type: files; Name: "{app}\brim.runtimeconfig.json"
+Type: files; Name: "{app}\BrimDeck.Notify.dll"
+Type: files; Name: "{app}\BrimDeck.Notify.pdb"
+Type: files; Name: "{app}\BrimDeck.Notify.deps.json"
+Type: files; Name: "{app}\BrimDeck.Notify.runtimeconfig.json"
+Type: files; Name: "{app}\wsl\linux-x64\brimdeck-agent"
+Type: files; Name: "{app}\wsl\linux-arm64\brimdeck-agent"
+Type: files; Name: "{app}\wsl\linux-musl-x64\brimdeck-agent"
+Type: files; Name: "{app}\wsl\linux-musl-arm64\brimdeck-agent"
 Type: files; Name: "{app}\wsl\brimdeck-agent"
 
+[Types]
+Name: "full"; Description: "{cm:InstallFull}"
+Name: "hostonly"; Description: "{cm:InstallHostOnly}"
+Name: "custom"; Description: "{cm:InstallCustom}"; Flags: iscustom
+
+[Components]
+Name: "host"; Description: "{cm:HostComponent}"; Types: full hostonly custom; Flags: fixed
+Name: "official"; Description: "{cm:OfficialPackagesComponent}"; Types: full
+
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "\plugins\*"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: host
+Source: "{#SourceDir}\plugins\*"; DestDir: "{app}\plugins"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist; Components: official
+
+; Keep PATH and older hook scripts usable with the complete installation.
+Source: "{#SourceDir}\plugins\brimdeck.agent\helpers\brim.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist; Components: official
+Source: "{#SourceDir}\plugins\brimdeck.notices\helpers\BrimDeck.Notify.exe"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist; Components: official
+
+; On a core-only upgrade from an earlier version, the service may already be installed.
+Source: "{#SourceDir}\plugins\brimdeck.monitor\helpers\BrimDeck.Monitor.Setup.exe"; DestDir: "{app}\uninstall-support"; Components: host; Flags: ignoreversion skipifsourcedoesntexist; Check: NeedsSensorCleanupTool
 
 ; Both shortcuts are created during installation so the uninstaller tracks and deletes them. The Start menu shortcut
 ; (All apps, not pinned) is always kept, so an update also restores it; the finished page removes the desktop
@@ -860,6 +908,7 @@ procedure RestoreNoticeBanners;
 var
   ResultCode: Integer;
 begin
+  ResultCode := -1;
   BannersPending := FileExists(ExpandConstant('{#DataDir}\notice-banners.json')) or FileExists(ExpandConstant('{#DataDir}\notice-banners.json.bak'));
   if not BannersPending then
     Exit;
@@ -910,12 +959,32 @@ end;
 
 // Enhanced sensors set up a service in Program Files (BrimDeck's SensorSetup); it goes with BrimDeck, removed by BrimDeck itself
 // with one administrator prompt. PawnIO is the user's own install and stays.
+function NeedsSensorCleanupTool: Boolean;
+begin
+  Result := RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\{#SensorsService}') and not WizardIsComponentSelected('official');
+end;
+
 procedure RemoveSensorService;
 var
   Code: Integer;
+  Tool, CopyPath: String;
+  Locked: TFileStream;
 begin
-  if RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\BrimDeckSensors') and FileExists(ExpandConstant('{app}\{#MainExe}')) then
-    ShellExec('runas', ExpandConstant('{app}\{#MainExe}'), '--sensor-service remove', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\{#SensorsService}') then exit;
+  Tool := ExpandConstant('{app}\plugins\brimdeck.monitor\helpers\BrimDeck.Monitor.Setup.exe');
+  if not FileExists(Tool) then Tool := ExpandConstant('{app}\uninstall-support\BrimDeck.Monitor.Setup.exe');
+  if not FileExists(Tool) then Tool := ExpandConstant('{commonpf64}\BrimDeck Sensors\BrimDeck.Monitor.Setup.exe');
+  CopyPath := ExpandConstant('{tmp}\BrimDeck.Monitor.Setup.exe');
+  if not CopyFile(Tool, CopyPath, False) then begin Log('Sensor removal helper missing.'); exit; end;
+  Locked := TFileStream.Create(CopyPath, fmOpenRead or fmShareDenyWrite);
+  try
+    if CompareText(GetSHA256OfFile(CopyPath), '{#MonitorSetupHash}') = 0 then
+      ShellExec('runas', CopyPath, '--sensor-service remove', '', SW_HIDE, ewWaitUntilTerminated, Code)
+    else Log('Sensor removal helper failed verification.');
+  finally
+    Locked.Free;
+    DeleteFile(CopyPath);
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -119,11 +119,12 @@ public sealed partial class SettingsWindow : Window, IKeepsAppFonts
             try { target.BringIntoView(new Rect(-6, -6, target.ActualWidth + 12, target.ActualHeight + 12)); }
             finally { widening = false; }
         }));
-        _app.Prices.Changed += PricesChanged;
+        Closed += (_, _) => { _releaseSettingsShelf?.Invoke(); _releaseSettingsSync?.Invoke(); _syncNameTimer?.Stop(); };
+        WatchPrices(_app.Prices);
         _app.Updates.Changed += UpdatesChanged;
-        Native.SensorGuard.Changed += SensorStopsChanged;
+        _app.SensorStopsChanged += SensorStopsChanged;
         SizeChanged += (_, _) => { if (_priceTable is not null) _priceTable.Height = Math.Max(220, ActualHeight - PriceTableReserve); };
-        Closed += (_, _) => { WatchThemeFolder(false); EndAppDrag(false, false); _updateOpenGeneration++; _app.Updates.Changed -= UpdatesChanged; Native.SensorGuard.Changed -= SensorStopsChanged; SystemEvents.UserPreferenceChanged -= SystemThemeChanged; _app.Prices.Changed -= PricesChanged; _exceptionsReservedHeight = 0; _exceptionsOpen = false; _exceptionsHost = null; _scroll.ScrollChanged -= ExceptionsScrollChanged; if (!_app.Exiting) { _app.PreviewDeck.Preview(false); _app.FlushSettings(); } };
+        Closed += (_, _) => { WatchThemeFolder(false); EndAppDrag(false, false); _updateOpenGeneration++; _app.Updates.Changed -= UpdatesChanged; _app.SensorStopsChanged -= SensorStopsChanged; SystemEvents.UserPreferenceChanged -= SystemThemeChanged; WatchPrices(null); _exceptionsReservedHeight = 0; _exceptionsOpen = false; _exceptionsHost = null; _scroll.ScrollChanged -= ExceptionsScrollChanged; if (!_app.Exiting) { _app.PreviewDeck.Preview(false); _app.FlushSettings(); } };
         StateChanged += (_, _) =>
         {
             UpdateCaption();
@@ -147,6 +148,15 @@ public sealed partial class SettingsWindow : Window, IKeepsAppFonts
         if (!Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke(() =>
         { if (IsLoaded && S.Theme == SettingsTheme.System && SettingsPalette.IsDark(S.Theme) != _palette.Dark) RebuildTheme(); });
     }
+    private Pricing? _observedPrices;
+    private void WatchPrices(Pricing? prices)
+    {
+        if (_observedPrices == prices) return;
+        if (_observedPrices != null) _observedPrices.Changed -= PricesChanged;
+        _observedPrices = prices;
+        if (prices != null) prices.Changed += PricesChanged;
+    }
+
     private void PricesChanged()
     { if (!Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke(() => { if (IsLoaded) RefreshPriceRows(); }); }
     // The window keeps the app's own fonts whatever interface font the user chose (Fonts.Plain), unless the user asked for it to follow
@@ -317,9 +327,21 @@ public sealed partial class SettingsWindow : Window, IKeepsAppFonts
     }
 
     public void ShowPage(int page) { using (OwnFonts()) ShowPageCore(page); }
+    internal void PluginsChanged() { if (_settingsShelf != null) WatchShelf(); if (_settingsSync != null) WatchSync(); WatchPrices(_app.Prices); ShowPage(_page); }
     private void ShowPageCore(int page)
     {
-        if (page < 0 || page >= _pages.Length) return;
+        var extension = page == RegisteredSettingsPage ? RegisteredSettings().FirstOrDefault(i => i.Contribution.Id == _registeredSettingsId) : null;
+        if (page == RegisteredSettingsPage && extension is null)
+        {
+            if (_registeredSettingsId is { } missing) _app.ShowPluginSettings(missing);
+            page = 0;
+        }
+        if (page != RegisteredSettingsPage && (page < 0 || page >= _pages.Length)) return;
+        if (!SettingsPageAvailable(page))
+        {
+            _app.ShowPluginSettings($"legacy:{page}");
+            page = 0;
+        }
         RememberFocus();
         if (page != _page) { _expandedSource = null; _openSizes.Clear(); _phraseEdit = null; _agendaResult = null; }
         if (page != ThemePage) WatchThemeFolder(false);
@@ -339,6 +361,7 @@ public sealed partial class SettingsWindow : Window, IKeepsAppFonts
         _page = page; _navigation.Children.Clear(); _content.Children.Clear(); _aboutUpdateView = null; _scroll.ScrollToTop();
         foreach (int i in PageOrder)
         {
+            if (!SettingsPageAvailable(i)) continue;
             if (i is 0 or 3 or 5 or 7 or MonitorSettingsPage or ShelfLayoutSettingsPage or DevicesSettingsPage or NoticesSettingsPage or AgendaSettingsPage)
             {
                 var group = TextLine(i switch { 0 => Loc.T("基础设置", "Basics"), 3 => Loc.T("AI 用量", "AI usage"), MonitorSettingsPage => Loc.T("系统监控", "System monitor"), ShelfLayoutSettingsPage => Loc.T("中转站", "Shelf"), DevicesSettingsPage => Loc.T("设备电量", "Device batteries"), NoticesSettingsPage => Loc.T("通知", "Notices"), AgendaSettingsPage => Loc.T("计划", "Planner"), 5 => Loc.T("音乐", "Music"), _ => Loc.T("关于", "About") },10.5,TextTertiary);
@@ -353,6 +376,17 @@ public sealed partial class SettingsWindow : Window, IKeepsAppFonts
             button.Click+=(_,_)=>ShowPage(target); AutomationProperties.SetName(button,_pages[i]); _navigation.Children.Add(button);
             // The rebuilt list keeps its scroll position; a page opened from elsewhere (the tray, a link) is brought into view.
             if (selected) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => { if (button.IsLoaded) button.BringIntoView(); });
+        }
+        AddRegisteredNavigation();
+        if (extension is not null)
+        {
+            _content.Children.Add(TextLine(RegistrationViews.Title(extension), 24, TextPrimary, FontWeights.SemiBold));
+            var view = RegistrationViews.Create(_app, extension, S.CurrentProfile, PanelTheme.Main, controls: new PluginFormControls(this));
+            _settingsVisibility.Track(_app.Plugins, extension, S.CurrentProfile, view);
+            _content.Children.Add(view);
+            if (keep > 0) _scroll.ScrollToVerticalOffset(keep);
+            RestoreFocus();
+            return;
         }
         // The About page is titled by the wordmark itself, so the name does not appear twice.
         var head = new DockPanel { Margin = new Thickness(0,0,0,page == 7 ? 10 : 20) };
@@ -408,6 +442,8 @@ public sealed partial class SettingsWindow : Window, IKeepsAppFonts
     },16,16,color);
     private void General()
     {
+        Group(Row(Loc.T("官方插件", "Official plugins"),
+            ActionButton(Loc.T("管理插件", "Manage plugins"), _app.ShowPluginManager)));
         SectionTitle(Loc.T("启动与资源占用", "Startup and resources")); Group(Toggle(Loc.T("开机自启动", "Start with Windows"),S.LaunchAtStartup,value =>
         {
             try { Native.StartupRegistration.SetEnabled(value); Change(s=>s.LaunchAtStartup=value); }
@@ -508,7 +544,7 @@ public sealed partial class SettingsWindow : Window, IKeepsAppFonts
         _styleCards.Clear();
         foreach(var style in Enum.GetValues<CompactStyle>())
         {
-            var button=new RadioButton { Style=(Style)FindResource("SettingsChoice"),Content=CompactStylePreview.Create(style,_palette.Dark,S.ShowsClock(style)),Margin=new Thickness(6,3,6,0),Tag=StyleName(style),GroupName="CompactStyle",IsChecked=S.Style==style };
+            var button=new RadioButton { Style=(Style)FindResource("SettingsChoice"),Content=CompactStylePreview.Create(style,_palette.Dark,_app.HasContribution("brimdeck.clock.compact") && S.ShowsClock(style)),Margin=new Thickness(6,3,6,0),Tag=StyleName(style),GroupName="CompactStyle",IsChecked=S.Style==style };
             button.Checked+=(_,_)=>{ var previous=S.Style; if(previous!=style) Change(s=>s.Style=style); ShowStyleOptions(style,previous); }; AutomationProperties.SetName(button,StyleName(style)); styles.Children.Add(button);
             _styleCards[style]=button;
         }
@@ -527,6 +563,7 @@ public sealed partial class SettingsWindow : Window, IKeepsAppFonts
         var start = new ComboBox { Width = 150, Style = (Style)FindResource("SettingsCombo") };
         AutomationProperties.SetName(start, Loc.T("每次打开时显示", "Page shown on opening")); PopupMotion.Attach(start);
         List<(DefaultDeckPage Value, string Label)> starts = [];
+        var extraChoices = new List<string>();
         bool filling = false;
         void FillStarts()
         {
@@ -544,18 +581,32 @@ public sealed partial class SettingsWindow : Window, IKeepsAppFonts
                     _ => (DefaultDeckPage.Usage, Loc.T("AI 用量", "AI usage"))
                 });
             filling = true;
-            start.ItemsSource = starts.Select(option => option.Label).ToList();
-            start.SelectedIndex = Math.Max(0, starts.FindIndex(option => option.Value == S.DefaultPage));
+            var extras = RegisteredLayoutItems(BrimDeck.PluginContracts.ContributionKind.Page).Where(c => LayoutVisible(c, "visible")).ToList();
+            extraChoices = extras.Select(c => c.Contribution.Id).ToList();
+            start.ItemsSource = starts.Select(option => option.Label).Concat(extras.Select(RegistrationViews.Title)).ToList();
+            int extra = extraChoices.IndexOf((string?)S.ContributionLayout[nameof(S.DefaultPage)] ?? "");
+            start.SelectedIndex = extra >= 0 ? starts.Count + extra : Math.Max(0, starts.FindIndex(option => option.Value == S.DefaultPage));
             filling = false;
         }
         FillStarts();
-        start.SelectionChanged += (_, _) => { if (!filling && start.SelectedIndex >= 0) Change(s => s.DefaultPage = starts[start.SelectedIndex].Value); };
+        start.SelectionChanged += (_, _) =>
+        {
+            if (filling || start.SelectedIndex < 0) return;
+            Change(s =>
+            {
+                int index = start.SelectedIndex;
+                s.DefaultPage = index >= starts.Count ? DefaultDeckPage.Last : starts[index].Value;
+                s.ContributionLayout[nameof(S.DefaultPage)] = index >= starts.Count ? extraChoices[index - starts.Count] :
+                    DeckPages.Opening(s.DefaultPage) is { } page ? ContributionIds.Pages[page] :
+                    s.DefaultPage == DefaultDeckPage.Last ? "last" : "hover";
+            });
+        };
         SectionTitle(Loc.T("显示的页面", "Pages shown"), help: () => Loc.T("除了在下面设置宽度与高度，也可以把鼠标移到展开面板的左右两边、底边或底角，直接拖动调整大小。",
             "Besides setting the width and height below, you can point at the expanded panel's sides, bottom edge or bottom corners and drag them to resize it."));
         // The rows are in the order of the page switch; dragging one by its handle moves its page there at once.
         var pages = new StackPanel();
         _pageRows.Clear();
-        foreach (var page in S.PageOrder)
+        foreach (var page in S.PageOrder.Where(p => _app.Plugins is null || _app.HasContribution(ContributionIds.Pages[p])))
             pages.Children.Add(page switch
             {
                 DeckPage.Notices => SizeRow(Loc.T("显示通知", "Show notices"), Loc.T("通知", "notices"), page, S.NoticesPage, value => { Change(s => s.NoticesPage = value); FillStarts(); }, Collect(NoticeSizeControls), pages, FillStarts),
@@ -567,6 +618,7 @@ public sealed partial class SettingsWindow : Window, IKeepsAppFonts
                 DeckPage.Agenda => SizeRow(Loc.T("显示计划", "Show planner"), Loc.T("计划", "planner"), page, S.AgendaPage, value => { Change(s => s.AgendaPage = value); FillStarts(); }, Collect(AgendaSizeControls), pages, FillStarts),
                 _ => SizeRow(Loc.T("显示 AI 用量", "Show AI usage"), Loc.T("AI 用量", "AI usage"), page, S.UsagePage, value => { Change(s => s.UsagePage = value); FillStarts(); }, Collect(UsageSizes), pages, FillStarts)
             });
+        AddRegisteredLayoutRows(pages, null, FillStarts);
         UpdateDividers(pages);
         Group(pages);
         // Settings that apply across the expanded pages rather than to one of them.
@@ -617,8 +669,7 @@ public sealed partial class SettingsWindow : Window, IKeepsAppFonts
         // The sizes close when a drag begins, so every row is one line high while they move.
         AttachDrag(handle, title, () => rows, PageRowHeight, list =>
         {
-            var order = list.Children.OfType<Border>().Where(b => b.Tag is DeckPage).Select(b => (DeckPage)b.Tag).ToArray();
-            Change(s => s.PageOrder = [.. order]);
+            SaveLayoutOrder(list, null);
             reordered();
         }, ClosePageSizes);
         return item;
@@ -955,7 +1006,7 @@ public sealed partial class SettingsWindow : Window, IKeepsAppFonts
     {
         string role = quota ? Loc.T("配额来源", "Quota source") : Loc.T("统计应用", "Usage app");
         ProviderId selected = quota ? entry.QuotaSource : entry.UsageSource;
-        string Label(ProviderId id) => quota ? AppPresets.Name(id) : ProviderCatalog.UsageName(id);
+        string Label(ProviderId id) => quota ? ProviderCatalog.Name(id) : ProviderCatalog.UsageName(id);
         var select = new DropDownButton { Style = (Style)FindResource("SettingsButton"), Value = () => Label(selected) };
         var selectContent = new DockPanel();
         var chevron = Chevron(); chevron.Foreground = UI.Brush(TextSecondary); chevron.Margin = new Thickness(8, ChevronDrop.Top, 0, ChevronDrop.Bottom); DockPanel.SetDock(chevron, Dock.Right); selectContent.Children.Add(chevron);

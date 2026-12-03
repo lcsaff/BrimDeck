@@ -58,7 +58,7 @@ public sealed partial class SettingsWindow
         // The options stay available while the page is off, so they can be set before it is shown.
         SectionTitle(Loc.T("通用", "General"));
         string matrixTitle = Loc.T("点阵每行核心数", "Cores per matrix row");
-        var matrixCount = NumericControls(matrixTitle, S.CoreMatrixColumns, 0, CoreMatrix.MaxPreferredColumns, 1, "",
+        var matrixCount = NumericControls(matrixTitle, S.CoreMatrixColumns, 0, CoreDisplayOptions.MaxPreferredColumns, 1, "",
             v => Resize(s => s.CoreMatrixColumns = (int)v, DeckPage.Monitor)).Number;
         Group(Row(Loc.T("各项颜色", "Reading colors"), roles),
             QuickRow(Loc.T("快捷预设", "Presets"), presets),
@@ -110,13 +110,13 @@ public sealed partial class SettingsWindow
         void Fill()
         {
             lines.Children.Clear();
-            foreach (var stop in Native.SensorGuard.Stops)
+            foreach (var stop in _app.MonitorPlugin?.Stops ?? [])
             {
                 var line = new Grid { Margin = new Thickness(0, 0, 0, 10) };
                 line.ColumnDefinitions.Add(new ColumnDefinition()); line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 var notice = TextLine(SensorStops.Notice(stop), 12.5, CautionColor);
                 notice.TextWrapping = TextWrapping.Wrap; notice.VerticalAlignment = VerticalAlignment.Center; notice.Margin = new Thickness(0, 0, 12, 0);
-                var resume = ActionButton(Loc.T("重新开启", "Turn on again"), () => Native.SensorGuard.Resume(stop));
+                var resume = ActionButton(Loc.T("重新开启", "Turn on again"), () => _app.MonitorPlugin?.Resume(stop));
                 resume.ToolTip = Loc.T("重新开启后如果电脑再次卡住，BrimDeck 会再次自动停止读取。", "Should the PC freeze again, BrimDeck stops the reading again by itself.");
                 AutomationProperties.SetName(resume, Loc.T("重新开启：", "Turn on again: ") + SensorStops.Notice(stop));
                 resume.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(resume, 1);
@@ -195,7 +195,7 @@ public sealed partial class SettingsWindow
     private Grid GpuChoiceRow()
     {
         var found = _app.Monitor?.Latest?.Gpus is { Count: > 0 } read ? read.Select(gpu => (gpu.Key, gpu.LegacyKey, gpu.Name, gpu.Luid, gpu.Kind, gpu.NoReadings)).ToList()
-            : Native.GpuAdapters.Read().Adapters.Values.Where(adapter => !adapter.Software).OrderBy(adapter => GpuReadings.Rank(adapter.Kind))
+            : (_app.MonitorPlugin?.ListAdapters() ?? []).Where(adapter => !adapter.Software).OrderBy(adapter => GpuReadings.Rank(adapter.Kind))
                 .ThenBy(adapter => adapter.Name, StringComparer.Ordinal).Select(adapter => (adapter.Key, adapter.LegacyKey, Name: (string?)adapter.Name, adapter.Luid, adapter.Kind, NoReadings: false)).ToList();
         var options = new List<(string? Key, string? Name, string Label)> { (null, null, Loc.T("自动", "Auto")) };
         // An adapter without readings at the moment stays in the list, marked.
@@ -635,12 +635,14 @@ public sealed partial class SettingsWindow
         }
         // The menu is filled before it opens: filled as it opened, it grew while dropping into place (Soft.Enter), and WPF placed
         // it again with the drop's offset, six DIPs below its button.
-        if (drives && listed is null)
+        if (drives && listed is null && _app.MonitorPlugin is { } monitorPlugin)
         {
             // Nothing read the drives yet: they are read once here, off the UI thread, while the page is open.
-            var reader = new Native.StorageReader();
-            reader.Start(false);
-            reader.Pending.ContinueWith(_ => Dispatcher.BeginInvoke(() => { listed = reader.Listed; if (menu.IsOpen) Fill(); }));
+            monitorPlugin.ListDrivesAsync().ContinueWith(task => Dispatcher.BeginInvoke(() =>
+            {
+                if (!task.IsCompletedSuccessfully || !ReferenceEquals(monitorPlugin, _app.MonitorPlugin)) return;
+                listed = task.Result; if (menu.IsOpen) Fill();
+            }));
         }
         // The menu sits right against its button rather than the app list's four DIPs below it.
         select.Click += (_, _) =>

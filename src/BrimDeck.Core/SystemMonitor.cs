@@ -32,19 +32,6 @@ public sealed record CoreSample(int Id, int Group, CoreTier Tier, int Number, do
 {
     // 0..1 position of the current frequency within the core's range.
     public double? FrequencyFraction => FrequencyMhz.TryGet(out var mhz) && MaxFrequencyMhz is { } top && top > 0 ? Math.Clamp(mhz / top, 0, 1) : null;
-
-    public string Describe()
-    {
-        string kind = Tier switch
-        {
-            CoreTier.Performance => Loc.T("性能核", "Performance core"),
-            CoreTier.Efficiency => Loc.T("能效核", "Efficiency core"),
-            _ => Loc.T("逻辑处理器", "Logical processor")
-        };
-        string thread = Thread is { } t ? Loc.T($" · 线程 {t}", $" · thread {t}") : "";
-        string frequency = FrequencyMhz.TryGet(out var mhz) ? " · " + MonitorFormat.Gigahertz(mhz) + " GHz" : "";
-        return $"{kind} {Number}{thread} · {MonitorFormat.Percent(Usage)}%{frequency}";
-    }
 }
 
 // Where the processor's temperature comes from, the best first: its own sensors through the sensor service (enhanced sensors,
@@ -98,7 +85,7 @@ public sealed record MemorySample(ulong Total, ulong Used, ulong CommitUsed, ulo
 {
     // The levels' thresholds: the share of physical memory in use, or the commit charge against its limit.
     // Memory in use is read as every share is (ReadingLevels).
-    public const double ElevatedUsed = ReadingLevels.ElevatedShare, ElevatedCommit = .8, CriticalUsed = ReadingLevels.CriticalShare, CriticalCommit = .9;
+    public const double ElevatedUsed = .8, ElevatedCommit = .8, CriticalUsed = .92, CriticalCommit = .9;
     public double CachedFraction => Total > 0 ? Math.Clamp((double)Math.Min(Cached, Total - Math.Min(Used, Total)) / Total, 0, 1) : 0;
     public double UsedFraction => Total > 0 ? Math.Clamp((double)Used / Total, 0, 1) : 0;
     // The memory available to apps, the file cache with it, as Task Manager's "available".
@@ -118,44 +105,6 @@ public sealed record NetworkSample(double DownBytesPerSecond, double UpBytesPerS
     public double? DownTotalBytes { get; init; }
     public double? UpTotalBytes { get; init; }
     public TrafficPeriod TotalPeriod { get; init; }
-}
-
-// The level of each reading of the collapsed strip, by one rule per kind of reading: a share (CPU, GPU, each core column,
-// memory in use) against ElevatedShare and CriticalShare, memory also by its commit charge (MemorySample.Level), and a rate
-// against fixed rates. A rate has no share: Windows reports an adapter's link speed, but that is the nominal speed of the
-// link (a Wi-Fi rate, or 1 Gb/s on a line that delivers far less), so a share of it would hardly ever rise.
-public static class ReadingLevels
-{
-    public const double ElevatedShare = .8, CriticalShare = .92;
-    // Bytes per second in decimal units, as the rates are shown (MonitorFormat.Rate): 10 MB/s and 50 MB/s.
-    public const double ElevatedRate = 10_000_000, CriticalRate = 50_000_000;
-
-    public static MemoryLevel OfShare(double share) => share >= CriticalShare ? MemoryLevel.Critical : share >= ElevatedShare ? MemoryLevel.Elevated : MemoryLevel.Normal;
-    public static MemoryLevel OfRate(double bytesPerSecond) =>
-        bytesPerSecond >= CriticalRate ? MemoryLevel.Critical : bytesPerSecond >= ElevatedRate ? MemoryLevel.Elevated : MemoryLevel.Normal;
-
-    // A reading's level as the strip shows it, Normal while it is unavailable. The core columns as a whole take the busiest
-    // core's; the strip colors each column by its own core (OfShare).
-    public static MemoryLevel Of(CompactMonitorItems item, MonitorSnapshot? snapshot) => item switch
-    {
-        CompactMonitorItems.Columns => snapshot?.Cpu.OrDefault is { Cores.Count: > 0 } cores ? OfShare(Busiest(cores.Cores)) : MemoryLevel.Normal,
-        CompactMonitorItems.Cpu => snapshot?.Cpu.OrDefault is { } cpu ? OfShare(cpu.Usage) : MemoryLevel.Normal,
-        CompactMonitorItems.Memory => snapshot?.Memory.OrDefault?.Level ?? MemoryLevel.Normal,
-        CompactMonitorItems.Gpu => snapshot?.Gpu.OrDefault is { } gpu ? OfShare(gpu.Usage) : MemoryLevel.Normal,
-        CompactMonitorItems.Download => snapshot?.Network.OrDefault is { } down ? OfRate(down.DownBytesPerSecond) : MemoryLevel.Normal,
-        CompactMonitorItems.Upload => snapshot?.Network.OrDefault is { } up ? OfRate(up.UpBytesPerSecond) : MemoryLevel.Normal,
-        CompactMonitorItems.Storage => snapshot is not null && Core.Storage.System(snapshot.Storage, Core.Storage.WindowsLetter) is { } drive ? OfShare(drive.UsedFraction) : MemoryLevel.Normal,
-        _ => MemoryLevel.Normal
-    };
-
-    // The busiest core's share, by index: asked on every redraw of the collapsed readings, which allocate nothing for it.
-    private static double Busiest(IReadOnlyList<CoreSample> cores)
-    {
-        // As Enumerable.Max: a share that is not a number is passed over.
-        double most = double.NaN;
-        for (int i = 0; i < cores.Count; i++) if (double.IsNaN(most) || cores[i].Usage > most) most = cores[i].Usage;
-        return most;
-    }
 }
 
 // One kind of engine of a graphics adapter (3D, Copy, VideoDecode, ...) with the shares of all processes summed, 0..1.
@@ -199,29 +148,7 @@ public sealed record GpuSample(double Usage, Reading<ulong> DedicatedBytes)
     public double? DedicatedFraction => DedicatedBytes.TryGet(out var used) && DedicatedTotal is { } total && total > 0 ? Math.Clamp((double)used / total, 0, 1) : null;
 }
 
-public static class GpuEngines
-{
-    // The engines worth a column of their own, in the order Task Manager lists them; other kinds follow by name.
-    private static readonly string[] Known = ["3D", "Compute", "Copy", "VideoDecode", "VideoEncode", "VideoProcessing"];
-    // "Compute_0" and "Compute_1" are one kind; the suffix numbers engines of a kind.
-    public static string Kind(string engineType)
-    {
-        int cut = engineType.LastIndexOf('_');
-        return cut > 0 && int.TryParse(engineType.AsSpan(cut + 1), out _) ? engineType[..cut] : engineType;
-    }
-    public static IReadOnlyList<GpuEngine> Order(IEnumerable<GpuEngine> engines) => engines
-        .GroupBy(engine => Kind(engine.Kind), StringComparer.OrdinalIgnoreCase).Select(group => new GpuEngine(group.Key, Math.Clamp(group.Max(e => e.Usage), 0, 1)))
-        .OrderBy(engine => Array.FindIndex(Known, known => known.Equals(engine.Kind, StringComparison.OrdinalIgnoreCase)) is var i and >= 0 ? i : Known.Length)
-        .ThenBy(engine => engine.Kind, StringComparer.OrdinalIgnoreCase).ToList();
-    public static string Label(string kind) => kind switch
-    {
-        "3D" => "3D", "Compute" => Loc.T("计算", "Compute"), "Copy" => Loc.T("复制", "Copy"), "VideoDecode" => Loc.T("视频解码", "Video decode"),
-        "VideoEncode" => Loc.T("视频编码", "Video encode"), "VideoProcessing" => Loc.T("视频处理", "Video processing"), _ => kind
-    };
-    // Two or three letters under a narrow column.
-    public static string Short(string kind) => kind switch
-    { "3D" => "3D", "Compute" => "CMP", "Copy" => "CPY", "VideoDecode" => "DEC", "VideoEncode" => "ENC", "VideoProcessing" => "VP", _ => kind.Length <= 3 ? kind : kind[..3].ToUpperInvariant() };
-}
+
 
 // A process folded into an app's entry. CpuPercent is percent of one core, like ProcessSample's; GpuPercent is that process's
 // busiest graphics engine, as Task Manager's GPU column, null when it is not read.
@@ -242,43 +169,6 @@ public sealed record ProcessSample(int Pid, string Name, double CpuPercent, ulon
     public IReadOnlyList<ProcessMember> Members { get; init; } = [];
     // Stable while the entry stays in the list: the app, or the process.
     public string Id => AppKey ?? "pid " + Pid;
-
-    // The list with every app's processes folded into one entry that carries their sums and the app's name, ranked by sort.
-    // Only what is in the list is summed. An app's GPU comes from gpu, per engine (GpuProcessUsage); null without it.
-    public static IReadOnlyList<ProcessSample> Folded(IEnumerable<ProcessSample> list, ProcessSort sort, GpuProcessUsage? gpu = null)
-    {
-        var order = new List<string>();
-        var groups = new Dictionary<string, List<ProcessSample>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var sample in list)
-        {
-            if (!groups.TryGetValue(sample.Id, out var group)) { groups[sample.Id] = group = []; order.Add(sample.Id); }
-            group.Add(sample);
-        }
-        int Heavier(ProcessSample first, ProcessSample second) => sort switch
-        {
-            ProcessSort.Cpu when first.CpuPercent != second.CpuPercent => second.CpuPercent.CompareTo(first.CpuPercent),
-            ProcessSort.Gpu when (first.GpuPercent ?? 0) != (second.GpuPercent ?? 0) => (second.GpuPercent ?? 0).CompareTo(first.GpuPercent ?? 0),
-            ProcessSort.Memory when first.MemoryBytes != second.MemoryBytes => second.MemoryBytes.CompareTo(first.MemoryBytes),
-            ProcessSort.Cpu => second.MemoryBytes.CompareTo(first.MemoryBytes),
-            ProcessSort.Gpu => second.CpuPercent.CompareTo(first.CpuPercent),
-            _ => second.CpuPercent.CompareTo(first.CpuPercent)
-        };
-        var entries = order.Select(key =>
-        {
-            var group = groups[key];
-            group.Sort(Heavier);
-            var head = group[0];
-            if (head.AppKey is null || group.Count == 1) return head;
-            return head with
-            {
-                CpuPercent = group.Sum(sample => sample.CpuPercent), MemoryBytes = (ulong)group.Sum(sample => (decimal)sample.MemoryBytes),
-                GpuPercent = gpu?.Of(group.Select(sample => sample.Pid)),
-                Members = group.Select(sample => new ProcessMember(sample.Name, sample.CpuPercent, sample.MemoryBytes, sample.GpuPercent)).ToList()
-            };
-        }).ToList();
-        entries.Sort(Heavier);
-        return entries;
-    }
 }
 
 // Top is ranked by processor use, ByMemory by memory, ByGpu by graphics use, each folded. GpuReadable is false once it is known
@@ -325,6 +215,7 @@ public sealed record FrameSample(double PerSecond, string Program)
 public sealed record MonitorSnapshot(DateTimeOffset Time, int LogicalProcessors, Reading<CpuSample> Cpu, Reading<MemorySample> Memory,
     Reading<NetworkSample> Network, Reading<GpuSample> Gpu, Reading<ProcessList> Processes)
 {
+    public const int HistoryLength = 60;
     public IReadOnlyList<GpuSample> Gpus { get; init; } = [];
     public IReadOnlyList<double> DownHistory { get; init; } = [];
     public IReadOnlyList<double> UpHistory { get; init; } = [];
@@ -351,38 +242,3 @@ public sealed record MonitorSnapshot(DateTimeOffset Time, int LogicalProcessors,
 
 // Seconds: how long the readings behind the peak and the average cover.
 public sealed record PowerSummary(double Peak, double Average, int Count, double Seconds = 0);
-
-// Deltas between two cumulative counters. Each returns null when no time passed or a counter went backwards, as after
-// sleep or when an interface went away, so a reading is skipped rather than shown wrong.
-public static class MonitorMetrics
-{
-    // Busy share of a processor between two readings of its idle, kernel and user times. Windows counts idle time inside
-    // kernel time.
-    public static double? Usage((long Idle, long Kernel, long User) previous, (long Idle, long Kernel, long User) current)
-    {
-        long idle = current.Idle - previous.Idle, total = current.Kernel - previous.Kernel + current.User - previous.User;
-        if (idle < 0 || total <= 0 || idle > total * 1.05) return null;
-        return Math.Clamp(1 - (double)idle / total, 0, 1);
-    }
-    // Bytes per second between two cumulative counters.
-    public static double? Rate(ulong previous, ulong current, double seconds)
-        => seconds > 0 && current >= previous ? (current - previous) / seconds : null;
-    // Percent of one core used between two readings of a process's processor time, in 100 ns units.
-    public static double? CpuPercent(long previous, long current, double seconds)
-        => seconds > 0 && current >= previous ? (current - previous) / (seconds * 10_000_000) * 100 : null;
-}
-
-// Each logical processor's busy time by its group and number, as the counter last gave it. The counter now and then leaves a
-// processor out of a reading (an entry it marks invalid); that processor keeps its last figure, so the processors keep their
-// number and order and no core column drops out for a second. A reading with none at all is given back empty.
-public sealed class ProcessorShares
-{
-    private readonly Dictionary<(int Group, int Number), double> _last = [];
-
-    public IReadOnlyDictionary<(int Group, int Number), double> Fill(IReadOnlyDictionary<(int Group, int Number), double> read)
-    {
-        if (read.Count == 0) return read;
-        foreach (var (key, value) in read) _last[key] = value;
-        return _last;
-    }
-}

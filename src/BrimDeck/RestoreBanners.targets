@@ -1,0 +1,23 @@
+<Project>
+  <PropertyGroup>
+    <_BannerRecoveryProject>$(MSBuildThisFileDirectory)..\BrimDeck.RestoreBanners\BrimDeck.RestoreBanners.csproj</_BannerRecoveryProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(_BannerRecoveryProject)" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+  <Target Name="CollectBannerRecoveryFiles" Condition="!$(MSBuildProjectName.EndsWith('_wpftmp'))">
+    <MSBuild Projects="$(_BannerRecoveryProject)" Targets="GetBannerRecoveryFiles" Properties="Configuration=$(Configuration);Platform=$(Platform);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained)" RemoveProperties="TargetFramework;PublishDir;OutputPath;OutDir;PublishReadyToRun;PublishSingleFile">
+      <Output TaskParameter="TargetOutputs" ItemName="_BannerRecoveryFiles" />
+    </MSBuild>
+  </Target>
+  <Target Name="CopyBannerRecoveryFiles" AfterTargets="CopyFilesToOutputDirectory" DependsOnTargets="CollectBannerRecoveryFiles">
+    <Copy SourceFiles="@(_BannerRecoveryFiles)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
+  <Target Name="PublishBannerRecoveryFiles" BeforeTargets="ComputeFilesToPublish" DependsOnTargets="CollectBannerRecoveryFiles">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="@(_BannerRecoveryFiles)" RelativePath="%(_BannerRecoveryFiles.Filename)%(_BannerRecoveryFiles.Extension)" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    </ItemGroup>
+  </Target>
+</Project>

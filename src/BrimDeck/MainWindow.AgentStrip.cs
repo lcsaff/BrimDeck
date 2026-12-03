@@ -20,7 +20,7 @@ public partial class MainWindow
 {
     private FrameworkElement? _compactAgents;
     private string _agentStripShown = "";
-    private bool _agentsSubscribed;
+    private BrimDeck.DesktopContracts.IAgentSessions? _agentsSubscribed;
     // The running time the row shows (AgentLabel.Elapsed), counted from when, and the widest form its width was kept for.
     private TextBlock? _agentElapsed;
     private DateTimeOffset _agentSince;
@@ -33,17 +33,26 @@ public partial class MainWindow
     private static string AgentStripKey(IReadOnlyList<AgentSession> sessions)
         => string.Join('|', sessions.Select(s => s.Key + "/" + s.State + "/" + s.Since.UtcTicks));
 
+    internal void AgentProviderChanged()
+    {
+        if (_retiring) return;
+        SubscribeAgents(); SubscribeSessions();
+        AgentStripChanged();
+        if (_expanded && CurrentPage == DeckPage.Notices) NoticesChanged();
+    }
+
     private void SubscribeAgents()
     {
-        if (_agentsSubscribed || _app.Agents is null) return;
-        _agentsSubscribed = true;
-        _app.Agents.Changed += AgentStripChanged;
+        if (ReferenceEquals(_agentsSubscribed, _app.Agents)) return;
+        if (_agentsSubscribed is { } old) old.Changed -= AgentStripChanged;
+        _agentsSubscribed = _app.Agents;
+        if (_agentsSubscribed is { } next) next.Changed += AgentStripChanged;
     }
 
     private void UnsubscribeAgents()
     {
-        if (_agentsSubscribed && _app.Agents is not null) _app.Agents.Changed -= AgentStripChanged;
-        _agentsSubscribed = false;
+        if (_agentsSubscribed is { } previous) previous.Changed -= AgentStripChanged;
+        _agentsSubscribed = null;
         StopAgentClock();
     }
 
@@ -73,7 +82,7 @@ public partial class MainWindow
         var sessions = AgentStripContent();
         _agentStripShown = AgentStripKey(sessions); _compactAgents = null; _agentElapsed = null;
         if (AgentStacks.Of(sessions) is not { } stack) { StopAgentClock(); return null; }
-        double s = CompactMusicLayout.SafeScale(scale), dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double s = CompactGeometry.SafeScale(scale), dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         // Every session's icon shows its own state: three working sessions turn three rings.
         IReadOnlyList<AgentSession> shown = single ? [stack.Front] : stack.Shown;
         var stacked = CompactStacks.Stack([.. shown.Select(session => (CompactStacks.State(AgentIcon(session, s), session.State, s, Look, Animates), CompactStacks.RingPad(s)))], s);
@@ -158,7 +167,7 @@ public partial class MainWindow
             "opencode" => ProviderId.OpenCode, "kimi" => ProviderId.Kimi, "commandcode" => ProviderId.CommandCode, "mimo" => ProviderId.MiMo, "trae" => ProviderId.Trae, "trae-cn" => ProviderId.TraeCn,
             _ => (ProviderId?)null
         };
-        try { return (Color)ColorConverter.ConvertFromString(provider is { } id ? AppPresets.ThemeColor(id) : "#8E8E93"); }
+        try { return (Color)ColorConverter.ConvertFromString(provider is { } id ? ProviderAppearance.ThemeColor(id) : "#8E8E93"); }
         catch (FormatException) { return Colors.Gray; }
     }
 

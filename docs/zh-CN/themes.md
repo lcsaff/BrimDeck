@@ -193,7 +193,7 @@ One Dark Pro、GitHub Dark、GitHub Light、Dracula Official、Night Owl 移植�
 
 **验证**：主要文字在两个渐变色标上的对比度都在 15:1 以上，辅助文字在 5:1 以上；黄色时间与预警在紫黑底上约 15:1；指示条的品红进度在黄色上约 3:1。全部规则一次通过，没有任何自动调整。
 
-完整文件见 [`cyberpunk-edgerunners.json`](../../src/BrimDeck.Core/Themes/cyberpunk-edgerunners.json)，可以作为自己主题的起点：在设置中选中它，再点“以当前主题新建”。
+完整文件见 [`cyberpunk-edgerunners.json`](../../plugins/brimdeck.themes/Themes/cyberpunk-edgerunners.json)，可以作为自己主题的起点：在设置中选中它，再点“以当前主题新建”。
 
 ## 界面字体
 

@@ -3,19 +3,12 @@
   <ItemGroup>
     <ProjectReference Include="..\BrimDeck.Core\BrimDeck.Core.csproj" />
     <ProjectReference Include="..\BrimDeck.Protocol\BrimDeck.Protocol.csproj" />
+    <ProjectReference Include="..\BrimDeck.PluginHost\BrimDeck.PluginHost.csproj" />
+    <ProjectReference Include="..\BrimDeck.DesktopContracts\BrimDeck.DesktopContracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="QRCoder" Version="1.7.0" />
-    <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
-    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
-    <PackageReference Include="System.IO.Ports" Version="10.0.0" />
-    <PackageReference Include="System.Management" Version="10.0.0" />
-    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
     <Resource Include="Assets\Fonts\*.ttf" />
-    <EmbeddedResource Include="Assets\Apps\*.png" LogicalName="BrimDeck.Apps.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="Assets\Mail\*.png" LogicalName="BrimDeck.Mail.%(Filename)%(Extension)" />
-    <EmbeddedResource Include="Assets\Agents\*.png" LogicalName="BrimDeck.Agents.%(Filename)%(Extension)" />
     <Content Include="ThirdPartyNotices.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
@@ -28,7 +21,6 @@
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <!-- DingTalkVfs hands SQLite function pointers into managed code; nothing else uses unsafe code. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -49,13 +41,37 @@
     <RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="4194304" />
   </ItemGroup>
 
-  <Import Project="ReleaseVersion.targets" />
-
-  <!-- The release build publishes the sensor service first and passes its SHA-256 here: the copy downloaded when the user turns
-       enhanced sensors on must match it (Native.SensorSetup). A build without it uses BrimDeck.Sensors.exe beside BrimDeck.exe. -->
-  <ItemGroup Condition="'$(SensorsSha256)' != ''">
-    <AssemblyMetadata Include="SensorsSha256" Value="$(SensorsSha256)" />
+  <!-- Retired desktop presenters remain available to source-linked regression fixtures. -->
+  <ItemGroup>
+    <Compile Remove="AgendaCenter.cs;AppleMusicControlWindow.cs;ChatReadWindow.cs;CompactStylePreview.cs;ControlDialog.cs;DropMerge.cs;
+                     KugouControlWindow.cs;MonitorDraw.cs;MonitorThemeColors.cs;MusicControls.cs;MusicLyricsPreview.cs;
+                     NeteaseControlWindow.cs;NeteaseFileControlWindow.cs;NoticeBadges.cs;NoticeCodeClipboard.cs;NoticeLetter.cs;
+                     NoticePanels.cs;NoticeVisuals.cs;RingLetter.cs;StepLine.cs;SyncCodeBox.cs;TrackNoticeContent.cs;
+                     Native/NoticeSenderIds.cs;Native/RecycleBin.cs;Native/ShareSheet.cs;Native/TaskbarMirror.cs;Native/TcpListeners.cs" />
+    <Page Remove="MainWindow.xaml;ShelfResources.xaml;MusicResources.xaml;NeteaseControlResources.xaml;ModelDetailsResources.xaml;ToolbarResources.xaml" />
+    <Compile Remove="MainWindow*.cs;Settings*.cs;ShelfArrangementPreview.cs;ShelfViewPreview.cs;ShelfRowList.cs" />
+    <Compile Include="SettingsMotion.cs;SettingsPalette.cs;SettingsWindow.Modular.cs;SettingsWindow.Dev*.cs" />
+    <Compile Remove="AgentHookPresence.cs;AgentIcons.cs;AppBrandIcons.cs;Native\BrimCommand.cs;Native\ProtocolLaunch.cs;Native\TimeSourceDetection.cs;Native\ChatAppIcons.cs" />
+    <Compile Remove="AgendaFields.cs;AgendaStripView.cs;ClockFace.cs;CompactStacks.cs;CompactStylePreview.cs;DeviceNotices.cs;DevicesPanel.cs;DragHint.cs;
+                     IslandNotice*.cs;ModelDatePicker.cs;ModelDateWindow.cs;ModelDetails.cs;MonitorGridRuntime.cs;MonitorPanel.cs;MusicVisuals.cs;MoveOverlay.cs;
+                     NoticeCenter*.cs;NoticeIcons.cs;OffPeakBar.cs;PageWarm.cs;QuotaBar.cs;QuotaNotices.cs;ResizeGripLayer.cs;
+                     RowsInView.cs;ScriptEditor.cs;Tracks.cs;UsagePanel.cs;UsageSynchronization.cs;UsageTrendGraph.cs;WeatherData.cs;WeatherPanel.cs;WheelGlide.cs" />
+    <Compile Remove="Native\AppleMusic*.cs;Native\ChatReadWindow.cs;Native\ChromiumSecrets.cs;Native\ClaudeDesktopReader.cs;
+                     Native\DesktopSources.cs;Native\DingTalk*.cs;Native\GrokBotDesktopReader.cs;Native\IMediaPlayerConnection.cs;
+                     Native\Kugou*.cs;Native\LibcefFile.cs;Native\MediaAppWindows.cs;Native\MediaSessions.cs;
+                     Native\Netease*.cs;Native\PlayerVolume.cs;Native\QoderDesktopReader.cs;
+                     Native\QoderProcesses.cs;Native\QqMediaConnection.cs;Native\SystemVolume.cs;Native\WeChat*.cs" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="ResizeGripLayer.cs;MoveOverlay.cs;Native/TaskbarMirror.cs" />
+    <Compile Remove="MoveLook.cs" />
+    <Page Include="ToolbarResources.xaml" />
+  </ItemGroup>
+
+  <Import Project="ReleaseVersion.targets" />
+  <Import Project="RestoreBanners.targets" />
+  <Import Project="OfficialPlugins.targets" />
 
   <!-- Published builds ship precompiled code and run it as compiled. With tiered compilation the runtime
        recompiles hot methods in the background minutes after launch, which showed as CPU bursts when a

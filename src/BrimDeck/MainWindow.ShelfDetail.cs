@@ -96,7 +96,7 @@ public partial class MainWindow
         }
         ShelfSearchButton.Visibility = Visibility.Visible;
         ClockLabel.Visibility = Visibility.Visible;
-        if (_app.ClipboardSync.Connected(false))
+        if (_app.ClipboardSync?.Connected(false) == true)
         {
             // Drawn as the search button beside it is: a 24-unit drawing with a 2-unit pen shown at 15, in the same glyph style
             // (dimmed at rest, brighter under the pointer), so the two weigh the same.
@@ -108,7 +108,7 @@ public partial class MainWindow
             string receiveName = Loc.T("接收微信输入法文件", "Receive files from WeType");
             var receive = new Button { Style = (Style)FindResource("PanelGlyphButton"), Content = new Viewbox { Width = 15, Height = 15, Child = canvas }, ToolTip = receiveName };
             AutomationProperties.SetName(receive, receiveName);
-            receive.Click += (_, e) => { e.Handled = true; _app.ClipboardSync.OpenFileInbox(); };
+            receive.Click += (_, e) => { e.Handled = true; _app.ClipboardSync?.OpenFileInbox(); };
             receive.MouseRightButtonUp += (_, e) => e.Handled = true;
             receive.HorizontalAlignment = HorizontalAlignment.Right;
             receive.VerticalAlignment = VerticalAlignment.Center;
@@ -387,8 +387,8 @@ public partial class MainWindow
                     row.MouseLeftButtonUp += (_, e) =>
                     {
                         e.Handled = true;
-                        if (!copyOnly) _app.Shelf.Paste(ShelfService.TextData(value), result => text.Text = value + "  " + PasteWord(result));
-                        else text.Text = value + "  " + (_app.Shelf.Put(ShelfService.TextData(value)) ? Loc.T("已复制", "Copied") : ClipboardBusyWord);
+                        if (!copyOnly) _app.Shelf.Paste(DesktopContracts.ShelfFormats.TextData(value), result => text.Text = value + "  " + PasteWord(result));
+                        else text.Text = value + "  " + (_app.Shelf.Put(DesktopContracts.ShelfFormats.TextData(value)) ? Loc.T("已复制", "Copied") : ClipboardBusyWord);
                     };
                     forms.Children.Add(row);
                 }
@@ -573,7 +573,7 @@ public partial class MainWindow
         }
         if (gone.Count > 0) RemoveFiles(gone);
     }
-    private void CopyPath(TransferFile file) => Flash(file.Id, _app.Shelf.Put(ShelfService.TextData(file.Path)) ? Loc.T("已复制路径", "Path copied") : ClipboardBusyWord);
+    private void CopyPath(TransferFile file) => Flash(file.Id, _app.Shelf.Put(DesktopContracts.ShelfFormats.TextData(file.Path)) ? Loc.T("已复制路径", "Path copied") : ClipboardBusyWord);
 
     // ---- Menus ----
     // The panel's menus only use and file what is here; categories and phrases are made and changed in the settings. A row has an

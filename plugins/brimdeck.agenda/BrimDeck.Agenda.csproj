@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../brimdeck.notices/Graphics/BrimDeck.Notices.Graphics.csproj" />
+    <Compile Remove="Storage/**/*.cs" />
+    <ProjectReference Include="Storage/BrimDeck.Agenda.Storage.csproj" />
+    <Compile Include="../../src/BrimDeck/Native/PointerPressObserver.cs" Link="Native/PointerPressObserver.cs" />
+    <Compile Include="../../src/BrimDeck/AgendaFields.cs" Link="AgendaFields.cs" />
+    <Compile Include="../../src/BrimDeck/InkCentredText.cs" Link="InkCentredText.cs" />
+    <Compile Include="../../src/BrimDeck/PromptTimer.cs" Link="PromptTimer.cs" />
+    <ProjectReference Include="../../src/BrimDeck.DesktopContracts/BrimDeck.DesktopContracts.csproj" />
+    <ProjectReference Include="../../src/BrimDeck.PluginContracts/BrimDeck.PluginContracts.csproj" />
+  </ItemGroup>
+</Project>

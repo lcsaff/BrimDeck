@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using BrimDeck.Core;
+using BrimDeck.DesktopContracts;
 using Windows.Media;
 using Windows.Media.Control;
 using Session = Windows.Media.Control.GlobalSystemMediaTransportControlsSession;
@@ -21,20 +22,14 @@ internal sealed class MediaSessions : IDisposable
         public string App { get; } = session.SourceAppUserModelId;
         public string Id { get; } = heir?.Id ?? "system:" + Guid.NewGuid().ToString("N");
         public string ProcessName { get; } = MediaAppTarget.ProcessName(session.SourceAppUserModelId);
-        public bool Dirty = true, MetadataDirty = true;
-        public Task? PendingRead;
-        public int Revision;
         public MediaTrack? Track = heir?.Track;
         public BitmapSource? Cover = heir?.Cover;
-        public byte[]? CoverBytes = heir?.CoverBytes;
         // What the route shows, which differs from Track while MediaSwapGuard holds a change back.
         public readonly MediaSwapGuard Guard = new();
         public MediaTrack? Shown = heir?.Shown ?? heir?.Track;
         public BitmapSource? ShownCover = heir?.ShownCover ?? heir?.Cover;
         // When BrimDeck last moved this session's position through the window controls (MediaRouting.SettlingAfterSeek).
         public DateTimeOffset? SeekAt;
-        // Where Apple Music's whole-second reports place the playing song's start (MediaRouting.FromWholeSeconds).
-        public MediaRouting.WholeSecondStart? WholeSeconds;
     }
     private sealed class CoverCache
     {
@@ -56,7 +51,7 @@ internal sealed class MediaSessions : IDisposable
     private readonly PromptTimer _debounce, _recheck;
     private readonly DispatcherTimer _poll;
     private readonly MediaPlaybackStack _stack = new();
-    private readonly AudioLevelMeter _meter = new();
+    private readonly IMusicDesktop _system;
     private readonly IMediaPlayerConnection[] _connections;
     private readonly AppleMusicControls _appleMusic;
     // Each attempt bounds itself (CoverAttempt); this only has to outlast one.
@@ -79,8 +74,7 @@ internal sealed class MediaSessions : IDisposable
     private readonly MediaSessionHandover _handover = new();
     // Sessions on screen that disappeared within the handover hold, by route id.
     private readonly Dictionary<string, SystemSource> _departed = new();
-    private GlobalSystemMediaTransportControlsSessionManager? _manager;
-    private bool _reading, _again, _disposed, _sessionListDirty = true, _visible, _systemVisible, _requestingManager, _announcedRestarting;
+    private bool _reading, _again, _disposed, _sessionListDirty = true, _visible, _systemVisible, _announcedRestarting;
     private DateTimeOffset _recoveryAt;
     private string? _selected, _pinned, _pinnedSource, _announcedPin;
     public IReadOnlyList<MediaTrack> Tracks { get; private set; } = [];
@@ -207,9 +201,9 @@ internal sealed class MediaSessions : IDisposable
     public string? Pinned => _pinned;
     public event Action? Changed;
 
-    public MediaSessions(Dispatcher dispatcher)
+    public MediaSessions(Dispatcher dispatcher, IMusicDesktop system)
     {
-        _dispatcher = dispatcher;
+        _dispatcher = dispatcher; _system = system; _system.Changed += SystemChanged;
         Netease = new NeteaseSource(); Kugou = new KugouCdpConnection();
         _connections = [Netease, new QqMediaConnection(), Kugou];
         _debounce = new PromptTimer(dispatcher, async () => { _debounce!.Stop(); await RefreshAsync(); }) { Interval = TimeSpan.FromMilliseconds(100) };
@@ -235,51 +229,23 @@ internal sealed class MediaSessions : IDisposable
     }
     private void AppleMusicChanged() => _dispatcher.BeginInvoke(() =>
     {
-        foreach (var source in _sessions.Values.Where(s => MediaRouting.IsAppleMusic(s.App))) source.Dirty = true;
+        _sessionListDirty = true;
         Schedule();
     });
     public async Task StartAsync()
     {
-        foreach (var connection in _connections) await connection.StartAsync();
-        _ = RequestManagerAsync();
+        var windowsReady = _system.SetLegacyDemandAsync(true);
+        foreach (var connection in _connections) { if (_disposed) return; await connection.StartAsync(); }
+        await windowsReady;
         if (_disposed) return;
-        await RefreshAsync(); _poll.Start();
+        await RefreshAsync();
+        if (!_disposed) _poll.Start();
     }
-    private async Task RequestManagerAsync()
+    private void SystemChanged()
     {
-        if (_disposed || _manager is not null || _requestingManager) return;
-        _requestingManager = true;
-        try
-        {
-            var manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-            if (_disposed) return;
-            _manager = manager;
-            manager.SessionsChanged += SessionsChanged;
-            manager.CurrentSessionChanged += CurrentChanged;
-            _sessionListDirty = true; Error = null; Schedule();
-        }
-        catch (Exception ex) { Error = Loc.T("无法读取媒体会话：", "Media sessions could not be read: ") + ex.Message; }
-        finally { _requestingManager = false; }
-    }
-    private void SessionsChanged(GlobalSystemMediaTransportControlsSessionManager sender, SessionsChangedEventArgs args)
-        => _dispatcher.BeginInvoke(() => { _sessionListDirty = true; Schedule(); });
-    private void CurrentChanged(GlobalSystemMediaTransportControlsSessionManager sender, CurrentSessionChangedEventArgs args) => Schedule();
-    private void MetadataChanged(Session sender, MediaPropertiesChangedEventArgs args) => Dirty(sender, true);
-    private void PlaybackChanged(Session sender, PlaybackInfoChangedEventArgs args) => Dirty(sender, false);
-    private void TimelineChanged(Session sender, TimelinePropertiesChangedEventArgs args) => Dirty(sender, false);
-    private void Dirty(Session session, bool metadata) => _dispatcher.BeginInvoke(() =>
-    {
-        if (_sessions.TryGetValue(session, out var source))
-        {
-            source.Dirty = true; source.MetadataDirty |= metadata;
-            if (metadata)
-            {
-                source.Revision++;
-                _ = RetryMetadataAsync(source, source.Revision);
-            }
-        }
+        _sessionListDirty = true;
         Schedule();
-    });
+    }
     private void Schedule()
     {
         if (_disposed || _dispatcher.HasShutdownStarted) return;
@@ -321,11 +287,6 @@ internal sealed class MediaSessions : IDisposable
         _visible = active; _systemVisible = system; UpdateMeter();
         if (appeared) Schedule();
     }
-    private void Subscribe(Session session)
-    { session.MediaPropertiesChanged += MetadataChanged; session.PlaybackInfoChanged += PlaybackChanged; session.TimelinePropertiesChanged += TimelineChanged; }
-    private void Unsubscribe(Session session)
-    { session.MediaPropertiesChanged -= MetadataChanged; session.PlaybackInfoChanged -= PlaybackChanged; session.TimelinePropertiesChanged -= TimelineChanged; }
-
     public async Task RefreshAsync()
     {
         if (_disposed) return;
@@ -340,18 +301,17 @@ internal sealed class MediaSessions : IDisposable
                 if (DateTimeOffset.UtcNow - _recoveryAt > TimeSpan.FromSeconds(30))
                 {
                     _recoveryAt = DateTimeOffset.UtcNow; _sessionListDirty = true;
-                    if (_manager is null) _ = RequestManagerAsync();
-                    foreach (var source in _sessions.Values) source.Dirty = source.MetadataDirty = true;
                 }
                 if (_sessionListDirty)
                 {
                     _sessionListDirty = false;
-                    var live = _manager?.GetSessions().ToArray() ?? [];
+                    var readings = _system.Sessions;
+                    var live = readings.Select(reading => reading.Session).ToHashSet();
                     var synced = DateTimeOffset.UtcNow;
                     foreach (var removed in _sessions.Keys.Where(s => !live.Contains(s)).ToArray())
                     {
                         var departed = _sessions[removed];
-                        Unsubscribe(removed); _sessions.Remove(removed);
+                        _sessions.Remove(removed);
                         if (departed.Track is not null && Current?.Id == departed.Id)
                         { _handover.Depart(departed.Id, departed.App, synced); _departed[departed.Id] = departed; }
                     }
@@ -359,14 +319,12 @@ internal sealed class MediaSessions : IDisposable
                     {
                         var heir = _handover.Claim(session.SourceAppUserModelId, synced) is { } continued && _departed.Remove(continued, out var previous) ? previous : null;
                         var source = new SystemSource(session, heir);
-                        _sessions.Add(session, source); Subscribe(session); _ = RetryMetadataAsync(source, source.Revision);
+                        _sessions.Add(session, source);
                     }
+                    foreach (var reading in readings) Adopt(_sessions[reading.Session], reading);
                 }
                 var heldAt = DateTimeOffset.UtcNow;
                 foreach (var id in _departed.Keys.Where(id => !_handover.Holds(id, heldAt)).ToArray()) _departed.Remove(id);
-                // Provider reads complete independently and schedule their own refresh. A slow
-                // Windows source must not delay native player events.
-                foreach (var source in _sessions.Values.Where(s => s.Dirty).ToArray()) _ = ReadSystemAsync(source);
                 if (_disposed) return;
                 var routes = BuildRoutes();
                 // An ignored application's routes are dropped whole, so its sessions do not come back as routes of their own.
@@ -472,7 +430,7 @@ internal sealed class MediaSessions : IDisposable
                 if (_selected is not null && tracks.All(t => t.Id != _selected)) _selected = null;
                 _pinned = MediaPlaybackStack.FollowPin(_pinned, _pinnedSource, tracks, Tracks);
                 if (_pinned is null) _pinnedSource = null;
-                var systemCurrent = _manager?.GetCurrentSession();
+                var systemCurrent = _system.Preferred;
                 var preferred = routes.FirstOrDefault(r => r.System?.Session == systemCurrent)?.Id;
                 var now = DateTimeOffset.UtcNow;
                 var decision = _stack.Update(tracks, now, preferred, Current?.Id);
@@ -501,15 +459,6 @@ internal sealed class MediaSessions : IDisposable
         finally { _reading = false; }
     }
 
-    private async Task RetryMetadataAsync(SystemSource source, int revision)
-    {
-        for (int attempt = 0; attempt < 3; attempt++)
-        {
-            await Task.Delay(attempt == 0 ? 500 : 1000);
-            if (_disposed || source.Revision != revision || !_sessions.ContainsValue(source)) return;
-            source.Dirty = source.MetadataDirty = true; Schedule();
-        }
-    }
     private static bool AppMatches(SystemSource source, string executable) =>
         string.Equals(Path.GetFileName(source.Session.SourceAppUserModelId), executable, StringComparison.OrdinalIgnoreCase);
     // Applications whose playback is left out (DeckSettings.IgnoredMediaApps).
@@ -533,7 +482,7 @@ internal sealed class MediaSessions : IDisposable
     {
         var routes = new List<Route>();
         var consumed = new HashSet<SystemSource>();
-        var current = _manager?.GetCurrentSession();
+        var current = _system.Preferred;
         foreach (var connection in _connections)
         {
             if (connection.ProcessId is not { } pid || connection.Snapshot is not { } snapshot) continue;
@@ -659,98 +608,20 @@ internal sealed class MediaSessions : IDisposable
         while (_recentCovers.Count > RecentCoverCount) _recentCovers.RemoveLast();
     }
 
-    private async Task ReadSystemAsync(SystemSource source)
+    private void Adopt(SystemSource source, SystemMusicTrack snapshot)
     {
-        // One hung provider must not stall audio discovery or create more in-flight reads each tick.
-        if (source.PendingRead is { IsCompleted: false }) return;
-        source.Dirty = false;
-        bool metadata = source.MetadataDirty || source.Track is null;
-        source.MetadataDirty = false;
-        var pending = ReadSystemCoreAsync(source, metadata, source.Revision);
-        source.PendingRead = pending;
-        try { await pending.WaitAsync(TimeSpan.FromSeconds(1)); }
-        catch (TimeoutException) { Error = Loc.T("Windows 媒体读取超时。", "Reading Windows media timed out."); }
-    }
-
-    private async Task ReadSystemCoreAsync(SystemSource source, bool metadata, int revision)
-    {
-        try
+        var track = snapshot.Track with { Id = source.Id };
+        if (MediaRouting.IsAppleMusic(source.App))
         {
-            var track = source.Track ?? new MediaTrack { PositionKnown = false };
-            var cover = source.Cover;
-            var coverBytes = source.CoverBytes;
-            if (metadata)
-            {
-                var properties = await source.Session.TryGetMediaPropertiesAsync();
-                var (artist, album) = MediaRouting.SessionArtistAlbum(source.App, properties.Artist ?? "", properties.AlbumTitle ?? "");
-                var updated = track with { Title = properties.Title ?? "", Artist = artist, Album = album };
-                if (!MediaRouting.SameSong(track, updated)) { cover = null; coverBytes = null; }
-                track = updated;
-                if (properties.Thumbnail is { } thumbnail)
-                {
-                    try
-                    {
-                        using var stream = await thumbnail.OpenReadAsync();
-                        if (stream.Size is > 0 and < 16_777_216)
-                        {
-                            using var reader = new Windows.Storage.Streams.DataReader(stream);
-                            await reader.LoadAsync((uint)stream.Size);
-                            var bytes = new byte[(int)stream.Size]; reader.ReadBytes(bytes);
-                            // Unchanged artwork keeps its image, so periodic rereads do not rebuild the page.
-                            // Decoding a large cover took tens of milliseconds on the UI thread; the frozen image is made on the pool.
-                            if (coverBytes is null || !bytes.AsSpan().SequenceEqual(coverBytes)) { cover = await Task.Run(() => DecodeCover(bytes)); coverBytes = bytes; }
-                        }
-                    }
-                    catch { /* Artwork failure must not suppress controls. */ }
-                }
-            }
-            var playback = source.Session.GetPlaybackInfo(); var controls = playback.Controls;
-            var timeline = source.Session.GetTimelineProperties();
-            var state = playback.PlaybackStatus switch
-            {
-                GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing => MediaState.Playing,
-                GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused or GlobalSystemMediaTransportControlsSessionPlaybackStatus.Opened => MediaState.Paused,
-                GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped or GlobalSystemMediaTransportControlsSessionPlaybackStatus.Closed => MediaState.Stopped,
-                _ => MediaState.Unknown
-            };
-            bool known = timeline.EndTime > timeline.StartTime && timeline.LastUpdatedTime.Year > 1601 &&
-                timeline.Position >= timeline.StartTime && timeline.Position <= timeline.EndTime;
-            if (_disposed || revision != source.Revision) return;
-            source.Cover = cover; source.CoverBytes = coverBytes;
-            var read = track with
-            {
-                Id = source.Id, State = state, Source = SourceName(source.Session.SourceAppUserModelId),
-                PositionKnown = known, Start = timeline.StartTime, End = timeline.EndTime,
-                ReportedPosition = timeline.Position, PositionAt = timeline.LastUpdatedTime,
-                MinSeek = timeline.MinSeekTime, MaxSeek = timeline.MaxSeekTime, Rate = playback.PlaybackRate ?? 1,
-                CanToggle = controls.IsPlayPauseToggleEnabled || (state == MediaState.Playing ? controls.IsPauseEnabled : controls.IsPlayEnabled),
-                CanPrevious = controls.IsPreviousEnabled, CanNext = controls.IsNextEnabled,
-                CanSeek = known && controls.IsPlaybackPositionEnabled,
-                CanShuffle = controls.IsShuffleEnabled, CanRepeat = controls.IsRepeatEnabled, Shuffle = playback.IsShuffleActive == true,
-                Repeat = playback.AutoRepeatMode switch { MediaPlaybackAutoRepeatMode.Track => MediaRepeat.Track, MediaPlaybackAutoRepeatMode.List => MediaRepeat.List, _ => MediaRepeat.None }
-            };
-            if (MediaRouting.IsAppleMusic(source.App))
-            {
-                var now = DateTimeOffset.UtcNow;
-                if (source.Track is { } settling && MediaRouting.SettlingAfterSeek(settling, read, source.SeekAt, now))
-                    read = read with { State = MediaState.Playing, Start = settling.Start, ReportedPosition = settling.ReportedPosition, PositionAt = settling.PositionAt };
-                else (read, source.WholeSeconds) = MediaRouting.FromWholeSeconds(source.WholeSeconds, read);
-                // The session offers no shuffle, repeat or seeking; with full control the window's controls stand in while
-                // they are found.
-                if (AppleMusicFullControl) _appleMusic?.Refresh();
-                if (AppleMusicFullControl && _appleMusic?.Latest is { } window)
-                    read = read with { CanShuffle = true, Shuffle = window.Shuffle, CanRepeat = true, Repeat = window.Repeat,
-                        CanSeek = read.HasTimeline && window.CanSeek, SeparateModes = true };
-            }
-            source.Track = read;
+            if (source.Track is { } prior && MediaRouting.SettlingAfterSeek(prior, track, source.SeekAt, DateTimeOffset.UtcNow))
+                track = track with { State = MediaState.Playing, Start = prior.Start, ReportedPosition = prior.ReportedPosition, PositionAt = prior.PositionAt };
+            if (AppleMusicFullControl) _appleMusic?.Refresh();
+            if (AppleMusicFullControl && _appleMusic?.Latest is { } window)
+                track = track with { CanShuffle = true, Shuffle = window.Shuffle, CanRepeat = true, Repeat = window.Repeat,
+                    CanSeek = track.HasTimeline && window.CanSeek, SeparateModes = true };
         }
-        catch (Exception ex)
-        {
-            Error = Loc.T("Windows 媒体读取失败：", "Reading Windows media failed: ") + ex.Message;
-            if (source.Track is { } previous) source.Track = previous with { State = MediaState.Unknown, PositionKnown = false,
-                CanToggle = false, CanPrevious = false, CanNext = false, CanSeek = false, CanRepeat = false, CanShuffle = false };
-        }
-        finally { Schedule(); }
+        source.Track = track;
+        source.Cover = snapshot.Cover;
     }
     private static MediaTrack FromDesktop(DesktopMediaSnapshot snapshot) => new()
     {
@@ -807,7 +678,7 @@ internal sealed class MediaSessions : IDisposable
                 ? DispatchResult(await connection.CommandAsync(command, state))
                 : MediaDispatchResult.Unavailable,
                 () => (route.Connection is null || route.Supplement && command is MediaCommand.PlayPause or MediaCommand.Previous or MediaCommand.Next)
-                    ? SystemCommandAsync(route.System?.Session, command).WaitAsync(TimeSpan.FromSeconds(2)) : Task.FromResult(false));
+                    && route.System is { } system ? _system.SendAsync(system.Session, command) : Task.FromResult(false));
         }
         catch { return false; }
         finally { Invalidate(route); }
@@ -821,34 +692,10 @@ internal sealed class MediaSessions : IDisposable
             if (route.Connection is { } connection)
                 return await connection.SetPlaybackModeAsync(mode) == DesktopCommandResult.Sent;
             if (route.System?.Session is not { } session) return false;
-            var info = session.GetPlaybackInfo();
-            bool shuffle = mode == MusicPlaybackMode.Shuffle;
-            if ((info.IsShuffleActive == true) != shuffle &&
-                !await session.TryChangeShuffleActiveAsync(shuffle).AsTask().WaitAsync(TimeSpan.FromSeconds(2))) return false;
-            if (shuffle || !current.CanRepeat) return true;
-            var repeat = mode switch { MusicPlaybackMode.List => MediaPlaybackAutoRepeatMode.List, MusicPlaybackMode.Track => MediaPlaybackAutoRepeatMode.Track, _ => MediaPlaybackAutoRepeatMode.None };
-            return info.AutoRepeatMode == repeat || await session.TryChangeAutoRepeatModeAsync(repeat).AsTask().WaitAsync(TimeSpan.FromSeconds(2));
+            return await _system.ModeAsync(session, current, mode);
         }
         catch { return false; }
         finally { Invalidate(route); }
-    }
-    private static async Task<bool> SystemCommandAsync(Session? session, MediaCommand command)
-    {
-        if (session is null) return false;
-        var info = session.GetPlaybackInfo(); var controls = info.Controls;
-        return command switch
-        {
-            // The system media session has no command for liking a song.
-            MediaCommand.Like => false,
-            MediaCommand.Previous => controls.IsPreviousEnabled && await session.TrySkipPreviousAsync(),
-            MediaCommand.Next => controls.IsNextEnabled && await session.TrySkipNextAsync(),
-            MediaCommand.Shuffle => controls.IsShuffleEnabled && await session.TryChangeShuffleActiveAsync(info.IsShuffleActive != true),
-            MediaCommand.Repeat => controls.IsRepeatEnabled && await session.TryChangeAutoRepeatModeAsync(info.AutoRepeatMode switch
-            { MediaPlaybackAutoRepeatMode.None => MediaPlaybackAutoRepeatMode.List, MediaPlaybackAutoRepeatMode.List => MediaPlaybackAutoRepeatMode.Track, _ => MediaPlaybackAutoRepeatMode.None }),
-            _ => controls.IsPlayPauseToggleEnabled ? await session.TryTogglePlayPauseAsync()
-                : info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing
-                    ? controls.IsPauseEnabled && await session.TryPauseAsync() : controls.IsPlayEnabled && await session.TryPlayAsync()
-        };
     }
     public async Task<bool> SeekAsync(MediaTrack track, double fraction)
     {
@@ -864,7 +711,7 @@ internal sealed class MediaSessions : IDisposable
             // The pause Apple Music reports after the seek is not shown; once the time is over the session is read again.
             apple.SeekAt = DateTimeOffset.UtcNow;
             _ = Task.Delay(MediaRouting.SeekSettle + TimeSpan.FromMilliseconds(50)).ContinueWith(_ => _dispatcher.BeginInvoke(() =>
-            { if (!_disposed) { apple.Dirty = true; Schedule(); } }), TaskScheduler.Default);
+            { if (!_disposed) { _sessionListDirty = true; Schedule(); } }), TaskScheduler.Default);
         }
         try
         {
@@ -874,7 +721,7 @@ internal sealed class MediaSessions : IDisposable
                 async () => route.Connection is null && route.System?.Track is { CanSeek: true } system && MediaRouting.SameSong(track, system) &&
                     (MediaRouting.IsAppleMusic(route.System.App) && _appleMusic is { } apple
                         ? await apple.SeekAsync(TimeSpan.FromTicks(system.SeekTicks(fraction)) - system.Start).WaitAsync(TimeSpan.FromSeconds(3))
-                        : await route.System.Session.TryChangePlaybackPositionAsync(system.SeekTicks(fraction)).AsTask().WaitAsync(TimeSpan.FromSeconds(2))));
+                        : await _system.SeekAsync(route.System.Session, system, fraction)));
         }
         catch { return false; }
         finally { Invalidate(route); }
@@ -883,16 +730,16 @@ internal sealed class MediaSessions : IDisposable
         string.IsNullOrEmpty(first) || string.IsNullOrEmpty(second) || string.Equals(first, second, StringComparison.Ordinal);
     private void Invalidate(Route route)
     {
-        if (route.System is { } system) system.Dirty = true;
+        if (route.System != null) _sessionListDirty = true;
         Schedule();
     }
     private static MediaDispatchResult DispatchResult(DesktopCommandResult result) => result switch
     { DesktopCommandResult.Unavailable => MediaDispatchResult.Unavailable, DesktopCommandResult.Sent => MediaDispatchResult.Sent, _ => MediaDispatchResult.Uncertain };
-    public float Peak() => _meter.Peak;
+    public float Peak() => _system.Peak;
     // How long the bars' capture keeps running after nothing shows them (MemoryPlan.MediaLinger).
-    public TimeSpan MeterLinger { set => _meter.Linger = value; }
+    public TimeSpan MeterLinger { set => _system.MeterLinger = value; }
     // The bars' levels from the player's captured audio, flowing along the bars or as the spectrum, one band for each of the levels.Length bars; false when only the peak meter is available.
-    public bool FlowLevels(Span<double> levels, EqualizerMode mode) => _meter.TryFill(levels, mode);
+    public bool FlowLevels(Span<double> levels, EqualizerMode mode) => _system.Levels(levels, mode);
     // Bars shown at all times are chosen (DeckSettings.EqualizerAlwaysShown): they are to move with whatever sounds, so the
     // whole system's sound stands in for a playing player whose own sound is not found.
     public bool SystemStandIn { set { if (_standIn == value) return; _standIn = value; UpdateMeter(); } }
@@ -901,7 +748,7 @@ internal sealed class MediaSessions : IDisposable
     private void UpdateMeter()
     {
         bool player = _visible && Current?.State == MediaState.Playing;
-        _meter.SetSource(CurrentOwner, player, !player && _systemVisible, _standIn);
+        _system.SetAudio(CurrentOwner, player, !player && _systemVisible, _standIn);
     }
 
     // The application playing the current song, for bringing its window forward and for the bars' sound.
@@ -911,13 +758,13 @@ internal sealed class MediaSessions : IDisposable
     public void Dispose()
     {
         _disposed = true; _debounce.Stop(); _poll.Stop(); _recheck.Stop();
-        if (_manager is not null) { _manager.SessionsChanged -= SessionsChanged; _manager.CurrentSessionChanged -= CurrentChanged; }
-        foreach (var session in _sessions.Keys) Unsubscribe(session);
+        _system.Changed -= SystemChanged;
+        _ = _system.SetLegacyDemandAsync(false);
         foreach (var cache in _covers.Values) cache.CoverCancellation?.Cancel();
         _sessions.Clear(); _covers.Clear(); _routes.Clear(); _departed.Clear();
         foreach (var connection in _connections) { connection.Changed -= Schedule; connection.Dispose(); }
         _coverHttp.Dispose();
         _songDetails.Dispose();
-        _meter.Dispose();
+        _appleMusic.Changed -= AppleMusicChanged;
     }
 }

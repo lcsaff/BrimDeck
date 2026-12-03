@@ -66,10 +66,10 @@ internal static class PanelThemeTests
         check("Built-in themes pass without any adjustment " + string.Join("; ", adjusted), adjusted.Count == 0);
         var dark = BuiltIn("dark");
         check("The dark theme is the original look", dark.Surface == ThemeColor.Black && dark["textPrimary"].ToString() == "#F5F5F7"
-            && dark["textSecondary"].ToString() == "#9EEBEBF5" && dark.AppDefault(ProviderId.Claude)?.ToString() == AppPresets.ThemeColor(ProviderId.Claude) && !dark.HasOverlay && dark.IsDark);
+            && dark["textSecondary"].ToString() == "#9EEBEBF5" && dark.AppDefault(ProviderId.Claude)?.ToString() == ProviderAppearance.ThemeColor(ProviderId.Claude) && !dark.HasOverlay && dark.IsDark);
         // Each theme keeps what the user changed under it.
         {
-            var kept = new DeckSettings();
+            var kept = ThemePreferenceFixture.Install(new DeckSettings());
             var column = kept.Apps[0];
             column.ThemeColor = "#123456"; column.WarningColor = "#654321"; kept.ClockStyle = ClockStyle.Serif; kept.ClockColor = ClockColor.Cyan;
             PanelThemes.SwitchTheme(kept, "dark", BuiltIn("dark"), "dracula", BuiltIn("dracula"));
@@ -89,12 +89,12 @@ internal static class PanelThemeTests
         }
         // Restoring the application list keeps the colors the other themes saved for the same quota sources.
         {
-            var reset = new DeckSettings();
+            var reset = ThemePreferenceFixture.Install(new DeckSettings());
             reset.Apps[0].ThemeColor = "#123456";
             PanelThemes.SwitchTheme(reset, "dark", BuiltIn("dark"), "dracula", BuiltIn("dracula"));
             reset.Apps[0].ThemeColor = "#ABCDEF";
             var previous = reset.Apps; reset.Apps = new DeckSettings().Apps;
-            PanelThemes.CarryAppChoices(reset, previous);
+            BrimDeck.Usage.UsageThemePreferences.CarryAppChoices(reset, previous);
             check("The restored applications are new instances", reset.Apps[0].InstanceId != previous[0].InstanceId && reset.Apps[0].ThemeColor == "");
             PanelThemes.SwitchTheme(reset, "dracula", BuiltIn("dracula"), "dark", BuiltIn("dark"));
             check("Another theme's saved colors come back after the application list is restored", reset.Apps[0].ThemeColor == "#123456");
@@ -315,7 +315,7 @@ internal static class PanelThemeTests
         var roundedFile = PanelThemes.LoadFolder(Folder("rounded", ("rounded.json", """{ "formatVersion": 1, "id": "rounded", "base": "night-owl", "clock": { "style": "Rounded" } }"""))).Single();
         var rounded = PanelThemes.Build("rounded", new PanelThemeFile { Base = "night-owl", Clock = new PanelThemeClock { Style = "rounded" } });
         var roundedSettings = new DeckSettings();
-        PanelThemes.ApplyClock(rounded, roundedSettings);
+        BrimDeck.Clock.ClockThemePreferences.ApplyClock(rounded, roundedSettings);
         check("The rounded clock style is read from a theme file and comes back from the template",
             (int)ClockStyle.Rounded == 10 && (int)ClockStyle.Pixel == 9 && roundedFile.Error is null && roundedSettings.ClockStyle == ClockStyle.Rounded
             && PanelThemes.Parse(PanelThemes.FillTemplate("copy", rounded, "night-owl")).Clock is { Style: "rounded" });
@@ -337,35 +337,35 @@ internal static class PanelThemeTests
             dark.Swatches.Select(color => color.ToString()).SequenceEqual(AppPresets.Palette) && dark.ClockPreset(ClockColor.Amber).ToString() == ClockColors.Preset(ClockColor.Amber)
             && dark.ClockGradients.Select(g => g.Stops).Zip(ClockColors.Gradients).All(pair => pair.First.SequenceEqual(pair.Second.Stops)));
         var glowClock = new DeckSettings();
-        PanelThemes.ApplyClock(glow, glowClock);
+        BrimDeck.Clock.ClockThemePreferences.ApplyClock(glow, glowClock);
         check("A theme's clock is applied to the settings", glowClock.ClockStyle == ClockStyle.Neon && glowClock.ClockColor == ClockColor.Gradient
             && glowClock.ClockGradient.SequenceEqual(["#C792EA", "#82AAFF", "#7FDBCA"]));
         var placeholder = new DeckSettings { ClockCustomColor = "#123456", ClockGradient = ["#111111", "#222222", "#333333"] };
-        PanelThemes.ApplyClock(PanelThemes.Build("p", template), placeholder);
+        BrimDeck.Clock.ClockThemePreferences.ApplyClock(PanelThemes.Build("p", template), placeholder);
         check("The clock's custom color and gradient count only when the clock uses them", placeholder.ClockCustomColor == "#123456"
             && placeholder.ClockGradient.SequenceEqual(["#111111", "#222222", "#333333"]) && placeholder.ClockColor == ClockColor.White);
         check("A theme without its own clock inherits its base's", sparsePalette.Clock?.Style == "minimal");
         var partial = PanelThemes.Build("partial", new PanelThemeFile { Base = "one-dark-pro", Clock = new PanelThemeClock { Style = "segment" } });
         check("A clock that names only a style keeps its base's color", partial.Clock is { Style: "segment", Color: "custom", Custom: "#61AFEF" });
         var wide = new DeckSettings();
-        PanelThemes.ApplyClock(PanelThemes.Build("w", new PanelThemeFile { Clock = new PanelThemeClock { Color = "custom", Custom = "#FF61AFEF" } }), wide);
+        BrimDeck.Clock.ClockThemePreferences.ApplyClock(PanelThemes.Build("w", new PanelThemeFile { Clock = new PanelThemeClock { Color = "custom", Custom = "#FF61AFEF" } }), wide);
         check("An 8-digit clock color is applied as its opaque color", wide.ClockColor == ClockColor.Custom && wide.ClockCustomColor == "#61AFEF");
-        var matched = new DeckSettings(); matched.Apps[0].ThemeColor = "#123456"; matched.Apps[0].WarningColor = "#654321"; matched.Apps[1].CriticalColor = "#ABCDEF";
+        var matched = ThemePreferenceFixture.Install(new DeckSettings()); matched.Apps[0].ThemeColor = "#123456"; matched.Apps[0].WarningColor = "#654321"; matched.Apps[1].CriticalColor = "#ABCDEF";
         PanelThemes.ApplyMatching(BuiltIn("cyberpunk-edgerunners"), matched);
         check("Choosing a theme makes the app colors follow it and switches the clock", matched.Apps.All(app => app.ThemeColor == "" && app.WarningColor == "" && app.CriticalColor == "")
             && matched.ClockStyle == ClockStyle.Segment);
         var dracula = BuiltIn("dracula"); var githubDark = BuiltIn("github-dark");
-        var carried = new DeckSettings { ClockGradient = [.. dracula.ClockGradients[2].Stops] };
+        var carried = ThemePreferenceFixture.Install(new DeckSettings { ClockGradient = [.. dracula.ClockGradients[2].Stops] });
         PanelThemes.ApplyMatching(githubDark, carried, dracula);
-        var own = new DeckSettings { ClockGradient = ["#123456", "#234567", "#345678"] };
+        var own = ThemePreferenceFixture.Install(new DeckSettings { ClockGradient = ["#123456", "#234567", "#345678"] });
         PanelThemes.ApplyMatching(githubDark, own, dracula);
         check("A preset gradient becomes the new theme's preset in the same place; a made one stays",
             carried.ClockGradient.SequenceEqual(githubDark.ClockGradients[2].Stops) && own.ClockGradient.SequenceEqual(["#123456", "#234567", "#345678"]));
-        var lowercase = new DeckSettings { ClockGradient = [.. dracula.ClockGradients[0].Stops.Select(stop => stop.ToLowerInvariant())] };
+        var lowercase = ThemePreferenceFixture.Install(new DeckSettings { ClockGradient = [.. dracula.ClockGradients[0].Stops.Select(stop => stop.ToLowerInvariant())] });
         var translucent = PanelThemes.Build("translucent", new PanelThemeFile { Clock = new PanelThemeClock { Gradients = [new() { Name = "a", Stops = ["#FF111111", " #222222", "#333333"] }] } });
-        var fromTranslucent = new DeckSettings { ClockGradient = ["#111111", "#222222", "#333333"] };
-        check("A preset gradient is recognized however its colors are written", PanelThemes.CarryGradient(dracula, githubDark, lowercase)
-            && lowercase.ClockGradient.SequenceEqual(githubDark.ClockGradients[0].Stops) && PanelThemes.CarryGradient(translucent, githubDark, fromTranslucent));
+        var fromTranslucent = ThemePreferenceFixture.Install(new DeckSettings { ClockGradient = ["#111111", "#222222", "#333333"] });
+        check("A preset gradient is recognized however its colors are written", PanelThemes.PaletteChanged(dracula, githubDark, lowercase)
+            && lowercase.ClockGradient.SequenceEqual(githubDark.ClockGradients[0].Stops) && PanelThemes.PaletteChanged(translucent, githubDark, fromTranslucent));
 
         // Windows' high contrast: the system's colors on the whole panel and nothing drawn over the surface.
         ThemeColor S(string hex) => ThemeColor.Parse(hex);

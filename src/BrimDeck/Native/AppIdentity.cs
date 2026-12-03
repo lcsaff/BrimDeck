@@ -11,7 +11,7 @@ namespace BrimDeck.Native;
 // What Windows knows processes and applications by. A media session names its application by an AppUserModelID the
 // application may choose freely, so a process is matched by the id Windows resolves for it (MediaAppTarget.Plays) and the
 // application is named by the name Windows lists it under, not by anything guessed from the id.
-internal static class AppIdentity
+internal static partial class AppIdentity
 {
     private static readonly ConcurrentDictionary<string, string?> Names = new(StringComparer.OrdinalIgnoreCase);
     // The shell's resolver, the one the taskbar groups windows with. It is not a documented interface, so every failure
@@ -39,14 +39,6 @@ internal static class AppIdentity
             try { using var process = Process.GetProcessById(pid); name = process.ProcessName; } catch (ArgumentException) { } catch (InvalidOperationException) { }
         return new(pid, name ?? "", family, appId ?? Resolve(pid));
     }
-
-    // Whether a process with an audio session plays for the application: it is one of the application's own processes
-    // (MediaAppTarget.Plays), or the application started it. An application that chooses its id sets it for its main
-    // process only, and the process it starts to play its sound has the id Windows derives from the executable's path.
-    // Soda Music 3.7.0 (Electron) reports the id "汽水音乐", which is the id of its main process, while its sound comes from a
-    // SodaMusic.exe audio process whose id is that path (measured): neither the id nor a process name finds that one.
-    public static bool Plays(MediaAppOwner owner, int pid) =>
-        MediaAppTarget.Plays(owner, Describe(pid)) || Parent(pid) is { } parent && MediaAppTarget.Plays(owner, Describe(parent));
 
     // The process that started this one, null when it has ended or cannot be read. Windows keeps only the starter's
     // number, which another process may have taken since: one that started later than this process is not its starter.
@@ -95,29 +87,6 @@ internal static class AppIdentity
         }
         try { using var process = Process.GetProcessById(pid); return (process.ProcessName, ""); }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return ("", ""); }
-    }
-
-    // The executable of a running process of the application: the package's for a packaged id, otherwise one named by the
-    // id. "" when none runs or the id names no process (an id of the application's own choosing).
-    public static string FindImage(MediaAppOwner owner)
-    {
-        if (owner.ProcessId is { } pid && ImagePath(pid) is { Length: > 0 } own) return own;
-        if (owner.PackageFamily is { } family)
-            foreach (var process in Process.GetProcesses())
-                using (process)
-                {
-                    var handle = OpenProcess(ProcessQueryLimitedInformation, false, (uint)process.Id);
-                    if (handle == 0) continue;
-                    string? packaged;
-                    try { packaged = Read(handle, GetPackageFamilyName); }
-                    finally { CloseHandle(handle); }
-                    if (string.Equals(packaged, family, StringComparison.OrdinalIgnoreCase) && ImagePath(process.Id) is { Length: > 0 } path) return path;
-                }
-        if (owner.ProcessName.Length > 0)
-            foreach (var process in Process.GetProcessesByName(owner.ProcessName))
-                using (process)
-                    if (ImagePath(process.Id) is { Length: > 0 } path) return path;
-        return "";
     }
 
     // The name Windows lists an application under: the display name it registered with its id, or its Start menu entry's.

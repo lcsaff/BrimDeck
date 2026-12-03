@@ -121,7 +121,7 @@ internal static class QuotaRingTests
             var layout = CompactMusicLayout.Calculate(1000, height / 32, false, 3, false, 0);
             check($"Quota ring: height {height} preserves readable concentric geometry and its full layout budget",
                 layout.RingSize == diameter && layout.RowHeight >= diameter && layout.RingScale == diameter / 20
-                && diameter - 2 * (3 * CompactMusicLayout.Half(1.5 * layout.RingScale) + 2 * CompactMusicLayout.Half(layout.RingScale)) >= 6
+                && diameter - 2 * (3 * CompactGeometry.Half(1.5 * layout.RingScale) + 2 * CompactGeometry.Half(layout.RingScale)) >= 6
                 && CompactMusicLayout.NaturalWidth(height / 32, false, 3, false, 0, 0) == layout.RingWidth);
         }
         check("Quota ring: the single ring is 12 DIP and narrows the row",

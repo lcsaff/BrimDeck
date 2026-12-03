@@ -1,11 +1,15 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using JsonValueNode = System.Text.Json.Nodes.JsonValue;
+using System.Text.Json.Serialization;
+
 namespace BrimDeck.Core;
 
-// What the user changed while using one panel theme: each application's theme, warning and critical colors, and the clock's
-// style and color. Every theme keeps its own, as an editor keeps per-theme color overrides: switching away saves the current
-// choices under the theme being left, and switching back brings them back. A theme never chosen before starts from its own
-// colors and its suggested clock (PanelThemes.ApplyMatching).
+// A saved theme keeps its extension fields verbatim, including fields written by absent or newer packages.
+[JsonConverter(typeof(ThemeChoices.Converter))]
 public sealed class ThemeChoices
 {
+    private JsonObject _values = new();
     public sealed class AppColors
     {
         public string Theme { get; set; } = "";
@@ -13,72 +17,92 @@ public sealed class ThemeChoices
         public string Critical { get; set; } = "";
     }
 
-    // By application instance (AppEntry.InstanceId, as "N").
-    public Dictionary<string, AppColors> Apps { get; set; } = [];
-    public ClockStyle ClockStyle { get; set; }
-    public ClockColor ClockColor { get; set; }
-    public string ClockCustomColor { get; set; } = ClockColors.DefaultCustom;
-    public List<string> ClockGradient { get; set; } = [];
+    public bool Contains(string key) => _values.ContainsKey(key);
 
-    public ThemeChoices Copy() => new()
+    public T Get<T>(string key, Func<T> initial)
     {
-        Apps = Apps.ToDictionary(pair => pair.Key, pair => new AppColors { Theme = pair.Value.Theme, Warning = pair.Value.Warning, Critical = pair.Value.Critical }),
-        ClockStyle = ClockStyle, ClockColor = ClockColor, ClockCustomColor = ClockCustomColor, ClockGradient = [.. ClockGradient]
-    };
+        if (_values[key] is JsonValueNode value && value.TryGetValue<T>(out var cached)) return cached;
+        var result = _values[key] is { } stored ? stored.Deserialize<T>() : initial();
+        if (result == null) result = initial();
+        if (!typeof(T).IsValueType && typeof(T) != typeof(string)) Set(key, result);
+        return result!;
+    }
+    public void Set<T>(string key, T value) => _values[key] = JsonValueNode.Create(value);
 
-    public static ThemeChoices From(DeckSettings settings) => new()
+    // Flat theme files used these names before plugin preferences. Their accessors remain source-compatible.
+    public Dictionary<string, AppColors> Apps { get => Get(nameof(Apps), static () => new Dictionary<string, AppColors>()); set => Set(nameof(Apps), value); }
+    public ClockStyle ClockStyle { get => Get(nameof(ClockStyle), static () => ClockStyle.Minimal); set => Set(nameof(ClockStyle), value); }
+    public ClockColor ClockColor { get => Get(nameof(ClockColor), static () => ClockColor.White); set => Set(nameof(ClockColor), value); }
+    public string ClockCustomColor { get => Get(nameof(ClockCustomColor), static () => ClockColors.DefaultCustom); set => Set(nameof(ClockCustomColor), value); }
+    public List<string> ClockGradient { get => Get(nameof(ClockGradient), static () => new List<string>()); set => Set(nameof(ClockGradient), value); }
+
+    public ThemeChoices Copy() => new() { _values = (JsonObject)_values.DeepClone() };
+    public static ThemeChoices From(DeckSettings settings)
     {
-        Apps = settings.Apps.ToDictionary(app => app.InstanceId.ToString("N"), app => new AppColors { Theme = app.ThemeColor, Warning = app.WarningColor, Critical = app.CriticalColor }),
-        ClockStyle = settings.ClockStyle, ClockColor = settings.ClockColor, ClockCustomColor = settings.ClockCustomColor, ClockGradient = [.. settings.ClockGradient]
-    };
+        var row = new ThemeChoices();
+        foreach (var participant in settings.ThemeParticipants) participant.Capture(settings, row);
+        return row;
+    }
 
-    // An application added since these were saved takes the theme's own colors.
     public void ApplyTo(DeckSettings settings)
     {
-        foreach (var app in settings.Apps)
-        {
-            var colors = Apps.GetValueOrDefault(app.InstanceId.ToString("N"));
-            app.ThemeColor = colors?.Theme ?? ""; app.WarningColor = colors?.Warning ?? ""; app.CriticalColor = colors?.Critical ?? "";
-        }
-        settings.ClockStyle = ClockStyle; settings.ClockColor = ClockColor; settings.ClockCustomColor = ClockCustomColor;
-        if (ClockGradient.Count == 3) settings.ClockGradient = [.. ClockGradient];
+        foreach (var participant in settings.ThemeParticipants) participant.Restore(settings, this);
     }
+
+    public sealed class Converter : JsonConverter<ThemeChoices>
+    {
+        public override ThemeChoices Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+            new() { _values = JsonNode.Parse(ref reader) as JsonObject ?? throw new JsonException("Expected a theme preferences object.") };
+        public override void Write(Utf8JsonWriter writer, ThemeChoices value, JsonSerializerOptions options) => value._values.WriteTo(writer, options);
+    }
+}
+
+public interface IThemePreferencesProvider
+{
+    IThemePreferences ThemePreferences { get; }
+}
+
+public interface IThemePreferences
+{
+    void Capture(DeckSettings settings, ThemeChoices row);
+    bool Restore(DeckSettings settings, ThemeChoices row);
+    void Match(DeckSettings settings, PanelPalette palette, PanelPalette? previous);
+    void RestoreShared(DeckSettings settings, ThemeChoices row, bool clearMissing) { }
+    bool PaletteChanged(DeckSettings settings, PanelPalette previous, PanelPalette next) => false;
+}
+
+public sealed partial class DeckSettings
+{
+    internal Func<IEnumerable<IThemePreferences>>? ActiveThemePreferences { get; set; }
+    internal IEnumerable<IThemePreferences> ThemeParticipants => ActiveThemePreferences?.Invoke() ?? [];
 }
 
 public static partial class PanelThemes
 {
-    // Switches the panel theme, keeping what the user changed under each theme (ThemeChoices). from is the theme being left,
-    // as chosen (its id, "system" included); previous its palette; to and next the theme chosen and its palette.
+    internal static void SaveChoices(DeckSettings target, DeckSettings source, string theme)
+    {
+        foreach (var participant in source.ThemeParticipants)
+        {
+            if (!target.ThemeChoices.TryGetValue(theme, out var row)) target.ThemeChoices[theme] = row = new();
+            participant.Capture(source, row);
+        }
+    }
+
+    internal static void RestoreShared(DeckSettings target, ThemeChoices row, bool clearMissing)
+    {
+        foreach (var participant in target.ThemeParticipants) participant.RestoreShared(target, row, clearMissing);
+    }
+
     public static void SwitchTheme(DeckSettings settings, string from, PanelPalette? previous, string to, PanelPalette next)
     {
         from = NormalizeId(from); to = NormalizeId(to);
         settings.PanelTheme = to;
         if (from == to) return;
-        settings.ThemeChoices[from] = ThemeChoices.From(settings);
-        if (settings.ThemeChoices.TryGetValue(to, out var saved)) saved.ApplyTo(settings);
-        else ApplyMatching(next, settings, previous);
+        SaveChoices(settings, settings, from);
+        settings.ThemeChoices.TryGetValue(to, out var saved);
+        foreach (var participant in settings.ThemeParticipants)
+            if (saved is null || !participant.Restore(settings, saved)) participant.Match(settings, next, previous);
     }
 
-    // The application list was replaced (the applications page's Restore defaults): each new application takes the colors the
-    // other themes saved for the old one with the same quota source, the first new for the first old, and saved colors of
-    // applications no longer listed are dropped. The new applications get new instances, so their keys do not carry over.
-    public static void CarryAppChoices(DeckSettings settings, IReadOnlyList<AppEntry> previous)
-    {
-        foreach (var choices in settings.ThemeChoices.Values)
-        {
-            var left = previous.ToList();
-            var apps = new Dictionary<string, ThemeChoices.AppColors>();
-            foreach (var app in settings.Apps)
-            {
-                int at = left.FindIndex(old => old.QuotaSource == app.QuotaSource);
-                if (at < 0) continue;
-                if (choices.Apps.TryGetValue(left[at].InstanceId.ToString("N"), out var colors)) apps[app.InstanceId.ToString("N")] = colors;
-                left.RemoveAt(at);
-            }
-            choices.Apps = apps;
-        }
-    }
-
-    // A theme file deleted for good takes its saved choices with it.
     public static void ForgetTheme(DeckSettings settings, string id) => settings.ThemeChoices.Remove(NormalizeId(id));
 }

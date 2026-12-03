@@ -76,7 +76,7 @@ public partial class MainWindow
     // A laptop on mains that gave no power reading may give one on battery (the discharge rate): its power is asked again then.
     private SensorStates StripSensors => _app.Monitor is { } monitor ? new(monitor.CpuSensor, monitor.GpuSensor, monitor.StorageState, monitor.DriveSensor)
     {
-        Power = monitor.PowerSensor == SensorState.None && Native.BatteryProvider.SystemHasBattery && !Native.BatteryProvider.OnMains ? SensorState.Unknown : monitor.PowerSensor,
+        Power = monitor.PowerSensor == SensorState.None && (_app.MonitorPlugin?.SystemHasBattery == true) && !(_app.MonitorPlugin?.OnMains == true) ? SensorState.Unknown : monitor.PowerSensor,
         Charge = monitor.BatterySensor, Frames = monitor.FramesSensor
     } : SensorStates.Unknown;
     // Whether this panel's open page shows the frame rate's line (its layout had room for it): the frame rate is read for it then.
@@ -88,8 +88,8 @@ public partial class MainWindow
         return _stripAdmission.Awaits(Settings.CompactReadings, _app.Monitor?.Latest, StripSensors);
     }
     // animate: the page is built for the first time, not for a new size, so its power rows come in (PowerOptions.Animate).
-    private PowerOptions PowerBlockFor(bool animate) => Native.BatteryProvider.SystemHasBattery
-        ? new(PowerStyle.For(MonitorThemeColors.For(Settings, Look), Look), BatteryModel.LowPercent, true, Native.BatteryProvider.Quick(), animate)
+    private PowerOptions PowerBlockFor(bool animate) => (_app.MonitorPlugin?.SystemHasBattery == true)
+        ? new(PowerStyle.For(MonitorThemeColors.For(Settings, Look), Look), BatteryModel.LowPercent, true, _app.MonitorPlugin!.QuickBattery(), animate)
         : new(PowerStyle.For(MonitorThemeColors.For(Settings, Look), Look), BatteryModel.LowPercent, false, default, animate);
     private static MonitorSnapshot WaitingSnapshot => MonitorSnapshot.Empty(Environment.ProcessorCount, Loc.T("正在读取", "Reading"));
 
@@ -172,7 +172,7 @@ public partial class MainWindow
     // that room change: when the volumes are first counted, a sensor turns out to have none or first shows, or a volume comes or
     // goes past the room.
     private string MonitorKey(ExpandedPlan plan, bool small) => string.Join("|", plan.Signature, Settings.MonitorPalette, Settings.MonitorPalette == MonitorPalette.Custom ? Settings.MonitorCustomColors.Key : "",
-        Settings.MonitorMain, Loc.Language, Look.Generation, Settings.MonitorTemperatures, small, Native.BatteryProvider.SystemHasBattery, Settings.CoreDisplay, Settings.MonitorShowFree, Settings.CoreMatrixColumns);
+        Settings.MonitorMain, Loc.Language, Look.Generation, Settings.MonitorTemperatures, small, (_app.MonitorPlugin?.SystemHasBattery == true), Settings.CoreDisplay, Settings.MonitorShowFree, Settings.CoreMatrixColumns);
     // What the shown page was built for: its volumes' places, the small gauge's room and the lines for power and the battery.
     private (int Lines, int Columns, bool Small, int Power) _monitorSensors;
     private static (int Lines, int Columns, bool Small, int Power) BuiltSensors(ExpandedPlan plan, bool small)
@@ -190,7 +190,7 @@ public partial class MainWindow
         // The power line (PowerBlock), with the battery beside it on a machine that has one (known at once from the system): one line,
         // never two; none once the sampler finds no source and there is no battery (a laptop on battery may have one that the mains did
         // not give: StripSensors).
-        int power = !Settings.ShowsExpanded(ExpandedItem.Power) ? 0 : Native.BatteryProvider.SystemHasBattery || StripSensors.Power != SensorState.None ? 1 : 0;
+        int power = !Settings.ShowsExpanded(ExpandedItem.Power) ? 0 : (_app.MonitorPlugin?.SystemHasBattery == true) || StripSensors.Power != SensorState.None ? 1 : 0;
         return (lines, Settings.MonitorTemperatures && small, power);
     }
 

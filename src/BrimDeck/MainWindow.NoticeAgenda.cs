@@ -30,7 +30,8 @@ public partial class MainWindow
     // The items added from each notice, as of the book's revision.
     private Dictionary<string, AgendaFromNotice>? _agendaAdded;
     private int _agendaAddedRevision = -1;
-    private bool _agendaSubscribed, _agendaRenderQueued;
+    private BrimDeck.DesktopContracts.IAgendaData? _agendaSubscribed;
+    private bool _agendaRenderQueued;
 
     // What the page offers for a notice at a moment: its read with the past times dropped, the times not added yet, what it added,
     // and its verification code to copy from the strip.
@@ -41,15 +42,15 @@ public partial class MainWindow
 
     private void SubscribeAgenda()
     {
-        if (_agendaSubscribed || _app.Agenda is null) return;
-        _agendaSubscribed = true;
-        _app.Agenda.Changed += NoticeAgendaChanged;
+        if (_agendaSubscribed != null || _app.Agenda is not { } agenda) return;
+        _agendaSubscribed = agenda;
+        agenda.Changed += NoticeAgendaChanged;
     }
 
     private void UnsubscribeAgenda()
     {
-        if (_agendaSubscribed) _app.Agenda.Changed -= NoticeAgendaChanged;
-        _agendaSubscribed = false;
+        if (_agendaSubscribed is { } old) old.Changed -= NoticeAgendaChanged;
+        _agendaSubscribed = null;
         _agendaReads.Clear(); _agendaAdded = null;
     }
 
@@ -79,7 +80,7 @@ public partial class MainWindow
 
     private AgendaFromNotice AddedFrom(string noticeId)
     {
-        var book = _app.Agenda.Book;
+        if (_app.Agenda?.Book is not { } book) return new AgendaFromNotice([], []);
         if (_agendaAdded is null || _agendaAddedRevision != book.Revision)
         {
             var events = book.Events.Where(item => item.Source is not null).ToLookup(item => item.Source!.NoticeId);
@@ -175,7 +176,7 @@ public partial class MainWindow
             if (item.RemindAt > now) second += " · " + Loc.T($"{AgendaReminders.Text(item.Remind, item.AllDay)}提醒", $"Reminder: {AgendaReminders.Text(item.Remind, item.AllDay)}");
             second += " · " + item.Title;
             day = item.FirstDay;
-            undo = () => _app.Agenda.Book.RemoveEvent(item.Id);
+            undo = () => _app.Agenda?.Book.RemoveEvent(item.Id);
         }
         else
         {
@@ -183,7 +184,7 @@ public partial class MainWindow
                 : on == today ? Loc.T("已加入今天的待办", "Added to today's to-dos")
                 : Loc.T($"已加入{AgendaText.Date(on, today.Year)}的待办", $"Added to the to-dos of {AgendaText.Date(on, today.Year)}");
             day = todo.Day ?? today;
-            undo = () => _app.Agenda.Book.RemoveTodo(todo.Id);
+            undo = () => _app.Agenda?.Book.RemoveTodo(todo.Id);
         }
         var (line, words) = StripTitle(title, offer.Open.Times.Count > 1 ? TimesMenuButton(notice, offer) : null);
         texts.Children.Add(line);
@@ -193,7 +194,7 @@ public partial class MainWindow
         var view = item is not null ? AgendaView.Events : AgendaView.Todos;
         Button[] links =
         [
-            StripLink(Loc.T("查看", "View"), Loc.T("在计划页查看", "View in the planner"), () => _app.Agenda.Reveal(day, view, id, this)),
+            StripLink(Loc.T("查看", "View"), Loc.T("在计划页查看", "View in the planner"), () => _app.Agenda?.Reveal(day, view, id, this)),
             // The form with what was added: its words, its day and times, or made the other kind (MainWindow.NoticeForm.cs).
             StripLink(Loc.T("修改", "Edit"), item is not null ? Loc.T("修改日程", "Change the event") : Loc.T("修改待办", "Change the to-do"), () => OpenNoticeForm(notice, item, todo)),
             StripLink(Loc.T("撤销", "Undo"), item is not null ? Loc.T("撤销加入日程", "Remove the added event") : Loc.T("撤销加入待办", "Remove the added to-do"), undo)
@@ -260,7 +261,7 @@ public partial class MainWindow
             foreach (var time in offer.Open.Times)
             {
                 var item = NoticeAgenda.Added(time.Moment, added);
-                menu.Items.Add(Item(NoticeMoments.Label(time.Moment, today), () => { if (item is null) AddTime(notice, time); else _app.Agenda.Book.RemoveEvent(item.Id); }, check: item is not null));
+                menu.Items.Add(Item(NoticeMoments.Label(time.Moment, today), () => { if (item is null) AddTime(notice, time); else _app.Agenda?.Book.RemoveEvent(item.Id); }, check: item is not null));
             }
             OpenMenu(menu, button);
         };
@@ -273,7 +274,7 @@ public partial class MainWindow
         var moment = time.Moment;
         var habits = AgendaCenter.Habits;
         var end = moment.End ?? (moment.AllDay ? (DateTime?)null : AgendaCalendar.NewEventEnd(moment.Start, habits.AgendaEventMinutes));
-        _app.Agenda.Book.AddEvent(NoticeAgenda.EventTitle(notice, time), moment.Start, end, moment.AllDay, DateTime.Now, source: AgendaSource.From(notice),
+        _app.Agenda?.Book.AddEvent(NoticeAgenda.EventTitle(notice, time), moment.Start, end, moment.AllDay, DateTime.Now, source: AgendaSource.From(notice),
             remind: habits.AgendaRemind(moment.AllDay));
     }
 
@@ -296,7 +297,7 @@ public partial class MainWindow
                     AgendaRepeat.None, habits.AgendaRemind(false));
             }),
             RoundGlyphButton(ListAddIcon, Loc.T("加入待办", "Add to to-dos"),
-                () => _app.Agenda.Book.AddTodo(text, DateOnly.FromDateTime(DateTime.Today), DateTime.Now, source: AgendaSource.From(notice)))
+                () => _app.Agenda?.Book.AddTodo(text, DateOnly.FromDateTime(DateTime.Today), DateTime.Now, source: AgendaSource.From(notice)))
         ];
     }
 

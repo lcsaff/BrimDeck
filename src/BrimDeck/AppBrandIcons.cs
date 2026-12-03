@@ -1,5 +1,4 @@
 using System.IO;
-using BrimDeck.Core.Mail;
 using BrimDeck.Core.Notices;
 using BrimDeck.Native;
 
@@ -9,7 +8,7 @@ namespace BrimDeck;
 // have their official icons built in ("brand:<name>", Assets\Apps), so they show one whether installed or not; any other Windows
 // application, the Clock among them, has the icon of its Start menu entry ("aumid:<id>", read by NoticeIcons). An icon its
 // notices brought, or for WeChat its installed program's, comes first. The mail services' icons are built in the same way
-// ("brand:mail-<id>", Assets\Mail, MailProviders.IconRef), and the coding tools' that may be installed as a command line alone
+// ("brand:mail-<id>", the email plugin, MailProviders.IconRef), and the coding tools' that may be installed as a command line alone
 // ("brand:agent-<id>", Assets\Agents, AgentIcons).
 internal static class AppBrandIcons
 {
@@ -34,8 +33,9 @@ internal static class AppBrandIcons
     // The PNG of a built-in icon; null for a name that is not one of them.
     public static byte[]? Read(string name)
     {
+        if (name.StartsWith("mail-", StringComparison.Ordinal))
+            return (System.Windows.Application.Current as App)?.MailPlugin?.ReadIcon(name);
         string? resource = s_byKey.ContainsValue(name) ? "BrimDeck.Apps." + name + ".png"
-            : MailProviders.Listed.Any(provider => "brand:" + name == MailProviders.IconRef(provider)) ? "BrimDeck.Mail." + name["mail-".Length..] + ".png"
             : AgentIcons.IsBrand(name) ? "BrimDeck.Agents." + name["agent-".Length..] + ".png" : null;
         if (resource is null) return null;
         using var stream = typeof(AppBrandIcons).Assembly.GetManifestResourceStream(resource);

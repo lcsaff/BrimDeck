@@ -32,7 +32,7 @@ public partial class MainWindow
         var agents = AgentStrip(scale, words: level == 0, single: level >= 2);
         var notices = NoticeStrip(scale, single: level >= 2);
         if (agents is null || notices is null) return agents ?? notices;
-        double s = CompactMusicLayout.SafeScale(scale), gap = CompactMusicLayout.Whole(8 * s);
+        double s = CompactGeometry.SafeScale(scale), gap = CompactGeometry.Whole(8 * s);
         var both = new Grid { Width = agents.Width + gap + notices.Width, Height = Math.Max(agents.Height, notices.Height), Background = Brushes.Transparent };
         // The two groups share one midline (CompactLine): the agents' group is taller by its state rings.
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
@@ -53,7 +53,7 @@ public partial class MainWindow
         _compactAgents = null; _compactNotices = null; _agentElapsed = null;
         var stack = AgentStacks.Of(sessions);
         if (stack is null && count == 0) { StopAgentClock(); return null; }
-        double s = CompactMusicLayout.SafeScale(scale), dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double s = CompactGeometry.SafeScale(scale), dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         var order = AgentStacks.Order(sessions);
         // Each session's icon in its own state's ring; the applications' icons plain.
         var items = new List<Func<(FrameworkElement, double)>>();
@@ -69,7 +69,7 @@ public partial class MainWindow
         var icons = items.Take(level >= 2 ? 1 : AgentStacks.MaxShown).Select(make => make()).Reverse().ToList();
         var stacked = CompactStacks.Stack(icons, s);
         // The words: a waiting session's (with level 0), then the total; else, with nothing unread, the agents' doing.
-        var words = new TextBlock { FontFamily = UI.PanelFont, FontSize = CompactMusicLayout.Half(11.5 * s), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
+        var words = new TextBlock { FontFamily = UI.PanelFont, FontSize = CompactGeometry.Half(11.5 * s), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
         Typography.SetNumeralAlignment(words, FontNumeralAlignment.Tabular);
         string? reserve = null;
         bool waits = stack is { Label: AgentLabel.Approval or AgentLabel.Question or AgentLabel.Waiting };

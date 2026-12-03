@@ -205,7 +205,7 @@ internal sealed partial class IslandNotice : Window
             // Shown on a monitor with another scale, Windows has just given the window that scale; it is placed again in it.
             Place();
             Dress();
-            NoticeNative.BringToTop(new WindowInteropHelper(this).Handle);
+            WindowsHost.RaiseOnce(this);
             // The two windows reach the screen on frames of their own: the island underneath is hidden only once this window has
             // drawn the same island over it, so no frame shows neither. In a part's place the island stays.
             if (_part is null) AfterFrames(HandFrames, () => { if (generation == _generation && _item is not null && _part is null) _deck.SetIslandCovered(true); });

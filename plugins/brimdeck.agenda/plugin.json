@@ -1,0 +1,20 @@
+{
+  "id": "brimdeck.agenda",
+  "name": "日程",
+  "nameEn": "Planner",
+  "version": "1.0.0",
+  "settingsAliases": {"legacy:23":"brimdeck.agenda.settings"},
+  "dataPaths": ["agenda.json","agenda.json.bak"],
+  "minHostVersion": "1.4.0",
+  "maxHostVersion": "1.4.0",
+  "entryAssembly": "BrimDeck.Agenda.dll",
+  "privateFiles": ["BrimDeck.Notices.Graphics.dll", "BrimDeck.Agenda.Storage.dll"],
+  "entryType": "BrimDeck.Agenda.AgendaPlugin",
+  "contributionIds": [
+    "brimdeck.agenda.page",
+    "brimdeck.agenda.compact",
+    "brimdeck.agenda.settings",
+    "brimdeck.agenda.background"
+  ],
+  "dependencies": []
+}
