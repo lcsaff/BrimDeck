@@ -34,13 +34,13 @@ public partial class App
         }, packageFiles: true);
     }
 
-    internal void ShowExternalPage(string id, string? focus)
+    internal void ShowExternalPage(string id, string? focus, bool toggle = false)
     {
         var owner = Plugins?.Contributions.FirstOrDefault(c => c.Contribution.Id == id && c.Contribution.Kind == BrimDeck.PluginContracts.ContributionKind.Page);
         if (owner is null) return;
         SetUserHidden(false);
         var panel = _registeredPanels.Values.FirstOrDefault();
-        panel?.OpenExternalPage(id, focus);
+        panel?.OpenExternalPage(id, focus, toggle);
     }
 
     private string ExternalCredentialDirectory(string id)
@@ -123,7 +123,7 @@ public partial class App
                 {
                     string id = payload?["id"]?.GetValue<string>() ?? "";
                     if (!manifest.Contributions.Any(c => c.Id == id && c.Kind == "page")) throw new PluginException("invalid-message", "Page is not owned by this package.");
-                    app.ShowExternalPage(id, payload?["focus"]?.GetValue<string>()); return null;
+                    app.ShowExternalPage(id, payload?["focus"]?.GetValue<string>(), payload?["toggle"]?.GetValue<bool>() == true); return null;
                 }
                 if (type == "log")
                 {

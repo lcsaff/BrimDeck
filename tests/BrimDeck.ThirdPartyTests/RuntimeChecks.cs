@@ -26,8 +26,9 @@ internal static partial class Program
     private static async Task Runtime()
     {
         await LateResults();
+        var services = new RecordingServices();
         await using var runtime = new PluginRuntime(new Version(1, 0), new MemorySettings());
-        await runtime.LoadAsync([ExternalPluginSession.Definition(WorkerManifest(), WorkerDirectory)]);
+        await runtime.LoadAsync([ExternalPluginSession.Definition(WorkerManifest(), WorkerDirectory, services)]);
         var session = runtime.GetPackageProvider<ExternalPluginSession>("fixture.worker")!;
         Check(session.ProcessId is null && runtime.Contributions.Count == 2, "external metadata registration is lazy");
         var first = runtime.ExecuteAsync("fixture.worker.run").AsTask();
@@ -38,6 +39,8 @@ internal static partial class Program
         Check(second.Result["output"]?.GetValue<string>() == "window-a" && other["output"]?.GetValue<string>() == "window-b", "page requests are routed by window instance");
         var raced = await session.PageMessageAsync(new("fixture.worker.page", "race-window", "snapshot", "race"));
         Check(raced.Payload?["output"]?.GetValue<string>() == "new" && raced.Sequence > 0, "snapshot and sequence describe the same streamed state");
+        await runtime.ExecuteAsync("fixture.worker.run", new JsonObject { ["mode"] = "toggle" });
+        Check(services.Type == "show-page" && services.Payload?["toggle"]?.GetValue<bool>() == true, "SDK can toggle an owned host page from a hotkey command");
         int pid = session.ProcessId!.Value;
         using (var cancel = new CancellationTokenSource(100))
         {
@@ -78,6 +81,12 @@ internal static partial class Program
     }
     private static bool IsRunning(int pid)
     { try { using var process = System.Diagnostics.Process.GetProcessById(pid); return !process.HasExited; } catch (ArgumentException) { return false; } }
+    private sealed class RecordingServices : IExternalPluginServices
+    {
+        public string? Type; public JsonNode? Payload;
+        public Task<JsonNode?> RequestAsync(string packageId, string type, JsonNode? payload, CancellationToken cancellation)
+        { Type = type; Payload = payload?.DeepClone(); return Task.FromResult<JsonNode?>(null); }
+    }
 
     private static async Task LateResults()
     {

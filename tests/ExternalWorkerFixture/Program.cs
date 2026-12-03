@@ -24,6 +24,7 @@ sealed class Worker(string mode) : PluginBase
     {
         switch (arguments?["mode"]?.GetValue<string>())
         {
+            case "toggle": await _host.TogglePageAsync("fixture.worker.page", cancellation); break;
             case "crash": Environment.Exit(18); break;
             case "hang": await Task.Delay(Timeout.Infinite); break;
             case "cancel": await Task.Delay(Timeout.Infinite, cancellation); break;

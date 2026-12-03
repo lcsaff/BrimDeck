@@ -39,6 +39,8 @@ public sealed class PluginContext
         _request("log", new JsonObject { ["category"] = category, ["diagnosticId"] = diagnosticId }, cancellation);
     public Task ShowPageAsync(string contributionId, string? focusControl = null, CancellationToken cancellation = default) =>
         _request("show-page", new JsonObject { ["id"] = contributionId, ["focus"] = focusControl }, cancellation);
+    public Task TogglePageAsync(string contributionId, CancellationToken cancellation = default) =>
+        _request("show-page", new JsonObject { ["id"] = contributionId, ["toggle"] = true }, cancellation);
     public Task CopyAsync(string text, CancellationToken cancellation = default) => _request("clipboard-write", JsonValue.Create(text), cancellation);
 
     public async Task UpdateAsync(string pageInstanceId, long generation, IEnumerable<PluginControlUpdate> controls, CancellationToken cancellation = default)
