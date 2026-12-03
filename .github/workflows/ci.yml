@@ -44,6 +44,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
       - name: Plugin source boundaries
         run: ./scripts/Test-PluginSourceBoundary.ps1
+      - name: Third party SDK, package storage, process lifecycle and update recovery
+        run: |
+          dotnet run --project tests/BrimDeck.ThirdPartyTests -c Release --no-build -- all
+          if ($LASTEXITCODE -ne 0) { throw 'Third-party plugin platform checks failed.' }
+      - name: Publish independent SDK and desktop acceptance driver
+        run: ./scripts/Publish-PluginSdk.ps1 -OutputDirectory artifacts/plugin-sdk
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: plugin-sdk-and-acceptance-driver
+          path: artifacts/plugin-sdk/
       - name: Build a plugin with the public assemblies
         run: |
           $target = dotnet msbuild src/BrimDeck.DesktopContracts/BrimDeck.DesktopContracts.csproj -nologo -p:Configuration=Release -getProperty:TargetPath

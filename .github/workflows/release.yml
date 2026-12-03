@@ -61,6 +61,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
       - name: Package installer, portable zip and update feed
         run: ./scripts/Publish-Release.ps1 -Version $env:RELEASE_VERSION
+      - name: Verify third party plugin protocol and recovery
+        run: |
+          dotnet run --project tests/BrimDeck.ThirdPartyTests -c Release -- all
+          if ($LASTEXITCODE -ne 0) { throw 'Third party plugin checks failed.' }
       - name: Verify install, in-app update and uninstall
         run: ./scripts/Test-AppUpdate.ps1
       - name: Verify in-app update of a portable copy

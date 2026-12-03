@@ -90,6 +90,10 @@ try {
         }
     }
     [IO.File]::WriteAllText((Join-Path $outputPath 'update.json'), ($manifest | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+    # Keep author tooling separate from the user installation, but attach it to the same release.
+    $sdkOutput = "$publishPath-sdk-attachment"
+    & (Join-Path $PSScriptRoot 'Publish-PluginSdk.ps1') -OutputDirectory $sdkOutput
+    Get-ChildItem -LiteralPath $sdkOutput -Filter 'BrimDeck-*.zip' -File | Copy-Item -Destination $outputPath
     Get-ChildItem -LiteralPath $outputPath -File | Where-Object Name -ne 'SHA256SUMS.txt' | ForEach-Object {
         '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
     } | Set-Content -LiteralPath (Join-Path $outputPath 'SHA256SUMS.txt') -Encoding utf8

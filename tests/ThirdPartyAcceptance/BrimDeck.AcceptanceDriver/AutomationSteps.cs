@@ -39,6 +39,7 @@ internal static partial class Program
         foreach (var step in steps)
         {
             ordinal++;
+            Console.WriteLine(JsonSerializer.Serialize(new { ordinal, step.Action, step.Id, outcome = "started", pid }));
             switch (step.Action)
             {
                 case "click":

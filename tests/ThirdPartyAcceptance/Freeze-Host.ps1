@@ -24,7 +24,7 @@ try {
 $sdkMetadata = if ($SdkDirectory) { Get-Content (Join-Path $SdkDirectory 'sdk/sdk.json') -Raw | ConvertFrom-Json } else { $null }
 $manifest = [ordered]@{
     sourceCommit = (git -C (Join-Path $PSScriptRoot '../..') rev-parse HEAD)
-    dirty = [bool](git -C (Join-Path $PSScriptRoot '../..') status --porcelain)
+    dirty = [bool](git -C (Join-Path $PSScriptRoot '../..') status --porcelain --untracked-files=no)
     os = [Environment]::OSVersion.VersionString
     sdk = $sdkMetadata
     releaseFiles = $files
