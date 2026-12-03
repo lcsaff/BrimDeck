@@ -59,6 +59,14 @@ rg -n 'Compile Include=|Page Include=|Resource Include=|ProjectReference Include
 
 起点 `e7f0a258`。CompactCompositionTests 不再编译 MusicViews.Compact.cs 的不完整源码片段，而引用真实 `BrimDeck.Music` 程序集。最小夹具使用同一程序集的 MusicMarquee 并调用实际 ConfigureTitle，让前置封面与正文宽度断言覆盖现行组件。原入口 CS0246 已记录；迁移后 `dotnet run --project tests/BrimDeck.CompactCompositionTests -c Release` 构建成功，35 项通过。此结果仅覆盖音乐组件与区域算法；真正的宿主组合器另由 hosted-navigation 验证。
 
+### C2 · IslandChecks 的现行包视图
+
+起点 `ccba85fd`。IslandChecks 断开宿主 ClockFace、CompactStacks、MusicVisuals 三条链接。时钟、文件数和音乐使用已校验包的 IDesktopViewFactory，通知标记经测试适配器调用实际通知程序集；包仅绑定临时目录与禁用剪贴板的最小环境。构造失败与正常退出都释放 runtime 和临时目录。旧文件仍保留，设置文本消费者未核准删除。
+
+保留一个有来源的最小历史配额环对照：`CompactLineChecks.HistoricalQuotaReference` 取自 `131377cb:MusicVisuals.cs` 的非旋转单环路径，保留原行高和半像素居中；不再编译整个退役绘制器。音乐标题按真实组件的 CenteredInk 和宿主 TopOfCentred 语义检查中线，未修改生产字体、基线算法或放宽容差。
+
+标准构建 IslandChecks 成功，0 警告、0 错误。迁移后 `rings` 仍为 295 项通过；`line` 仍退出 1，18 个失败的 DPI/scale 场景集合与原基线完全相同，最差数字偏移 1 px、标记偏移 1 px。真实组件与旧夹具部分数字的像素位置不同，未将此历史对照宣称为全通过。100%×1 的前后渲染已查看；各 DPI 图片在 baseline/line 与 migrated-line。`music-render` 的历史外部 fixture 缺失继续留待视觉材料恢复后复验。
+
 ## 186 项逐文件快照
 
 下表路径相对于 `src/BrimDeck/`。所有行均不在宿主 Debug、Release/x64、win-x64 求值的 Compile/Page/ApplicationDefinition 中。“无直接工程消费者”仅表示本次 72 工程求值没有消费该文件；仍有文本或约定入口者继续保留，不能直接删除。文本引用是文件名干的初筛，完整类型、资源和间接调用的复核状态写在处置列；重点迁移项的进一步证据见上表。
