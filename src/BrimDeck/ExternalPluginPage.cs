@@ -17,6 +17,7 @@ internal sealed class ExternalPluginPage : Border
     private long _generation, _sequence;
     private bool _applying, _subscribed, _refreshing;
     private readonly List<PluginMessage> _pendingState = [];
+    private bool _resnapshot;
     internal bool Ready { get; private set; }
 
     internal ExternalPluginPage(ExternalPluginSession session, string contribution)
@@ -126,6 +127,7 @@ internal sealed class ExternalPluginPage : Border
             _refreshing = false;
             var queued = _pendingState.OrderBy(message => message.Sequence).ToArray(); _pendingState.Clear();
             foreach (var message in queued) await ReceiveStateAsync(message);
+            if (_resnapshot && Ready && IsEnabled) { _resnapshot = false; await RefreshAsync(); }
         }
     }
 
@@ -146,7 +148,7 @@ internal sealed class ExternalPluginPage : Border
     private async Task ReceiveStateAsync(PluginMessage message)
     {
         if (!IsEnabled || message.PageInstanceId != _instance || message.Sequence <= _sequence) return;
-        if (_refreshing) { if (_pendingState.Count < 256) _pendingState.Add(message); return; }
+        if (_refreshing) { if (_pendingState.Count < 256) _pendingState.Add(message); else _resnapshot = true; return; }
         bool gap = message.Sequence != _sequence + 1;
         _sequence = message.Sequence;
         if (message.Generation != _generation) return;
