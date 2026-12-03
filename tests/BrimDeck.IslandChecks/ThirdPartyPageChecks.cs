@@ -29,6 +29,14 @@ internal static class ThirdPartyPageChecks
                 var preview = app.PreviewExternalPackage(archive);
                 await app.ImportExternalPackageAsync(archive, preview.Digest);
                 Check(app.Plugins.Plugins.Count(p => p.Id == "example.counter") == 1, "unknown package has one runtime record");
+                foreach (var shell in app.Windows.OfType<RegisteredPanelWindow>()) shell.SetExpanded(false);
+                app.ShowExternalPage("example.counter.page", "input");
+                var panel = app.Windows.OfType<RegisteredPanelWindow>().Single(window => window.Expanded);
+                var navigation = (BrimDeck.Core.PanelInteraction)typeof(RegisteredPanelWindow)
+                    .GetField("_interaction", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(panel)!;
+                Check(navigation.HotkeyPinned, "command navigation uses the explicit keyboard opening policy");
+                await Task.Delay(1500, timeout.Token);
+                Check(panel.Expanded && Walk(panel).OfType<ExternalPluginPage>().Any(), "command navigation keeps the actual panel open away from the pointer");
                 var session = app.Plugins.GetPackageProvider<BrimDeck.PluginHost.ExternalPluginSession>("example.counter")!;
                 int appended = 0;
                 session.StateReceived += message =>

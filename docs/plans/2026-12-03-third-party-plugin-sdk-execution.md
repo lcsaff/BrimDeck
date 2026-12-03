@@ -93,3 +93,11 @@ release and fresh profile. The driver now requires explicit import completion an
 candidate failure evidence, tests actual clipboard content, and rejects unexpected
 files outside the declared mutable package store. OCR teardown is not claimed
 without observing a real selection window.
+
+An additional real-window probe showed the external Open command used pointer
+navigation, so a pointer outside the panel immediately dismissed it. The actual
+registered-panel regression failed before the fix. External navigation now uses
+the existing keyboard opening policy, as numeric page shortcuts already do;
+the full page suite passes with the panel remaining open. The interrupted second
+release is not a baseline. Final release generation restarts from the next clean
+commit, followed by the SDK-only author and installed-user experiments.

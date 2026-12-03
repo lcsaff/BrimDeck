@@ -367,7 +367,7 @@ internal sealed partial class RegisteredPanelWindow : Window
     internal void OpenExternalPage(string id, string? focus, bool toggle = false)
     {
         if (toggle && Expanded && _page == id) { SetExpanded(false); return; }
-        SelectPage(id); TakeHotkeyKeyboard();
+        OpenFromHotkey(id); TakeHotkeyKeyboard();
         if (focus is null) return;
         Dispatcher.InvokeAsync(() => Find(_surface)?.Focus(), System.Windows.Threading.DispatcherPriority.Loaded);
         FrameworkElement? Find(DependencyObject node)
