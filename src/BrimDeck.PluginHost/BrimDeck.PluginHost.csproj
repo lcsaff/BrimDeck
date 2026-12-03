@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../BrimDeck.PluginSdk/BrimDeck.PluginSdk.csproj" />
     <ProjectReference Include="../BrimDeck.PluginContracts/BrimDeck.PluginContracts.csproj" />
   </ItemGroup>
 </Project>
