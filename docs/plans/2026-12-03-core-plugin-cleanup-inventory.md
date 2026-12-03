@@ -55,6 +55,10 @@ rg -n 'Compile Include=|Page Include=|Resource Include=|ProjectReference Include
 
 72 工程的 Release/x64 消费者快照与宿主三配置集合比较已完成；186 项均已登记，非重点条目的类型、pack URI、资源键和兼容责任仍标 R，未授权批量删除。完整发布物和人工桌面结果尚未验证。
 
+### C1 · 音乐紧凑组合测试入口
+
+起点 `e7f0a258`。CompactCompositionTests 不再编译 MusicViews.Compact.cs 的不完整源码片段，而引用真实 `BrimDeck.Music` 程序集。最小夹具使用同一程序集的 MusicMarquee 并调用实际 ConfigureTitle，让前置封面与正文宽度断言覆盖现行组件。原入口 CS0246 已记录；迁移后 `dotnet run --project tests/BrimDeck.CompactCompositionTests -c Release` 构建成功，35 项通过。此结果仅覆盖音乐组件与区域算法；真正的宿主组合器另由 hosted-navigation 验证。
+
 ## 186 项逐文件快照
 
 下表路径相对于 `src/BrimDeck/`。所有行均不在宿主 Debug、Release/x64、win-x64 求值的 Compile/Page/ApplicationDefinition 中。“无直接工程消费者”仅表示本次 72 工程求值没有消费该文件；仍有文本或约定入口者继续保留，不能直接删除。文本引用是文件名干的初筛，完整类型、资源和间接调用的复核状态写在处置列；重点迁移项的进一步证据见上表。
