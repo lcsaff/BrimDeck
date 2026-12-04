@@ -17,7 +17,7 @@ try {
     New-Item -ItemType Directory -Force -Path $publishPath, $outputPath | Out-Null
     $intermediates = "$publishPath-build"
     # Each version gets a clean output folder, so files of an earlier release never end up in this one.
-    Get-ChildItem -LiteralPath $outputPath -File | Remove-Item
+    if(@(Get-ChildItem -LiteralPath $outputPath -Force).Count){throw 'Release output must be a new empty directory.'}
     # The sensor service is not in the installer: BrimDeck downloads it from this release when the user turns enhanced sensors on,
     # and accepts it only if it matches the SHA-256 written into BrimDeck here (Native.SensorSetup).
     $sensorsPath = "$publishPath-sensors"

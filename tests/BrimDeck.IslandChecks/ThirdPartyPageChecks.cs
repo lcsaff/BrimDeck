@@ -72,12 +72,14 @@ internal static class ThirdPartyPageChecks
                 app.ShowExternalPage("example.counter.page", "input");
                 Check(panel.Expanded, "explicit page navigation refreshes a stale fullscreen context");
                 panel.TakeHotkeyKeyboard();
+                RendererDesktopHarness.Activate(panel, Walk(panel).OfType<TextBox>().FirstOrDefault());
                 var native = (BrimDeck.Native.WindowsHost)typeof(RegisteredPanelWindow).GetField("_windowsHost", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(panel)!;
                 var panelHandle = new System.Windows.Interop.WindowInteropHelper(panel).Handle;
                 await Wait(() => (IntPtr)typeof(BrimDeck.Native.WindowsHost).GetMethod("GetForegroundWindow", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.Invoke(null, null)! == panelHandle, timeout.Token);
                 typeof(BrimDeck.Native.WindowsHost).GetProperty("Current")!.SetValue(native, BrimDeck.Core.ScreenContext.Borderless);
                 typeof(BrimDeck.Native.WindowsHost).GetField("_taken", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(native, BrimDeck.Core.ScreenContext.Desktop);
                 Check(native.DetectNow() == BrimDeck.Core.ScreenContext.Desktop, "keyboard ownership preserves the most recently detected screen context");
+                panel.SetExpanded(false);
                 var session = app.Plugins.GetPackageProvider<BrimDeck.PluginHost.ExternalPluginSession>("example.counter")!;
                 int appended = 0;
                 session.StateReceived += message =>
@@ -100,7 +102,8 @@ internal static class ThirdPartyPageChecks
                     await Wait(() => first.IsLoaded && second.IsLoaded, timeout.Token);
                     first.Activate();
                     var initialInput = Walk(page1).OfType<TextBox>().Single(box => AutomationProperties.GetAutomationId(box) == "input");
-                    initialInput.Focus();
+                    RendererDesktopHarness.Activate(first, initialInput);
+                    await Wait(() => first.IsActive && initialInput.IsKeyboardFocused, timeout.Token);
                     Check(initialInput.IsKeyboardFocused && !page1.Ready, "input acquires real focus while its first snapshot is pending");
                 }
                 finally { pendingSnapshot.Release(); }
@@ -118,10 +121,13 @@ internal static class ThirdPartyPageChecks
                 var input = Walk(page1).OfType<TextBox>().Single(box => AutomationProperties.GetAutomationId(box) == "input");
                 input.Text = "retained input";
                 await Task.Delay(100, timeout.Token);
-                first.Activate(); input.Focus(); input.Select(2, 5);
+                RendererDesktopHarness.Activate(first, input);
+                await Wait(() => input.IsKeyboardFocused, timeout.Token);
+                input.Select(2, 5);
                 var button = Walk(page2).OfType<Button>().Single();
                 button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 await Wait(() => appended >= 2 && Walk(page2).OfType<TextBox>().Any(box => box.IsReadOnly && box.Text.Contains("2")), timeout.Token);
+                Console.WriteLine($"Input state before isolation assertion: text={input.Text}, start={input.SelectionStart}, length={input.SelectionLength}, focused={input.IsKeyboardFocused}, active={first.IsActive}, focus={System.Windows.Input.Keyboard.FocusedElement}");
                 Check(input.Text == "retained input" && input.SelectionStart == 2 && input.SelectionLength == 5 && input.IsKeyboardFocused, "other page updates preserve input text, focus and selection");
                 Check(appended >= 2, "page consumes multiple streamed append updates");
                 first.Hide(); first.Show();

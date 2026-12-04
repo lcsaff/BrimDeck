@@ -17,6 +17,9 @@ internal sealed partial class RegisteredPanelWindow
         var foreground=PasteInput.Foreground;
         if(PasteInput.IsOther(foreground))_typingPrevious=foreground;
         Activate();
+        // The composition control's own mouse handler focuses its native controller
+        // and the clicked DOM element. Re-focusing it afterwards resets that target.
+        if(box is Microsoft.Web.WebView2.Wpf.WebView2CompositionControl)return;
         Dispatcher.BeginInvoke(DispatcherPriority.Input,()=>
         {
             if(!Expanded||Window.GetWindow(box)!=this)return;

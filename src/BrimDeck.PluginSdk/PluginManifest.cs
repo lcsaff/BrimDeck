@@ -40,6 +40,8 @@ public sealed record PluginContribution
     public required string Title { get; init; }
     public string? Gesture { get; init; }
     public string? Page { get; init; }
+    public string? Layout { get; init; }
+    public PluginViewDescriptor? View { get; init; }
     public PluginControl[]? Controls { get; init; }
 }
 
@@ -55,6 +57,12 @@ public sealed record PluginControl
     public bool Multiline { get; init; }
     public bool Secret { get; init; }
     public string? Gesture { get; init; }
+    public string? Variant { get; init; }
+    public string? Icon { get; init; }
+    public string? LabelMode { get; init; }
+    public string? Description { get; init; }
+    public string? Placeholder { get; init; }
+    public string? Alignment { get; init; }
 }
 
 public sealed record PluginManifest
@@ -88,7 +96,9 @@ public sealed record PluginManifest
             throw new PluginException("invalid-manifest", "Expected a three-component version, name, author, protocol and contributions.");
         if (Protocol.Min < 1 || Protocol.Min > PluginLimits.Protocol || Protocol.Max < PluginLimits.Protocol || Protocol.Max < Protocol.Min)
             throw new PluginException("incompatible-protocol", "This host supports protocol 1.");
-        if (RequiredFeatures?.Length > 0) throw new PluginException("unsupported-feature", "Unknown required protocol feature.");
+        if (RequiredFeatures?.Any(feature => feature is not ("declarative-ui-v2" or "custom-webview-v1")) == true)
+            throw new PluginException("unsupported-feature", "Unknown required protocol feature.");
+        bool presentation = RequiredFeatures?.Contains("declarative-ui-v2", StringComparer.Ordinal) == true;
         PackagePath.Validate(Entry);
         if (!Entry.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) throw new PluginException("missing-entry", "Entry must be a Windows executable.");
         if (Contributions.Length > PluginLimits.Contributions) throw new PluginException("invalid-manifest", "Too many contributions.");
@@ -102,14 +112,35 @@ public sealed record PluginManifest
                 item.Kind is not ("page" or "compact" or "settings" or "command" or "hotkey"))
                 throw new PluginException("invalid-manifest", "Invalid contribution kind, title or ownership.");
             var controls = new HashSet<string>(StringComparer.Ordinal);
+            if (item.View is { } view)
+            {
+                if (view.Type is not ("web" or "declarative") || view.BridgeVersion != 1 || item.Kind is not ("page" or "settings"))
+                    throw new PluginException("invalid-manifest", "Unsupported view descriptor.");
+                if(view.PreferredWidth is{} width&&(!double.IsFinite(width)||width<320||width>1200)||
+                    view.PreferredHeight is{} height&&(!double.IsFinite(height)||height<160||height>900))
+                    throw new PluginException("invalid-manifest","Custom view preferred size is outside host bounds.");
+                if (view.Type == "web")
+                {
+                    if (RequiredFeatures?.Contains("custom-webview-v1", StringComparer.Ordinal) != true ||
+                        item.Controls is { Length: > 0 } || item.Layout is not null || view.Entry is null)
+                        throw new PluginException("invalid-manifest", "Web views require their feature, entry and exclusive layout channel.");
+                    PackagePath.Validate(view.Entry);
+                    if (Files.Count > 0 && !Files.ContainsKey(view.Entry)) throw new PluginException("missing-view-entry", "Web entry is absent from the package inventory.");
+                }
+                else if (view.Entry is not null) throw new PluginException("invalid-manifest", "Declarative views have no web entry.");
+            }
+            if (item.Layout is not (null or "flow" or "split-editor" or "settings-form") ||
+                item.Layout is not null && (!presentation || item.Kind is not ("page" or "settings")))
+                throw new PluginException("invalid-manifest", "Invalid layout or missing declarative-ui-v2 feature.");
             void Visit(IEnumerable<PluginControl> list, int depth)
             {
                 if (depth > 8) throw new PluginException("invalid-manifest", "Control nesting exceeds eight levels.");
                 foreach (var control in list)
                 {
                     if (control is null || string.IsNullOrWhiteSpace(control.Id) || control.Id.Length > 128 || !controls.Add(control.Id) || controls.Count > PluginLimits.Controls ||
-                        control.Kind is not ("columns" or "group" or "input" or "output" or "select" or "button" or "status"))
+                        control.Kind is not ("columns" or "group" or "row" or "input" or "output" or "select" or "button" or "status"))
                         throw new PluginException("invalid-manifest", "Invalid, duplicate or excessive controls.");
+                    ValidatePresentation(control, presentation);
                     if (control.Children is { } children) Visit(children, depth + 1);
                 }
             }
@@ -126,6 +157,32 @@ public sealed record PluginManifest
                 file.Length < 0 || file.Length > PluginLimits.ExpandedBytes || !Regex.IsMatch(file.Sha256 ?? "", "^[a-f0-9]{64}$"))
                 throw new PluginException("invalid-manifest", "Invalid package file inventory.");
         }
+    }
+
+    private static void ValidatePresentation(PluginControl control, bool feature)
+    {
+        bool extended = control.Kind == "row" || control.Variant is not null || control.Icon is not null ||
+            control.LabelMode is not null || control.Description is not null || control.Placeholder is not null || control.Alignment is not null;
+        if (extended && !feature) throw new PluginException("invalid-manifest", "Presentation fields require declarative-ui-v2.");
+        bool validVariant = control.Variant switch
+        {
+            null or "default" => true,
+            "toolbar" or "trailing" or "field-row" => control.Kind == "row",
+            "icon" => control.Kind == "button" && control.Icon is not null,
+            "icon-badge" => control.Kind == "group" && control.Icon is not null &&
+                control.Children is { Length: 1 } children && children[0] is { Kind: "status", Variant: "dot" },
+            "dot" => control.Kind == "status",
+            "editor" => control.Kind is "input" or "output" && !control.Secret,
+            "section" => control.Kind == "group",
+            "hotkey" => control.Kind == "input" && !control.Secret && !control.Multiline,
+            _ => false
+        };
+        if (!validVariant || control.LabelMode is not (null or "visible" or "accessible") ||
+            control.Icon is not null && control.Kind != "button" && !(control.Kind == "group" && control.Variant == "icon-badge") ||
+            control.Alignment is not (null or "start" or "end" or "stretch") ||
+            control.Icon is not (null or "languages" or "arrow-right-left" or "copy" or "scan-text" or "settings-2" or "eye" or "eye-off" or "radar" or "plug-zap" or "shield-check") ||
+            control.Kind == "row" && control.Children is null)
+            throw new PluginException("invalid-manifest", "Invalid presentation field or control variant combination.");
     }
 
     public static void ValidateId(string id)

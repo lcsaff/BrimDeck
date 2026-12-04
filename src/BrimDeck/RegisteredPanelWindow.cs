@@ -83,6 +83,7 @@ internal sealed partial class RegisteredPanelWindow : Window
         Deactivated += (_, _) => _keyboard.Release(false);
         Closed += (_, _) =>
         {
+            foreach(var view in _retainedViews.Values.Select(c=>c.View).OfType<ExternalPluginWebView>())view.Dispose();
             PromptPanelClosed?.Invoke();
             DisposePromptVisual(true);
             _windowsHost.Dispose();

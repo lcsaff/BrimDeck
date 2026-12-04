@@ -21,7 +21,10 @@ internal static class RegistrationViews
         if (app.Plugins?.GetProvider<ExternalPluginSession>(id, item.Activation) is { } external)
         {
             var declaration = external.Manifest.Contributions.Single(c => c.Id == id);
-            if (declaration.Kind is "page" or "settings") return new ExternalPluginPage(external, id);
+            if(declaration.View?.Type=="web")return new ExternalPluginWebView(external,id,look,
+                declaration.Kind=="settings"?new SettingsPalette(controls?.IsDark??SettingsPalette.IsDark(app.Settings.Theme)):null);
+            if (declaration.Kind is "page" or "settings") return new ExternalPluginPage(external, id, look,
+                declaration.Kind == "settings" ? new SettingsPalette(controls?.IsDark ?? SettingsPalette.IsDark(app.Settings.Theme)) : null);
             var open = new Button { Content = declaration.Title };
             open.Click += (_, _) => { if (declaration.Page is { } page) app.ShowExternalPage(page, null); else _ = app.Plugins.ExecuteAsync(id); };
             return open;

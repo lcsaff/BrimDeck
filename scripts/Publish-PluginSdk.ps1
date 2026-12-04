@@ -1,7 +1,9 @@
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$OutputDirectory)
+param([Parameter(Mandatory)][string]$OutputDirectory,[string]$SdkProject,[switch]$NativeOnly)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+if(!$SdkProject){$SdkProject=Join-Path $root 'src/BrimDeck.PluginSdk/BrimDeck.PluginSdk.csproj'}
+$SdkProject=[IO.Path]::GetFullPath($SdkProject)
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if ((Test-Path -LiteralPath $output) -and @(Get-ChildItem -LiteralPath $output -Force).Count) { throw 'SDK output must be a new empty directory.' }
 [void][IO.Directory]::CreateDirectory($output)
@@ -9,15 +11,24 @@ $sdk = Join-Path $output 'sdk'
 [void][IO.Directory]::CreateDirectory($sdk)
 Push-Location $root
 try {
-    $version = ([xml](Get-Content src/BrimDeck.PluginSdk/BrimDeck.PluginSdk.csproj -Raw)).Project.PropertyGroup.Version
-    dotnet pack src/BrimDeck.PluginSdk -c Release -o "$sdk/nuget"
+    $version = [string]([xml](Get-Content $SdkProject -Raw)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+    dotnet pack $SdkProject -c Release -o "$sdk/nuget"
     if ($LASTEXITCODE -ne 0) { throw 'SDK NuGet packaging failed.' }
     dotnet publish tools/BrimDeck.PluginPack -c Release -r win-x64 --self-contained true -o "$sdk/brimpack"
     if ($LASTEXITCODE -ne 0) { throw 'Packer publish failed.' }
     [void][IO.Directory]::CreateDirectory("$sdk/lib")
-    Copy-Item -LiteralPath 'src/BrimDeck.PluginSdk/bin/Release/net10.0/BrimDeck.PluginSdk.dll' -Destination "$sdk/lib"
+    Copy-Item -LiteralPath (Join-Path (Split-Path $SdkProject -Parent) 'bin/Release/net10.0/BrimDeck.PluginSdk.dll') -Destination "$sdk/lib"
     Copy-Item -LiteralPath 'templates/third-party-plugin' -Destination "$sdk/template" -Recurse
+    $template=[xml](Get-Content "$sdk/template/Counter.csproj" -Raw)
+    $template.SelectSingleNode('/Project/PropertyGroup/BrimDeckPluginSdkVersion').InnerText=$version;$template.Save("$sdk/template/Counter.csproj")
     Copy-Item -LiteralPath 'docs/plugin-sdk/v1.md' -Destination "$sdk/README.md"
+    foreach($document in Get-ChildItem 'docs/plugin-sdk' -Filter '*.md'){Copy-Item -LiteralPath $document.FullName -Destination $sdk}
+    if($NativeOnly){Copy-Item -LiteralPath 'docs/plugin-sdk/presentation-v2.md' -Destination "$sdk/README.md"}
+    if(!$NativeOnly){
+        Copy-Item -LiteralPath 'templates/custom-webview-plugin' -Destination "$sdk/custom-template" -Recurse
+        Copy-Item -LiteralPath 'src/BrimDeck.PluginSdk/Web' -Destination "$sdk/web" -Recurse
+    }
+    [ordered]@{sdkVersion="$version";nativeH1=$true;customV1=(!$NativeOnly);protocol=1} | ConvertTo-Json | Set-Content "$sdk/edition.json"
     dotnet publish tests/ThirdPartyAcceptance/BrimDeck.AcceptanceDriver -c Release -r win-x64 --self-contained true -o "$output/driver"
     if ($LASTEXITCODE -ne 0) { throw 'Independent desktop driver publish failed.' }
     Copy-Item -LiteralPath 'tests/ThirdPartyAcceptance/Test-InstalledHost.ps1' -Destination $output
@@ -30,8 +41,13 @@ try {
     dotnet publish "$author/Counter.csproj" -c Release -r win-x64 --self-contained true --no-restore "-p:RestorePackagesPath=$author/packages" -o "$author/payload"
     if ($LASTEXITCODE -ne 0) { throw 'Independent template publish failed.' }
     [void][IO.Directory]::CreateDirectory("$sdk/compatibility")
-    & "$sdk/brimpack/brimpack.exe" pack --manifest "$author/plugin.json" --payload "$author/payload" --out "$sdk/compatibility/counter-1.0.0.brimplugin"
+    & "$sdk/brimpack/brimpack.exe" pack --manifest "$author/plugin.json" --payload "$author/payload" --out "$sdk/compatibility/counter-plugin-1.0.0-sdk-$version.brimplugin"
     if ($LASTEXITCODE -ne 0) { throw 'Independent template packing failed.' }
+    $legacyPointer=Join-Path $root '.artifacts/renderer-current-evidence.txt'
+    if(Test-Path -LiteralPath $legacyPointer){
+        $legacy=Join-Path ((Get-Content $legacyPointer -Raw).Trim()) 'sdk-1.0.0-counter.brimplugin'
+        if(Test-Path -LiteralPath $legacy){Copy-Item -LiteralPath $legacy -Destination "$sdk/compatibility/sdk-1.0.0-counter.brimplugin"}
+    }
     $metadata = [ordered]@{ sdkVersion = "$version"; protocol = 1; commit = (git rev-parse HEAD); dirty = [bool](git status --porcelain --untracked-files=no); os = [Environment]::OSVersion.VersionString; dependencies = @('BrimDeck.PluginSdk') }
     $metadata | ConvertTo-Json -Depth 4 | Set-Content "$sdk/sdk.json" -Encoding utf8
     [IO.Compression.ZipFile]::CreateFromDirectory($sdk, "$output/BrimDeck-PluginSdk-$version-win-x64.zip")

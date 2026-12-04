@@ -82,6 +82,7 @@ public static class PackageArchive
         Collect(root);
         if (!inventory.ContainsKey(manifest.Entry)) throw new PluginException("missing-entry", "Entry executable is missing.");
         var packaged = manifest with { Files = inventory };
+        packaged.Validate();
         using var buffer = new MemoryStream();
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, true))
         {

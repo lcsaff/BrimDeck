@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <ProjectReference Include="../ExternalWorkerFixture/ExternalWorkerFixture.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../plugins/brimdeck.notices/Engine/BrimDeck.Notices.Engine.csproj" />
     <Compile Include="../../src/BrimDeck/RingLetter.cs;../../src/BrimDeck/NoticeBadges.cs;../../src/BrimDeck/NoticeLetter.cs" />
     <Compile Include="../../plugins/readings/MonitorDraw.cs;../../plugins/readings/MonitorThemeColors.cs" />

@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+    <EmbeddedResource Include="../BrimDeck.PluginSdk/Web/brim-view.js" LogicalName="BrimDeck.PluginViewBridge.js" />
     <ProjectReference Include="..\BrimDeck.Core\BrimDeck.Core.csproj" />
     <ProjectReference Include="..\BrimDeck.Protocol\BrimDeck.Protocol.csproj" />
     <ProjectReference Include="..\BrimDeck.PluginHost\BrimDeck.PluginHost.csproj" />

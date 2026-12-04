@@ -8,26 +8,28 @@ using BrimDeck.PluginSdk;
 
 namespace BrimDeck;
 
-internal sealed class ExternalPluginPage : Border
+internal sealed partial class ExternalPluginPage : Border, IExternalPluginView
 {
+    void IExternalPluginView.UpdatePresentation(PanelLook? look, SettingsPalette? settingsPalette) => UpdatePresentation(look,settingsPalette);
     private readonly ExternalPluginSession _session;
     private readonly string _contribution, _instance = Guid.NewGuid().ToString("N");
     private readonly Dictionary<string, FrameworkElement> _controls = [];
-    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
     private long _generation, _sequence;
     private bool _applying, _subscribed, _refreshing;
     private readonly List<PluginMessage> _pendingState = [];
     private bool _resnapshot;
     internal bool Ready { get; private set; }
 
-    internal ExternalPluginPage(ExternalPluginSession session, string contribution)
+    internal ExternalPluginPage(ExternalPluginSession session, string contribution, PanelLook? look = null, SettingsPalette? settingsPalette = null)
     {
         _session = session; _contribution = contribution;
         var declaration = session.Manifest.Contributions.Single(c => c.Id == contribution);
-        var body = new StackPanel();
-        foreach (var control in declaration.Controls ?? []) body.Children.Add(Create(control));
-        body.Children.Add(_status);
-        Child = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        _presentation = session.Manifest.RequiredFeatures?.Contains("declarative-ui-v2") == true;
+        _layout = declaration.Layout ?? "flow";
+        UpdatePresentation(look ?? PanelTheme.Main, settingsPalette);
+        if (_presentation) Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/BrimDeck;component/ExternalPluginResources.xaml", UriKind.Relative) });
+        Child = CreateBody(declaration);
         Loaded += async (_, _) =>
         {
             Subscribe();
@@ -57,6 +59,7 @@ internal sealed class ExternalPluginPage : Border
 
     private FrameworkElement Create(PluginControl control)
     {
+        if (_presentation) return CreatePresented(control);
         FrameworkElement element;
         switch (control.Kind)
         {
@@ -125,9 +128,9 @@ internal sealed class ExternalPluginPage : Border
             var reply = await _session.PageMessageAsync(new(_contribution, _instance, "snapshot", Generation: generation));
             if (generation != _generation || !IsEnabled) return;
             if (!Ready || reply.Sequence >= _sequence) { ApplySnapshot(reply.Payload as JsonObject ?? new()); _sequence = reply.Sequence; }
-            Ready = true; _status.Text = "";
+            Ready = true; SetStatus("");
         }
-        catch (Exception error) { _status.Text = Category(error); }
+        catch (Exception error) { SetStatus(Category(error)); }
         finally
         {
             _refreshing = false;
@@ -147,7 +150,7 @@ internal sealed class ExternalPluginPage : Border
             if (generation == _generation && IsEnabled && reply.Sequence >= _sequence && type is "edit" or "select" or "click")
             { ApplySnapshot(reply.Payload as JsonObject ?? new()); _sequence = Math.Max(_sequence, reply.Sequence); }
         }
-        catch (Exception error) { if (generation == _generation) _status.Text = Category(error); }
+        catch (Exception error) { if (generation == _generation) SetStatus(Category(error)); }
     }
 
     private void State(PluginMessage message) => Dispatcher.InvokeAsync(async () => await ReceiveStateAsync(message));
@@ -165,11 +168,13 @@ internal sealed class ExternalPluginPage : Border
             var id = change["id"]?.GetValue<string>();
             if (id is null || !_controls.TryGetValue(id, out var element)) continue;
             if (change["enabled"] is JsonValue enabled && enabled.TryGetValue<bool>(out var choice)) element.IsEnabled = choice;
+            ApplyPresentation(id, change["tone"], change["visible"]);
             if (change["value"] is JsonValue value && value.TryGetValue<string>(out var text)) SetValue(element, text, change["append"]?.GetValue<bool>() == true);
         }
     }
     private void ApplySnapshot(JsonObject snapshot)
     {
+        foreach (var id in _controls.Keys) ApplyPresentation(id, snapshot["$tones"]?[id], snapshot["$visible"]?[id]);
         if (snapshot["$enabled"] is JsonObject enabled)
             foreach (var (id, value) in enabled)
                 if (_controls.TryGetValue(id, out var control) && value is JsonValue scalar && scalar.TryGetValue<bool>(out var choice)) control.IsEnabled = choice;
@@ -183,17 +188,22 @@ internal sealed class ExternalPluginPage : Border
         {
             switch (element)
             {
+                case SecretEditor secret: secret.SetValue(value); break;
                 case TextBox text:
                     if (append) { int start = text.SelectionStart, length = text.SelectionLength; double offset = text.VerticalOffset; text.AppendText(value); text.Select(start, length); text.ScrollToVerticalOffset(offset); }
                     else if (text.Text != value) { int start = text.SelectionStart, length = text.SelectionLength; double offset = text.VerticalOffset; text.Text = value; text.Select(Math.Min(start, value.Length), Math.Min(length, Math.Max(0, value.Length - start))); text.ScrollToVerticalOffset(offset); }
                     break;
                 case ComboBox select: if (select.SelectedItem?.ToString() != value) select.SelectedItem = value; break;
                 case TextBlock label: if (label.Text != value) label.Text = value; break;
+                case Button button when _declarations.TryGetValue(AutomationProperties.GetAutomationId(button), out var declaration) && declaration.Icon is not null:
+                    button.ToolTip = value; AutomationProperties.SetName(button, value); break;
                 case Button button: if (button.Content?.ToString() != value) button.Content = value; break;
+                case System.Windows.Shapes.Ellipse dot: dot.ToolTip = value; AutomationProperties.SetName(dot, value); break;
             }
         }
         finally { _applying = false; }
     }
+    private void SetStatus(string value) { _status.Text = value; _status.Visibility = value.Length == 0 ? Visibility.Collapsed : Visibility.Visible; }
     private static string Category(Exception error) => error is PluginException fault ? fault.Code : "plugin-page-failed";
     private sealed class PageCommand(Action execute) : ICommand
     { public bool CanExecute(object? parameter) => true; public void Execute(object? parameter) => execute(); public event EventHandler? CanExecuteChanged { add { } remove { } } }

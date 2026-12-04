@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <BrimDeckPluginSdkVersion Condition="'$(BrimDeckPluginSdkVersion)' == ''">1.2.0</BrimDeckPluginSdkVersion>
   </PropertyGroup>
-  <ItemGroup><PackageReference Include="BrimDeck.PluginSdk" Version="1.0.0" /></ItemGroup>
+  <ItemGroup><PackageReference Include="BrimDeck.PluginSdk" Version="$(BrimDeckPluginSdkVersion)" /></ItemGroup>
 </Project>

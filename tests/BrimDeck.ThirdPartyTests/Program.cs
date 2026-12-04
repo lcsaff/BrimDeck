@@ -11,9 +11,11 @@ internal static partial class Program
     {
         try
         {
+            if (args is ["legacy-sdk", var legacyPackage])
+            { await LegacySdkCompatibility(legacyPackage); Console.WriteLine($"PASS legacy-sdk: {_checks} checks"); return 0; }
             var group = args.SingleOrDefault() ?? "all";
             var groups = new Dictionary<string, Func<Task>> { ["sdk"] = Sdk };
-            RegisterStore(groups); RegisterRuntime(groups); RegisterUpdate(groups);
+            RegisterStore(groups); RegisterRuntime(groups); RegisterUpdate(groups); RegisterPresentation(groups); RegisterCustomView(groups);
             if (group == "all") { foreach (var run in groups.Values) await run(); }
             else if (groups.TryGetValue(group, out var run)) await run();
             else throw new ArgumentException("Unknown test group: " + group);
@@ -25,6 +27,8 @@ internal static partial class Program
     static partial void RegisterStore(Dictionary<string, Func<Task>> groups);
     static partial void RegisterRuntime(Dictionary<string, Func<Task>> groups);
     static partial void RegisterUpdate(Dictionary<string, Func<Task>> groups);
+    static partial void RegisterPresentation(Dictionary<string, Func<Task>> groups);
+    static partial void RegisterCustomView(Dictionary<string, Func<Task>> groups);
 
     private const string Minimal = """
         {"id":"example.counter","version":"1.0.0","name":"Counter","author":"Example",

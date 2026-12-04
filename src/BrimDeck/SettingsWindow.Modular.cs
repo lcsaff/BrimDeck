@@ -254,6 +254,11 @@ internal sealed partial class SettingsWindow : Window, IKeepsAppFonts
         }
         if (ResolveCoreSettingsRoute(_settingsPage) is null && currentForm is null) _settingsPage = "settings.general";
         if (structureChanged || styleChanged) BuildSettingsNavigation(pages);
+        if (sameForm && !profileChanged && !placedFormChanged && _settingsBody.Children.OfType<IExternalPluginView>().SingleOrDefault() is { } externalPage)
+        {
+            externalPage.UpdatePresentation(null, new SettingsPalette(dark));
+            return;
+        }
         if (!sameForm || profileChanged || styleChanged || placedFormChanged) ShowSettingsPage(_settingsPage, scrollToTop: false);
     }
 
@@ -386,6 +391,7 @@ internal sealed partial class SettingsWindow : Window, IKeepsAppFonts
         var focused = Keyboard.FocusedElement as DependencyObject;
         bool returnFocus = focused is not null && _settingsBody.IsAncestorOf(focused);
         string focusId = returnFocus ? AutomationProperties.GetAutomationId(focused!) : "";
+        DisposeCustomViews(_settingsBody);
         _settingsBody.Children.Clear();
         if (scrollToTop) _settingsScroll.ScrollToTop();
         var settings = _app.Settings;
@@ -497,6 +503,12 @@ internal sealed partial class SettingsWindow : Window, IKeepsAppFonts
             AutomationProperties.SetAutomationId(view, item.Contribution.Id);
         _settingsVisibility.Track(_app.Plugins, item, profile, view, group);
         return view;
+    }
+
+    private static void DisposeCustomViews(DependencyObject parent)
+    {
+        if(parent is ExternalPluginWebView web){web.Dispose();return;}
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++)DisposeCustomViews(VisualTreeHelper.GetChild(parent,i));
     }
 
     internal bool OpenSettingsRoute(string id, string? controlName)

@@ -7,22 +7,27 @@ namespace BrimDeck.PluginSdk;
 
 public sealed record PluginPageEvent(string ContributionId, string PageInstanceId, string Event,
     string? ControlId = null, string? Value = null, long Generation = 0);
-public sealed record PluginControlUpdate(string Id, string? Value = null, bool Append = false, bool? Enabled = null);
+public sealed record PluginControlUpdate(string Id, string? Value = null, bool Append = false, bool? Enabled = null)
+{
+    public string? Tone { get; init; }
+    public bool? Visible { get; init; }
+}
 
 public abstract class PluginBase
 {
     public virtual Task InitializeAsync(PluginContext context, CancellationToken cancellation) => Task.CompletedTask;
     public virtual Task<JsonNode?> ExecuteAsync(string command, JsonNode? arguments, CancellationToken cancellation) => Task.FromResult<JsonNode?>(null);
     public virtual Task PageAsync(PluginPageEvent page, CancellationToken cancellation) => Task.CompletedTask;
+    public virtual Task ViewAsync(PluginViewEvent view, CancellationToken cancellation) => Task.CompletedTask;
     public virtual Task StopAsync() => Task.CompletedTask;
 }
 
-public sealed class PluginContext
+public sealed partial class PluginContext
 {
     private readonly Func<string, JsonNode?, CancellationToken, Task<JsonNode?>> _request;
     private readonly Func<PluginMessage, CancellationToken, Task> _send;
     private sealed class PageState
-    { public JsonObject Values = new(), Enabled = new(); public long Sequence, Generation; }
+    { public JsonObject Values = new(), Enabled = new(), Tones = new(), Visible = new(); public long Sequence, Generation; }
     private readonly Dictionary<string, PageState> _pages = [];
     private readonly SemaphoreSlim _updates = new(1);
     internal PluginContext(Func<string, JsonNode?, CancellationToken, Task<JsonNode?>> request, Func<PluginMessage, CancellationToken, Task> send)
@@ -41,11 +46,16 @@ public sealed class PluginContext
         _request("show-page", new JsonObject { ["id"] = contributionId, ["focus"] = focusControl }, cancellation);
     public Task TogglePageAsync(string contributionId, CancellationToken cancellation = default) =>
         _request("show-page", new JsonObject { ["id"] = contributionId, ["toggle"] = true }, cancellation);
+    public Task ShowSettingsAsync(string contributionId, CancellationToken cancellation = default) =>
+        _request("show-settings", new JsonObject { ["id"] = contributionId }, cancellation);
     public Task CopyAsync(string text, CancellationToken cancellation = default) => _request("clipboard-write", JsonValue.Create(text), cancellation);
 
     public async Task UpdateAsync(string pageInstanceId, long generation, IEnumerable<PluginControlUpdate> controls, CancellationToken cancellation = default)
     {
         var changes = controls.ToArray();
+        if (changes.Length > PluginLimits.Controls || changes.Any(change => string.IsNullOrWhiteSpace(change.Id) ||
+            change.Tone is not (null or "neutral" or "positive" or "negative" or "muted")))
+            throw new PluginException("invalid-message", "Invalid presentation update.");
         await _updates.WaitAsync(cancellation);
         try
         {
@@ -59,6 +69,8 @@ public sealed class PluginContext
                 {
                     if (change.Value is { } value) page.Values[change.Id] = change.Append ? (page.Values[change.Id]?.GetValue<string>() ?? "") + value : value;
                     if (change.Enabled is { } enabled) page.Enabled[change.Id] = enabled;
+                    if (change.Tone is { } tone) page.Tones[change.Id] = tone;
+                    if (change.Visible is { } visible) page.Visible[change.Id] = visible;
                 }
                 sequence = ++page.Sequence;
             }
@@ -76,7 +88,9 @@ public sealed class PluginContext
         lock (_pages)
         {
             var page = GetPage(id); var values = (JsonObject)page.Values.DeepClone();
-            values["$enabled"] = page.Enabled.DeepClone(); return (values, page.Sequence);
+            values["$enabled"] = page.Enabled.DeepClone();
+            values["$tones"] = page.Tones.DeepClone(); values["$visible"] = page.Visible.DeepClone();
+            return (values, page.Sequence);
         }
     }
 }
@@ -96,6 +110,7 @@ public static class PluginProcess
         using var writes = new SemaphoreSlim(1);
         var pending = new ConcurrentDictionary<string, TaskCompletionSource<JsonNode?>>();
         var executing = new ConcurrentDictionary<string, CancellationTokenSource>();
+        var viewOperations = new ConcurrentDictionary<string, SemaphoreSlim>();
         var tasks = new ConcurrentDictionary<long, Task>();
         long ordinal = 0;
         async Task Send(PluginMessage message, CancellationToken ct)
@@ -126,13 +141,30 @@ public static class PluginProcess
             using var operation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             string id = message.RequestId ?? "";
             if (!executing.TryAdd(id, operation)) return;
+            SemaphoreSlim? viewGate=null;bool ownsViewGate=false;
             try
             {
+                if(message.Type is "view-event" or "view-snapshot" or "view-closed" && message.PageInstanceId is {} viewId)
+                {viewGate=viewOperations.GetOrAdd(viewId,_=>new(1));await viewGate.WaitAsync(operation.Token);ownsViewGate=true;}
                 JsonNode? result; long responseSequence = 0;
                 switch (message.Type)
                 {
                     case "initialize": await plugin.InitializeAsync(context, operation.Token); result = null; break;
                     case "command": result = await plugin.ExecuteAsync(message.Payload?["id"]?.GetValue<string>() ?? "", message.Payload?["arguments"], operation.Token); break;
+                    case "view-closed":
+                        var closing = message.Payload?.Deserialize<PluginViewEvent>(PluginJson.Options) ?? throw new PluginException("invalid-message", "Missing view closure.");
+                        if (closing.ViewInstanceId != message.PageInstanceId || closing.Generation != message.Generation || closing.Event != "closed") throw new PluginException("invalid-message", "View closure routing mismatch.");
+                        try { await plugin.ViewAsync(closing, operation.Token); }
+                        finally { context.EndView(closing.ViewInstanceId); }
+                        result = null; break;
+                    case "view-event":
+                    case "view-snapshot":
+                        var view = message.Payload?.Deserialize<PluginViewEvent>(PluginJson.Options) ?? throw new PluginException("invalid-message", "Missing view event.");
+                        if (view.ViewInstanceId != message.PageInstanceId || view.Generation != message.Generation) throw new PluginException("invalid-message", "View routing mismatch.");
+                        context.BeginView(view.ViewInstanceId, view.Generation);
+                        await plugin.ViewAsync(view, operation.Token);
+                        var viewSnapshot = context.ViewSnapshot(view.ViewInstanceId);
+                        result=viewSnapshot.State; responseSequence=viewSnapshot.Sequence; break;
                     case "page-event":
                     case "snapshot":
                         var page = message.Payload?.Deserialize<PluginPageEvent>(PluginJson.Options) ?? throw new PluginException("invalid-message", "Missing page event.");
@@ -151,7 +183,12 @@ public static class PluginProcess
                 // Arbitrary exception text may contain API keys or user text; expose only stable categories.
                 await Send(message with { Type = "result", Payload = null, Error = error is PluginException fault ? fault.Code : error is OperationCanceledException ? "cancelled" : "plugin-error" }, lifetime.Token);
             }
-            finally { executing.TryRemove(id, out _); }
+            finally
+            {
+                if(ownsViewGate)viewGate!.Release();
+                if(message.Type=="view-closed"&&message.PageInstanceId is{} retired)viewOperations.TryRemove(retired,out _);
+                executing.TryRemove(id, out _);
+            }
         }
 
         try

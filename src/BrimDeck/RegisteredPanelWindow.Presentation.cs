@@ -39,6 +39,18 @@ internal sealed partial class RegisteredPanelWindow
         double Number(string key, double fallback) => layout?[key] is System.Text.Json.Nodes.JsonValue value
             && double.TryParse(value.ToString(), System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out double given) && double.IsFinite(given) ? given : fallback;
+        var external=_app.Plugins?.GetProvider<ExternalPluginSession>(entry.Contribution.Id,entry.Activation);
+        var declaration=external?.Manifest.Contributions.FirstOrDefault(c=>c.Id==entry.Contribution.Id);
+        bool split=declaration?.Layout=="split-editor",web=declaration?.View?.Type=="web";
+        if(split||web)
+        {
+            var screen=WindowsHost.MonitorScreen(Monitor)??WindowsHost.PrimaryScreen();
+            double maxWidth=Math.Max(160,Math.Min(1200,screen.Work.Width/screen.Scale-24));
+            double maxHeight=Math.Max(160,Math.Min(900,screen.Work.Height/screen.Scale-24));
+            double width=Math.Clamp(Number("width",declaration?.View?.PreferredWidth??(split?700:760)),Math.Min(320,maxWidth),maxWidth);
+            double height=Math.Clamp(Number("height",declaration?.View?.PreferredHeight??(split?(width<500?300:276):400)),160,maxHeight);
+            return new(width,height,Math.Min(320,maxWidth),maxWidth,160,maxHeight,PanelHeader.ToolbarFor(height),20);
+        }
         return new(Number("width", 760), Number("height", 240), DeckPages.MinWidth, DeckPages.MaxWidth,
             DeckPages.MinHeight, DeckPages.MaxHeight, PanelHeader.ToolbarFor(Number("height", 240)), 20);
     }
@@ -63,6 +75,7 @@ internal sealed partial class RegisteredPanelWindow
             if (!active.TryGetValue(id, out var entry) || entry.Activation != _retainedViews[id].Activation)
             {
                 Detach(_retainedViews[id].View);
+                if(_retainedViews[id].View is ExternalPluginWebView retired)retired.Dispose();
                 _retainedViews.Remove(id);
             }
         var nextVisible = new Dictionary<string, Guid>(StringComparer.Ordinal);
@@ -167,7 +180,8 @@ internal sealed partial class RegisteredPanelWindow
             // resources. Recreating them for host appearance/options changes would
             // assign a new page instance and discard in-flight business state.
             if (_retainedViews.TryGetValue(entry.Contribution.Id, out var external) && external.Activation == entry.Activation
-                && external.Profile == Profile && external.View is ExternalPluginPage) return external.View;
+                && external.Profile == Profile && external.View is IExternalPluginView externalPage)
+            { externalPage.UpdatePresentation(_look); return external.View; }
             if (_retainedViews.TryGetValue(entry.Contribution.Id, out var old) && old.Activation == entry.Activation
                 && old.Profile == Profile && old.Style == RenderStyle && old.Scale == scale && old.Theme == _look.Generation
                 && old.Group == group && old.Policy==policy
@@ -179,7 +193,7 @@ internal sealed partial class RegisteredPanelWindow
                 try{state=previousState.CaptureViewState();}
                 catch(Exception error) when(error is not OutOfMemoryException){runtime.ReportViewFailure(entry.Contribution.Id,error);}
             }
-            if (old is not null) Detach(old.View);
+            if (old is not null) { Detach(old.View); if(old.View is ExternalPluginWebView retired)retired.Dispose(); }
             var view = RegistrationViews.Create(_app, entry, Profile, _look, scale, group: group, renderSettings: settings,owner:this);
             if(transfer&&view is IDesktopViewState nextState)
             {
@@ -292,7 +306,7 @@ internal sealed partial class RegisteredPanelWindow
             Detach(cached.View);
             // Fullscreen suppression only hides an SDK page. Its instance remains
             // owned by this window until the activation/profile changes or it closes.
-            if (cached.View is not ExternalPluginPage) _retainedViews.Remove(id);
+            if (cached.View is not IExternalPluginView) _retainedViews.Remove(id);
         }
         _shell.CompactHost.Children.Clear(); _shell.PageHost.Children.Clear(); _shell.IndicatorHost.Children.Clear();
         _shell.LeavingHost.Children.Clear();

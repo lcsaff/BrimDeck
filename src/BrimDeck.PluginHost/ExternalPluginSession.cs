@@ -44,6 +44,8 @@ public sealed class ExternalPluginSession : IOfficialPlugin, IPluginCommands, IP
     public event Action<PluginMessage>? StateReceived;
     public event Action? Stopped;
     public PluginSdk.PluginManifest Manifest => _manifest;
+    public string PackageDirectory => _directory;
+    private readonly Dictionary<string, (string Contribution, long Generation)> _viewInstances = new(StringComparer.Ordinal);
     internal void BindActivation(Guid activation) { if (_startup is null) _activation = activation.ToString("N"); }
     public Task WarmupAsync(CancellationToken cancellation = default) => EnsureStartedAsync().WaitAsync(cancellation);
 
@@ -132,6 +134,12 @@ public sealed class ExternalPluginSession : IOfficialPlugin, IPluginCommands, IP
                 {
                     if (!_stopping) StateReceived?.Invoke(message);
                 }
+                else if(message.Type == "view-state")
+                {
+                    bool current;
+                    lock(_gate) current=message.PageInstanceId is {} instance && _viewInstances.TryGetValue(instance,out var binding) && binding.Generation==message.Generation;
+                    if(!_stopping && current && message.Sequence>0) StateReceived?.Invoke(message);
+                }
                 else if (message.RequestId is not null) _ = HandleServiceAsync(message);
             }
             if (!_stopping) Fail(new PluginException("process-exited", "Plugin process disconnected."));
@@ -147,6 +155,8 @@ public sealed class ExternalPluginSession : IOfficialPlugin, IPluginCommands, IP
         try
         {
             JsonNode? result;
+            if (request.Type == "show-settings" && !_manifest.Contributions.Any(c => c.Id == request.Payload?["id"]?.GetValue<string>() && c.Kind == "settings"))
+                throw new PluginException("invalid-message", "Settings contribution is not owned by this plugin.");
             if (request.Type == "settings-read") result = _context.ReadSettings(null);
             else if (request.Type == "settings-write") { _context.WriteSettings(null, request.Payload); result = null; }
             else if (_services is not null) result = await _services.RequestAsync(_manifest.Id, request.Type, request.Payload, scoped.Token);
@@ -167,7 +177,7 @@ public sealed class ExternalPluginSession : IOfficialPlugin, IPluginCommands, IP
         finally { _writes.Release(); }
     }
 
-    private async Task<PluginMessage> RequestCoreAsync(PluginMessage request, TimeSpan timeout, CancellationToken cancellation)
+    private async Task<PluginMessage> RequestCoreAsync(PluginMessage request, TimeSpan timeout, CancellationToken cancellation,bool retireOnTimeout=true)
     {
         string id = "h-" + Interlocked.Increment(ref _ordinal);
         var completion = new TaskCompletionSource<PluginMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -180,7 +190,7 @@ public sealed class ExternalPluginSession : IOfficialPlugin, IPluginCommands, IP
             if (result.Error is { } error) throw new PluginException(error, error);
             return result;
         }
-        catch (OperationCanceledException) when (!_stopping && !_lifetime.IsCancellationRequested)
+        catch (OperationCanceledException) when (retireOnTimeout && !_stopping && !_lifetime.IsCancellationRequested)
         {
             // Give a cooperative plugin time to acknowledge cancellation. A stuck plugin is
             // retired so an ignored cancellation cannot retain work indefinitely.
@@ -194,7 +204,7 @@ public sealed class ExternalPluginSession : IOfficialPlugin, IPluginCommands, IP
             throw;
         }
         catch (TimeoutException)
-        { Fail(new PluginException("request-timeout", "Plugin request timed out.")); Kill(); throw; }
+        { if(retireOnTimeout){Fail(new PluginException("request-timeout", "Plugin request timed out.")); Kill();} throw; }
         finally { _requests.TryRemove(id, out _); }
     }
 
@@ -210,7 +220,7 @@ public sealed class ExternalPluginSession : IOfficialPlugin, IPluginCommands, IP
 
     public async Task<PluginMessage> PageMessageAsync(PluginPageEvent page, CancellationToken cancellation = default)
     {
-        if (!_manifest.Contributions.Any(c => c.Id == page.ContributionId && c.Kind is "page" or "settings"))
+        if (!_manifest.Contributions.Any(c => c.Id == page.ContributionId && c.Kind is "page" or "settings" && c.View?.Type != "web"))
             throw new PluginException("invalid-message", "Page is not owned by this plugin.");
         await EnsureStartedAsync().WaitAsync(cancellation);
         var result = await RequestCoreAsync(new()
@@ -219,6 +229,41 @@ public sealed class ExternalPluginSession : IOfficialPlugin, IPluginCommands, IP
             Payload = JsonSerializer.SerializeToNode(page, PluginJson.Options)
         }, _requestTimeout, cancellation);
         return result;
+    }
+
+    public async Task<PluginMessage> ViewMessageAsync(PluginViewEvent view, CancellationToken cancellation = default)
+    {
+        if(!_manifest.Contributions.Any(c=>c.Id==view.ContributionId&&c.View?.Type=="web"&&c.Kind is "page" or "settings") ||
+            string.IsNullOrWhiteSpace(view.ViewInstanceId)||view.ViewInstanceId.Length>128||view.Generation<0||
+            !System.Text.RegularExpressions.Regex.IsMatch(view.Event??"", "^[a-zA-Z][a-zA-Z0-9_.-]{0,127}$"))
+            throw new PluginException("invalid-message","Invalid custom view route or event.");
+        lock(_gate)
+        {
+            if(_viewInstances.TryGetValue(view.ViewInstanceId,out var prior) && (prior.Contribution!=view.ContributionId || view.Generation<prior.Generation))
+                throw new PluginException("invalid-message","Custom view instance belongs to another contribution or generation.");
+            _viewInstances[view.ViewInstanceId]=(view.ContributionId,view.Generation);
+        }
+        await EnsureStartedAsync().WaitAsync(cancellation);
+        lock(_gate)
+            if(!_viewInstances.TryGetValue(view.ViewInstanceId,out var current)||current.Contribution!=view.ContributionId||current.Generation!=view.Generation)
+                throw new PluginException("view-closed","Custom view was retired or superseded during startup.");
+        return await RequestCoreAsync(new(){Type=view.Event=="snapshot"?"view-snapshot":"view-event",PageInstanceId=view.ViewInstanceId,
+            Generation=view.Generation,Payload=JsonSerializer.SerializeToNode(view,PluginJson.Options)},_requestTimeout,cancellation);
+    }
+    public async Task ReleaseViewAsync(string instance)
+    {
+        (string Contribution,long Generation) binding;
+        Task? startup;
+        lock(_gate) { if(!_viewInstances.Remove(instance,out binding)||_stopping||_startup is null)return;startup=_startup; }
+        try
+        {
+            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);deadline.CancelAfter(TimeSpan.FromSeconds(2));
+            await startup.WaitAsync(deadline.Token);
+            var closed=new PluginViewEvent(binding.Contribution,instance,"closed",Generation:binding.Generation);
+            await RequestCoreAsync(new(){Type="view-closed",PageInstanceId=instance,Generation=binding.Generation,
+                Payload=JsonSerializer.SerializeToNode(closed,PluginJson.Options)},TimeSpan.FromSeconds(2),deadline.Token,retireOnTimeout:false);
+        }
+        catch(Exception error) when(error is not OutOfMemoryException) { /* Retirement must not keep a closing window alive. */ }
     }
 
     public void VisibilityChanged(PluginView view)

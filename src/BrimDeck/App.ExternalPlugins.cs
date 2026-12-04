@@ -126,6 +126,15 @@ public partial class App
                     if (!manifest.Contributions.Any(c => c.Id == id && c.Kind == "page")) throw new PluginException("invalid-message", "Page is not owned by this package.");
                     app.ShowExternalPage(id, payload?["focus"]?.GetValue<string>(), payload?["toggle"]?.GetValue<bool>() == true); return null;
                 }
+                if (type == "show-settings")
+                {
+                    string id = payload?["id"]?.GetValue<string>() ?? "";
+                    if (!app.Settings.IsPluginEnabled(packageId) || !manifest.Contributions.Any(c => c.Id == id && c.Kind == "settings") ||
+                        app.Plugins?.Contributions.Any(c => c.PluginId == packageId && c.Contribution.Id == id &&
+                            c.Contribution.Kind == BrimDeck.PluginContracts.ContributionKind.Settings) != true)
+                        throw new PluginException("invalid-message", "Settings contribution is not active or owned by this package.");
+                    app.ShowPluginSettings(id); return null;
+                }
                 if (type == "log")
                 {
                     string category = payload?["category"]?.GetValue<string>() ?? "", diagnostic = payload?["diagnosticId"]?.GetValue<string>() ?? "";

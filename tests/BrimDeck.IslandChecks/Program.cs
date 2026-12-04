@@ -3,6 +3,13 @@ internal static class Checks
     [STAThread]
     private static int Main(string[] args)
     {
+        if(args is ["custom-plugin-input-probe",var probeOutput])return CustomPluginViewChecks.RunInputProbe(probeOutput);
+        if(args is ["custom-plugin-view-lifecycle",var lifeOutput,var lifeExamples,var lifeHost])return CustomPluginViewChecks.Run(lifeOutput,lifeExamples,lifeHost,true);
+        if (args is ["custom-view-composition", var compositionOutput]) return CustomViewCompositionChecks.Run(compositionOutput);
+        if (args is ["custom-plugin-view", var customOutput]) return CustomPluginViewChecks.Run(customOutput);
+        if (args is ["custom-plugin-view", var customEvidence,var customExamples,var sealedCustomHost]) return CustomPluginViewChecks.Run(customEvidence,customExamples,sealedCustomHost);
+        if (args is ["external-plugin-presentation-model", var modelOutput]) return ExternalPluginPresentationChecks.RunModel(modelOutput);
+        if (args is ["external-plugin-presentation", var nativeOutput]) return ExternalPluginPresentationChecks.Run(nativeOutput);
         if (args is ["third-party-page"]) return ThirdPartyPageChecks.Run();
         if(args is ["music-idle-demand",var idleHost,var idleOutput])return MusicIdleDemandChecks.Run(idleHost,idleOutput);
         if(args is ["interactive-preview",var previewHost,var previewOutput])return InteractivePreviewChecks.Run(previewHost,previewOutput);
