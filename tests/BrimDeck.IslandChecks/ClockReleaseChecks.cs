@@ -7,6 +7,8 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using BrimDeck;
 using BrimDeck.Core;
+using BrimDeck.DesktopContracts;
+using BrimDeck.PluginContracts;
 using BrimDeck.PluginHost;
 using static StandaloneReleaseChecks;
 
@@ -111,6 +113,8 @@ internal static class ClockReleaseChecks
             await app.InstallPluginPackageAsync(Package, zip);
             OpenAppearance(app);
             Check(runtime.Plugins.Single().Status == PluginStatus.Active && HasClockSettings(window), "only the clock ZIP activates and adds both controls");
+            CheckClockDisclosure(window, evidence);
+            await CheckClockCover(app, panel);
 
             if (mode == "clock-upgrade")
             {
@@ -191,7 +195,7 @@ internal static class ClockReleaseChecks
             ApplyPanel(app, style);
             app.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
             panel.UpdateLayout();
-            Console.WriteLine($"Clock frame {name}/{style}: profile={app.Settings.CurrentProfile}, notch={app.Settings.NotchClock}, capsule={app.Settings.CapsuleClock}, visible={panel.IsVisible}, clock={ShowsClock(panel)}");
+            Console.WriteLine($"Clock frame {name}/{style}: profile={app.Settings.CurrentProfile}, notch={app.Settings.NotchClock}, capsule={app.Settings.CapsuleClock}, visible={panel.IsVisible}, clock={ShowsClock(panel)}, expanded={panel.Expanded}, rendered={panel.RenderStyle}");
             Check(ShowsClock(panel) == expected, $"{name} {style}: live clock visible = {expected}");
             Capture((FrameworkElement)panel.Content, evidence, name + "-" + style);
         }
@@ -259,6 +263,104 @@ internal static class ClockReleaseChecks
     {
         SelectStyle(window, id == "NotchClock" ? CompactStyle.Notch : CompactStyle.Capsule);
         return Find<CheckBox>(window, id).IsChecked == true;
+    }
+
+    private static void CheckClockDisclosure(SettingsWindow window, string evidence)
+    {
+        foreach (var style in new[] { CompactStyle.Notch, CompactStyle.Capsule })
+        {
+            SelectStyle(window, style);
+            var arrow = Descendants(window).OfType<Button>().FirstOrDefault(item =>
+                item.IsVisible && AutomationProperties.GetAutomationId(item) == Form + ".options");
+            Check(arrow is not null, $"{style} has a time settings arrow");
+            bool OptionsVisible() => Descendants(window).OfType<RadioButton>().Any(item =>
+                item.IsVisible && item.Style == window.FindResource("SettingsClockTile"));
+            Check(!OptionsVisible(), $"{style} time options start collapsed");
+            Click(arrow!);
+            window.UpdateLayout();
+            Check(OptionsVisible(), $"{style} time options expand inline");
+            var form = Find<FrameworkElement>(window, "clock.options");
+            Check(Descendants(form).OfType<RadioButton>().Count(item =>
+                item.Style == window.FindResource("SettingsClockTile")) == Enum.GetValues<ClockStyle>().Length,
+                $"{style} shows all time style preview cards");
+            var toggle = Find<CheckBox>(window, style == CompactStyle.Notch ? "NotchClock" : "CapsuleClock");
+            bool shown = toggle.IsChecked == true;
+            toggle.IsChecked = false;
+            Click(toggle);
+            Check(form.IsVisible && !form.IsEnabled, $"{style} switch dims the open options without collapsing them");
+            toggle.IsChecked = shown;
+            Click(toggle);
+            window.UpdateLayout();
+            Capture((FrameworkElement)window.Content, evidence, "time-settings-" + style);
+            Click(arrow!);
+            window.UpdateLayout();
+            Check(!OptionsVisible(), $"{style} time options collapse again");
+        }
+    }
+
+    private static async Task CheckClockCover(App app, RegisteredPanelWindow panel)
+    {
+        const string id = "fixture.clock-cover";
+        var provider = new TestCover();
+        var before = app.Settings.Copy();
+        var settings = before.Copy();
+        settings.NotchClock = settings.CapsuleClock = true;
+        settings.ClockColor = ClockColor.Cover;
+        app.UpdateSettings(settings);
+        await app.Plugins!.AddPackageAsync(new(new(id, "1.0.0", "1.4.0", "1.4.0",
+            "BrimDeck.IslandChecks.dll", nameof(TestCover), [id], []), () => provider), true);
+        try
+        {
+            foreach (var style in new[] { CompactStyle.Notch, CompactStyle.Capsule })
+            {
+                ApplyPanel(app, style);
+                app.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                Check(!ShowsCover(), $"{style} uses the theme color without cover art");
+                provider.Publish(Colors.Magenta);
+                Check(ShowsCover(), $"{style} draws the cover color delivered through the host");
+                provider.Publish(null);
+                Check(!ShowsCover(), $"{style} restores the theme color when the cover is cleared");
+            }
+        }
+        finally
+        {
+            await app.Plugins.RemovePackageAsync(id);
+            app.UpdateSettings(before);
+        }
+
+        bool ShowsCover()
+        {
+            app.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            panel.UpdateLayout();
+            var face = Descendants(panel).OfType<FrameworkElement>().Single(item => item.GetType().Name == "ClockFace" && item.IsVisible);
+            var bitmap = new RenderTargetBitmap((int)Math.Ceiling(face.ActualWidth), (int)Math.Ceiling(face.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(face);
+            var pixels = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
+            bitmap.CopyPixels(pixels, bitmap.PixelWidth * 4, 0);
+            return Enumerable.Range(0, pixels.Length / 4).Any(index =>
+                pixels[4 * index] > pixels[4 * index + 1] + 40 && pixels[4 * index + 2] > pixels[4 * index + 1] + 40);
+        }
+    }
+
+    private sealed class TestCover : IOfficialPlugin, IDesktopCoverSource
+    {
+        private Color? _color;
+        private event Action<Color?>? Changed;
+        public void Activate(IPluginContext context) =>
+            context.Register(new("fixture.clock-cover", ContributionKind.Background, "封面色", "Cover color"));
+        public Color? CurrentColor(DesktopViewRequest request) => _color;
+        public IDisposable WatchColor(DesktopViewRequest request, Action<Color?> changed)
+        {
+            Changed += changed;
+            changed(_color);
+            return new Subscription(() => Changed -= changed);
+        }
+        public void Publish(Color? color) { _color = color; Changed?.Invoke(color); }
+
+        private sealed class Subscription(Action close) : IDisposable
+        {
+            public void Dispose() => close();
+        }
     }
 
     internal static void Capture(FrameworkElement element, string folder, string name)

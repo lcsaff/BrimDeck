@@ -50,7 +50,21 @@ internal sealed partial class RegisteredPanelWindow
     private string NavigationName(RegisteredContribution entry)=>PageNavigation(entry.Contribution.Id)?.NavigationName??RegistrationViews.Title(entry);
     private FrameworkElement NavigationGlyph(RegisteredContribution entry,DesktopPagePresentation description,Button button,double scale)
     {
-        if(PageNavigation(entry.Contribution.Id) is not {} navigation)return PageGlyph(description,button,scale);
+        if (PageNavigation(entry.Contribution.Id) is not { } navigation)
+        {
+            var external = _app.Plugins?.GetProvider<ExternalPluginSession>(entry.Contribution.Id, entry.Activation);
+            if (external?.Manifest.Contributions.FirstOrDefault(item => item.Id == entry.Contribution.Id)?.NavigationIcon == "languages")
+            {
+                description = description with
+                {
+                    IconPath = "M2,4.25 H8.5 M5.25,2.5 V4.25 M7.5,4.25 C7,7 5,9.25 2.25,10.5 M3.5,6 C4.25,7.5 5.25,8.5 6.5,9.35 M8.25,13.5 L11.1,7.35 14,13.5 M9.38,11.1 H12.85",
+                    IconSize = 16,
+                    IconViewport = 16,
+                    IconStrokeThickness = 1.25
+                };
+            }
+            return PageGlyph(description, button, scale);
+        }
         var icon=navigation.NavigationIcon;
         if(scale!=1)icon.LayoutTransform=new ScaleTransform(scale,scale);
         return icon;

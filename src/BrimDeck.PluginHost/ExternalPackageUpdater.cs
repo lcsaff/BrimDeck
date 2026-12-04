@@ -20,7 +20,11 @@ public sealed class ExternalPackageUpdater(ExternalPackageStore store, PluginRun
     IExternalPluginServices? services = null, Func<Task>? persistSettings = null)
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _operations = new();
-    public PluginDefinition Definition(ExternalPackageRecord record) => ExternalPluginSession.Definition(record.Manifest, store.PackageDirectory(record.Manifest.Id), services);
+    public PluginDefinition Definition(ExternalPackageRecord record)
+    {
+        var directory = store.PackageDirectory(record.Manifest.Id, out var manifest);
+        return ExternalPluginSession.Definition(manifest, directory, services);
+    }
 
     public void Recover() => Recover(store, settings, services, persistSettings is null ? null : () => persistSettings().GetAwaiter().GetResult());
 
@@ -116,7 +120,8 @@ public sealed class ExternalPackageUpdater(ExternalPackageStore store, PluginRun
             try
             {
                 var candidateServices = new CandidateServices(services, id);
-                candidate = new(record.Manifest, store.PackageDirectory(id), candidateServices); candidate.Activate(context);
+                string directory = store.PackageDirectory(id, out var manifest);
+                candidate = new(manifest, directory, candidateServices); candidate.Activate(context);
                 await candidate.WarmupAsync(cancellation);
                 settings.Write(id, null, context.Settings);
                 var credentials = services as IExternalCredentialTransactions;
@@ -124,7 +129,7 @@ public sealed class ExternalPackageUpdater(ExternalPackageStore store, PluginRun
                 if (persistSettings is not null) await persistSettings();
                 candidateServices.Live = true; context.Detach();
                 store.MarkActivationCommitted(id, context.Settings, credentials?.CaptureCredentials(id));
-                await runtime.AddPackageAsync(ExternalPluginSession.Definition(record.Manifest, store.PackageDirectory(id), services, prepared: candidate), true);
+                await runtime.AddPackageAsync(ExternalPluginSession.Definition(manifest, store.PackageDirectory(id), services, prepared: candidate), true);
                 candidate = null; published = true; store.CompleteUpdate(id, false);
             }
             catch

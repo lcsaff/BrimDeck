@@ -53,6 +53,16 @@ internal static partial class Program
         var roundTrip = PluginManifest.Parse(JsonSerializer.SerializeToUtf8Bytes(manifest, PluginJson.Options));
         Check(roundTrip.Id == "example.counter" && roundTrip.Contributions.Single().Kind == "command", "minimal manifest round trip");
         Check(PluginManifest.Parse(Encoding.UTF8.GetBytes(Minimal.Replace("\"author\"", "\"futureOptional\":true,\"author\""))).Name == "Counter", "optional fields are ignored");
+        var pageJson = Minimal.Replace("\"kind\":\"command\"", "\"kind\":\"page\"");
+        var iconJson = pageJson.Replace("\"title\":", "\"navigationIcon\":\"languages\",\"title\":");
+        PluginManifest Read(string json) => PluginManifest.Parse(Encoding.UTF8.GetBytes(json));
+        var iconManifest = Read(iconJson);
+        Check(JsonSerializer.Serialize(iconManifest, PluginJson.Options).Contains("\"navigationIcon\":\"languages\""),
+            "page navigation icon survives manifest serialization");
+        Check(!JsonSerializer.Serialize(Read(pageJson), PluginJson.Options).Contains("navigationIcon"),
+            "omitting the page icon preserves the original manifest");
+        Reject(() => Read(iconJson.Replace("languages", "unsupported")), "invalid-manifest");
+        Reject(() => Read(iconJson.Replace("\"kind\":\"page\"", "\"kind\":\"settings\"")), "invalid-manifest");
         Reject(() => PluginManifest.Parse(Encoding.UTF8.GetBytes(Minimal.Replace("\"min\":1", "\"min\":2"))), "incompatible-protocol");
         Reject(() => PluginManifest.Parse(Encoding.UTF8.GetBytes(Minimal.Replace("Counter.exe", "../Counter.exe"))), "invalid-path");
         Reject(() => PluginManifest.Parse(Encoding.UTF8.GetBytes(Minimal.Replace("\"entry\":\"Counter.exe\",", ""))), "invalid-manifest");
@@ -66,6 +76,17 @@ internal static partial class Program
         var verified = PackageArchive.Verify(File.ReadAllBytes(archive));
         Check(verified.Manifest.Files.Single().Value.Sha256 == Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("fixture-payload"))), "package records actual SHA256");
         using (var zip = ZipFile.OpenRead(archive)) Check(zip.GetEntry("Counter.exe") != null && zip.GetEntry("plugin.json") != null, "archive contains entry and manifest");
+        var iconArchive = Path.Combine(temp.Path, "icon.brimplugin");
+        PackageArchive.Pack(iconManifest, payload, iconArchive);
+        var storePath = Path.Combine(temp.Path, "store");
+        var store = new BrimDeck.PluginHost.ExternalPackageStore(storePath);
+        store.Import(iconArchive, store.Preview(iconArchive).Digest);
+        var indexPath = Path.Combine(storePath, "index.json");
+        RemoveNavigationIconFromIndex(indexPath, iconManifest.Id, 0);
+        store = new BrimDeck.PluginHost.ExternalPackageStore(storePath);
+        store.PackageDirectory(iconManifest.Id, out var installedManifest);
+        Check(JsonSerializer.Serialize(installedManifest, PluginJson.Options).Contains("\"navigationIcon\":\"languages\""),
+            "host upgrade reads the icon from a package installed by an older host");
         File.WriteAllText(Path.Combine(payload, "config.json"), "private");
         Reject(() => PackageArchive.Pack(manifest, payload, archive), "private-file");
         File.Delete(Path.Combine(payload, "config.json"));
@@ -80,6 +101,14 @@ internal static partial class Program
         using var oversized = new MemoryStream(BitConverter.GetBytes(PluginLimits.MessageBytes + 1));
         try { await PluginWire.ReadAsync(oversized); throw new Exception("oversize frame accepted"); }
         catch (PluginException error) { Check(error.Code == "message-too-large", "oversize frame rejected before allocation"); }
+    }
+
+    private static void RemoveNavigationIconFromIndex(string path, string pluginId, int contributionIndex)
+    {
+        var index = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+        var contribution = index[pluginId]!["manifest"]!["contributions"]![contributionIndex]!.AsObject();
+        if (!contribution.Remove("navigationIcon")) throw new InvalidOperationException("Expected an icon in the modern index.");
+        File.WriteAllText(path, index.ToJsonString());
     }
 
     private sealed class TempDirectory : IDisposable

@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using BrimDeck.Clock;
 using BrimDeck.Core;
 using BrimDeck.DesktopContracts;
@@ -56,11 +57,48 @@ internal static class Program
             options["Clock24Hour"] = false;
             if (fallback.SequenceEqual(Render(input))) throw new Exception($"12-hour preview ignored for {style}.");
         }
+        var cover = new CoverSource();
+        var live = factory.CreateView(compact, request with
+        {
+            Options = new() { ["ClockColor"] = (int)ClockColor.Cover }, PreviewTime = null, CoverSource = cover
+        }) ?? throw new Exception("Missing live clock.");
+        var window = new Window { Content = live, SizeToContent = SizeToContent.WidthAndHeight, ShowActivated = false, ShowInTaskbar = false };
+        window.Show();
+        window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        if (cover.Listener is null) throw new Exception("Visible clock did not subscribe to cover color.");
+        byte[] Frame()
+        {
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            var bitmap = new RenderTargetBitmap((int)Math.Ceiling(live.ActualWidth), (int)Math.Ceiling(live.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(live);
+            var pixels = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4];
+            bitmap.CopyPixels(pixels, bitmap.PixelWidth * 4, 0);
+            return pixels;
+        }
+        var withoutCover = Frame();
+        cover.Listener(Colors.Magenta);
+        if (Frame().SequenceEqual(withoutCover)) throw new Exception("The live clock ignored a changed cover color.");
+        cover.Listener(null);
+        if (!Frame().SequenceEqual(withoutCover)) throw new Exception("Removing the cover did not restore the clock theme color.");
+        window.Close();
+        if (cover.Listener is not null) throw new Exception("The unloaded clock kept its cover subscription.");
         runtime.SetEnabled("brimdeck.clock", false);
         if (runtime.GetProviders<IThemePreferencesProvider>().Count != 0) throw new Exception("The disabled clock still participates in theme changes.");
         if (runtime.GetProvider<IDesktopViewFactory>(compact) != null || factory.CreateView(compact, request) != null)
             throw new Exception("Disabled clock created a view.");
         Console.WriteLine("Clock-only activation and all clock styles passed preview, time-format, cover color and disable checks.");
+    }
+
+    private sealed class CoverSource : IDesktopCoverSource, IDisposable
+    {
+        public Action<Color?>? Listener { get; private set; }
+        public Color? CurrentColor(DesktopViewRequest request) => null;
+        public IDisposable WatchColor(DesktopViewRequest request, Action<Color?> changed)
+        {
+            Listener = changed;
+            return this;
+        }
+        public void Dispose() => Listener = null;
     }
 
     private sealed class NoSettings : IPluginSettingsStore

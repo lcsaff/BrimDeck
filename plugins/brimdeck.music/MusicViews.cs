@@ -17,7 +17,7 @@ using Session = Windows.Media.Control.GlobalSystemMediaTransportControlsSession;
 
 namespace BrimDeck.Music;
 
-public sealed partial class MusicPlugin
+public sealed partial class MusicPlugin : IDesktopCoverSource
 {
     private sealed record PlaybackSource(MediaTrack Track, System.Windows.Media.Imaging.BitmapSource? Cover, MediaAppOwner Owner,
         Session? Session, QqMediaConnection? Qq = null, IMediaPlayerConnection? Desktop = null);
@@ -28,6 +28,54 @@ public sealed partial class MusicPlugin
     private DispatcherTimer? _selectionRecheck;
     private DateTimeOffset? _selectionDue;
     private readonly Dictionary<object, (MediaAppOwner? Owner, bool Playing, bool Always)> _audioViews = [];
+    private int _coverWatchCount;
+
+    Color? IDesktopCoverSource.CurrentColor(DesktopViewRequest request) =>
+        ReadCoverColor(CurrentCover(), new MusicPageLook(request));
+
+    IDisposable IDesktopCoverSource.WatchColor(DesktopViewRequest request, Action<Color?> changed)
+    {
+        var look = new MusicPageLook(request);
+        BitmapSource? previous = null;
+        bool first = true;
+        void Refresh()
+        {
+            var cover = CurrentCover();
+            if (!first && ReferenceEquals(cover, previous)) return;
+            first = false;
+            previous = cover;
+            changed(ReadCoverColor(cover, look));
+        }
+
+        Changed += Refresh;
+        _coverWatchCount++;
+        _ = ApplyDemand();
+        Refresh();
+        return new CoverWatch(() =>
+        {
+            Changed -= Refresh;
+            if (--_coverWatchCount == 0 && _environment is { } environment && !_disposed)
+                environment.Dispatcher.InvokeAsync(() => { _ = ApplyDemand(); }, DispatcherPriority.Background);
+        });
+    }
+
+    private BitmapSource? CurrentCover() =>
+        !_disposed && _environment is not null && Playing(AvailableSessions()) is { Track.State: not MediaState.Stopped } current
+            ? current.Cover : null;
+
+    private static Color? ReadCoverColor(BitmapSource? cover, MusicPageLook look)
+    {
+        if (cover is null) return null;
+        MusicVisuals.Accent(cover, out var color, out _, look);
+        return color;
+    }
+
+    private sealed class CoverWatch(Action release) : IDisposable
+    {
+        private Action? _release = release;
+        public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
+    }
+
     private void UpdateAudioView(object key, PlaybackSource? current, bool always, bool visible)
     {
         if (visible) _audioViews[key] = (current?.Owner, current?.Track.State == MediaState.Playing, always);

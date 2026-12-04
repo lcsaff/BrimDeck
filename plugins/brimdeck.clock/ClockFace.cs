@@ -30,7 +30,7 @@ internal sealed class ClockFace : FrameworkElement, IDesktopCompactView
 
     private readonly ClockStyle _style;
     private readonly bool _h24, _seconds;
-    private readonly Color[] _colors;
+    private Color[] _colors;
     private readonly ClockDate? _date;
     private DateTime _time;
     private double? _reserved;
@@ -64,13 +64,22 @@ internal sealed class ClockFace : FrameworkElement, IDesktopCompactView
         Height = FaceHeight * _scale; IsHitTestVisible = false;
         // Under high contrast nothing is dimmed or glows (ClockColors.Glows).
         _plain = request.HighContrast;
-        Width = ReservedWidth;
+        Dpi = request.TargetDpi;
         if (!ClockColors.Glows(_style, _plain)) return;
         var glow = _colors[_colors.Length / 2];
         // A glow lights up a dark surface; on a light one it only smears the digits, so it stays a faint halo there.
         bool dark = request.Palette.IsDark;
         if (_style == ClockStyle.Neon) Effect = new DropShadowEffect { Color = glow, ShadowDepth = 0, BlurRadius = (dark ? 9 : 4) * _scale, Opacity = dark ? .85 : .3 };
         else if (_style == ClockStyle.Segment) Effect = new DropShadowEffect { Color = glow, ShadowDepth = 0, BlurRadius = (dark ? 5 : 3) * _scale, Opacity = dark ? .6 : .2 };
+    }
+
+    internal void SetCoverColor(DesktopViewRequest request, Color? cover)
+    {
+        var color = request.Readable(cover ?? ColorOf(request.Palette["clock"]), PanelThemes.TextContrast);
+        if (_colors[0] == color) return;
+        _colors = [color];
+        if (Effect is DropShadowEffect glow) glow.Color = color;
+        InvalidateVisual();
     }
 
     public static string Title(ClockStyle style) => style switch

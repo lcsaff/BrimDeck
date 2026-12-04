@@ -43,6 +43,7 @@ internal static partial class Program
                 else if(args is ["--demand"]) DemandChecks();
                 else if(args is ["--settings"]) await SettingsChecks();
                 else if(args is ["--routing"]) RoutingChecks();
+                else if(args is ["--retirement"]) await Run(retirementOnly: true);
                 else await Run();
             }
             catch (Exception error) { failure = error; }
@@ -53,10 +54,14 @@ internal static partial class Program
         return 0;
     }
 
-    private static async Task Run()
+    private static async Task Run(bool retirementOnly = false)
     {
         var temp = Directory.CreateTempSubdirectory("BrimDeckMusic-");
-        try { await Verify(temp.FullName); }
+        try
+        {
+            await RetirementChecks(temp.FullName);
+            if (!retirementOnly) await Verify(temp.FullName);
+        }
         finally { temp.Delete(recursive: true); }
     }
 
@@ -147,6 +152,21 @@ internal static partial class Program
             var seen = service.Sessions.SingleOrDefault(s => s.Track.Title == title);
             Assert(seen?.Track.Artist == "Fixture", "a real Windows GSMTC publisher supplies its title and artist to the plugin");
             Assert(seen!.Cover is { PixelWidth: 2, PixelHeight: 2, IsFrozen: true }, "Windows thumbnail is decoded and frozen inside the plugin");
+            var coverSource = host.GetProvider<IDesktopCoverSource>(page)!;
+            Color? clockColor = null;
+            using (coverSource.WatchColor(Request(new()), color => clockColor = color))
+            {
+                Assert(clockColor is { } red && red.R > red.G && red.R > red.B, "clock receives the selected track's red cover accent");
+                host.SetViewVisible(page, "fixture-1", null, false);
+                host.SetViewVisible(page, "fixture-2", null, false);
+                Assert(service.Monitoring, "the clock keeps cover monitoring active without a music view");
+                smtc.PlaybackStatus = MediaPlaybackStatus.Stopped;
+                for (int i = 0; i < 120 && clockColor is not null; ++i) await Task.Delay(60);
+                Assert(clockColor is null, "stopping playback clears the clock cover accent");
+                smtc.PlaybackStatus = MediaPlaybackStatus.Playing;
+                host.SetViewVisible(page, "fixture-1", null, true);
+                host.SetViewVisible(page, "fixture-2", null, true);
+            }
             var embedded = seen.Track with { EmbeddedLyrics = "[00:00.00]Local fixture line" };
             var lyrics = await ((MusicPlugin)service).Lyrics.FindAsync(embedded, true, CancellationToken.None);
             Assert(lyrics.Lines.Any(line => line.Text == "Local fixture line"), "plugin lyrics service reads the source's own timed lyrics offline");

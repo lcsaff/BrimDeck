@@ -64,7 +64,7 @@ function Import-Package([string]$label, [string]$path, [string]$version, [string
 }
 function Translate([string]$label) {
     $actions = @(
-        @{ action='click'; id='settings.plugins' }, @{ action='click'; id='hymt2.translator.open' },
+        @{ action='click'; id='settings.plugins' }, @{ action='open-hotkey-page'; id='input'; value='T' },
         @{ action='wait'; id='serviceStatus'; contains='已' }
     )
     if ($label -eq 'v1-stream') { $actions += @{ action='select'; id='target'; value='日语' } }
@@ -135,7 +135,7 @@ try {
             @{ action='click'; id='settings.plugins' }, @{ action='click'; id='hymt2.translator.settings' },
             @{ action='set'; id='endpoint'; value=$RealServiceEndpoint }, @{ action='click'; id='connect' },
             @{ action='wait'; id='connection'; contains='已连接' }, @{ action='click'; id='settings.plugins' },
-            @{ action='click'; id='hymt2.translator.open' }, @{ action='set'; id='input'; value='Hello world.' },
+            @{ action='open-hotkey-page'; id='input'; value='T' }, @{ action='set'; id='input'; value='Hello world.' },
             @{ action='click'; id='translate' }, @{ action='wait-nonempty'; id='output'; value='Hello world.'; timeoutMs=60000 }, @{ action='wait'; id='status'; contains='完成'; timeoutMs=60000 }, @{ action='screenshot' }
         )
     } else { $report.unverified += 'real Hy-MT2 service endpoint was not supplied' }
@@ -150,14 +150,14 @@ try {
     Steps 'ocr-escape' @(
         @{ action='click'; id='ocr' }, @{ action='wait-absent'; id='input' }, @{ action='ocr-escape'; value=$packageRoot },
         @{ action='wait-ocr-absent'; value=$packageRoot }, @{ action='click'; id='settings.plugins' },
-        @{ action='click'; id='hymt2.translator.open' }, @{ action='wait'; id='status'; value='已取消截图' }
+        @{ action='open-hotkey-page'; id='input'; value='T' }, @{ action='wait'; id='status'; value='已取消截图' }
     )
     if (!$ocrTarget.HasExited) { $ocrTarget.Kill(); $ocrTarget.WaitForExit() }
     Steps 'delayed-service' @(
         @{ action='click'; id='settings.plugins' }, @{ action='click'; id='hymt2.translator.settings' },
         @{ action='set'; id='endpoint'; value="http://127.0.0.1:$port/delay" }, @{ action='click'; id='connect' },
         @{ action='wait'; id='connection'; contains='已连接' },
-        @{ action='click'; id='settings.plugins' }, @{ action='click'; id='hymt2.translator.open' },
+        @{ action='click'; id='settings.plugins' }, @{ action='open-hotkey-page'; id='input'; value='T' },
         @{ action='wait'; id='serviceStatus'; contains='已' },
         @{ action='set'; id='input'; value='公开取消示例' }, @{ action='click'; id='translate' },
         @{ action='wait'; id='status'; contains='翻译中' }, @{ action='click'; id='settings.plugins' },
@@ -165,7 +165,7 @@ try {
         @{ action='click'; id='hymt2.translator' }
     )
     Steps 'uninstall-during-ocr' @(
-        @{ action='click'; id='hymt2.translator.ocr' }, @{ action='wait-ocr'; value=$packageRoot },
+        @{ action='open-hotkey-page'; id='input'; value='T' }, @{ action='click'; id='ocr' }, @{ action='wait-ocr'; value=$packageRoot },
         @{ action='click'; id='hymt2.translator.remove' },
         @{ action='wait-absent'; id='hymt2.translator.package' }, @{ action='wait-ocr-absent'; value=$packageRoot },
         @{ action='wait-plugin-exit'; value=$packageRoot }, @{ action='screenshot' }

@@ -219,6 +219,8 @@ QQ group: 1132738200
 
 You are welcome to report problems, suggest features or ask for more tools, players and devices in [Issues](https://github.com/MoFeng2223/BrimDeck/issues), and to contribute through pull requests.
 
+For third-party plugin development or changes to the public SDK, protocol, or host behavior used by plugin authors, see the [BrimDeck Developer Kit](../BrimDeck-Developer-Kit/README.md) for integration and maintenance guidance.
+
 - Do not open pull requests against `main`:
   - Open new features and general fixes against the `dev` branch.
   - When a version enters testing, it gets a `release/<version>` branch (for example `release/1.3.0`). Open fixes for that version against that branch. It accepts fixes only, not new features.

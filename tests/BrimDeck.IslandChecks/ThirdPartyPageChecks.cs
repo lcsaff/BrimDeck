@@ -7,12 +7,25 @@ using BrimDeck;
 
 internal static class ThirdPartyPageChecks
 {
-    internal static int Run()
+    internal static int Run(bool managementOnly = false, string? builtHost = null)
     {
         var root = Directory.CreateTempSubdirectory("brimdeck-third-party-desktop-").FullName;
         string consumer = File.ReadAllText(Path.Combine(Environment.CurrentDirectory, ".artifacts/third-party-consumer-path.txt")).Trim();
         string archive = Path.Combine(consumer, "counter.brimplugin");
-        var app = new App(Path.Combine(root, "data"), Path.Combine(root, "install"), Guid.NewGuid().ToString("N")) { Offline = true };
+        string data = Path.Combine(root, "data"), install = Path.Combine(root, "install");
+        if (builtHost is not null)
+        {
+            foreach (string source in Directory.EnumerateFiles(Path.Combine(builtHost, "plugins"), "*", SearchOption.AllDirectories))
+            {
+                string target = Path.Combine(install, "plugins", Path.GetRelativePath(Path.Combine(builtHost, "plugins"), source));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!); File.Copy(source, target);
+            }
+            var store = new BrimDeck.Core.SettingsStore(data, "1.4.0-alpha.2");
+            var settings = store.Load();
+            foreach (string id in File.ReadAllLines("plugins/official.txt").Where(id => id.StartsWith("brimdeck."))) settings.SetPluginEnabled(id.Trim(), true);
+            store.Save(settings);
+        }
+        var app = new App(data, install, Guid.NewGuid().ToString("N")) { Offline = true };
         app.InitializeComponent();
         bool failed = false;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
@@ -29,6 +42,27 @@ internal static class ThirdPartyPageChecks
                 var preview = app.PreviewExternalPackage(archive);
                 await app.ImportExternalPackageAsync(archive, preview.Digest);
                 Check(app.Plugins.Plugins.Count(p => p.Id == "example.counter") == 1, "unknown package has one runtime record");
+                var settingsWindow = app.Windows.OfType<SettingsWindow>().Single();
+                settingsWindow.OpenSettingsRoute("settings.plugins", null);
+                var packageRows = Walk(settingsWindow).OfType<StackPanel>().Single(panel => AutomationProperties.GetAutomationId(panel) == "settings.plugins.list");
+                var contributionIds = app.Plugins.Contributions.Select(item => item.Contribution.Id).ToHashSet(StringComparer.Ordinal);
+                Check(!Walk(packageRows).OfType<Button>().Any(button => contributionIds.Contains(AutomationProperties.GetAutomationId(button)))
+                    && !Walk(packageRows).OfType<TextBox>().Any(), "management contains only package lifecycle controls, without contribution actions or settings editors");
+                if (builtHost is not null)
+                {
+                    foreach (string id in File.ReadAllLines("plugins/official.txt").Where(id => id.StartsWith("brimdeck.")))
+                    {
+                        Check(app.Plugins.Plugins.Any(plugin => plugin.Id == id.Trim() && plugin.Status == BrimDeck.PluginHost.PluginStatus.Active), "official plugin is active during management audit: " + id.Trim());
+                        Check(Walk(packageRows).OfType<CheckBox>().Any(box => AutomationProperties.GetAutomationId(box) == id.Trim()), "management retains lifecycle controls for " + id.Trim());
+                    }
+                    foreach (var registration in app.Plugins.Contributions.Where(item => item.Contribution.Kind == BrimDeck.PluginContracts.ContributionKind.Settings).ToArray())
+                        Check(settingsWindow.OpenSettingsRoute(registration.Contribution.Id, null), "settings route remains available for " + registration.Contribution.Id);
+                }
+                Check(settingsWindow.OpenSettingsRoute("example.counter.settings", null), "plugin settings remain independently navigable");
+                await Wait(() => Walk(settingsWindow).OfType<ExternalPluginPage>().Any(page => page.Ready), timeout.Token);
+                Check(Walk(settingsWindow).OfType<TextBox>().Any(box => AutomationProperties.GetAutomationId(box) == "label"), "plugin settings fields live on the plugin settings page");
+                settingsWindow.Close();
+                if (managementOnly) return;
                 var credentials = (BrimDeck.PluginHost.IExternalCredentialTransactions)Activator.CreateInstance(
                     typeof(App).GetNestedType("DesktopExternalServices", System.Reflection.BindingFlags.NonPublic)!, [app])!;
                 credentials.RestoreCredentials("example.counter", null);

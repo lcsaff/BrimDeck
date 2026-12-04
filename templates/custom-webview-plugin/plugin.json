@@ -5,7 +5,7 @@
   "contributions":[
     {"kind":"page","id":"example.studio.page","title":"Studio","view":{"type":"web","entry":"ui/index.html","bridgeVersion":1}},
     {"kind":"settings","id":"example.studio.settings","title":"Studio native settings","layout":"settings-form","controls":[{"id":"input","kind":"input","label":"Name","description":"This settings page uses native controls."},{"id":"output","kind":"status","value":"Ready"}]},
-    {"kind":"page","id":"example.studio.native","title":"Native studio","controls":[{"id":"input","kind":"input","label":"Input"},{"id":"output","kind":"output","label":"Output","multiline":true}]},
+    {"kind":"page","id":"example.studio.native","title":"Native studio","navigationIcon":"languages","controls":[{"id":"input","kind":"input","label":"Input"},{"id":"output","kind":"output","label":"Output","multiline":true}]},
     {"kind":"settings","id":"example.studio.web-settings","title":"Studio custom settings","view":{"type":"web","entry":"ui/index.html","bridgeVersion":1}}
   ]
 }

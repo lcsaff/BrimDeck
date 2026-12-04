@@ -157,7 +157,11 @@ public interface IDesktopCompactSettings
 {
     bool OwnsVisibility(string contributionId) => false;
     string? Help(string contributionId) => null;
+    DesktopCompactOptions? DescribeOptions(string contributionId, CompactStyle style) => null;
 }
+
+public sealed record DesktopCompactOptions(string Label, string ToggleId, string SearchId,
+    Action<DeckSettings, bool> SetVisible);
 
 public interface IDesktopIndicatorVisibility
 {
@@ -178,6 +182,8 @@ public sealed record DesktopViewRequest(
     public string? ProfileId { get; init; }
     public string Group { get; init; } = "";
     public IDesktopSettingsControls? Controls { get; init; }
+    public IDesktopCoverSource? CoverSource { get; init; }
+    public double? TargetDpi { get; init; }
     public FrameworkElement? RelatedView { get; init; }
     public Func<FrameworkElement, Window, bool?>? ShowDialog { get; init; }
     public Func<FrameworkElement,bool>? PageInputEnabled { get; init; }
@@ -191,6 +197,12 @@ public sealed record DesktopViewRequest(
     public Action<FrameworkElement>? ClosePanel { get; init; }
     public Action<FrameworkElement>? RefreshToolbar { get; init; }
     public Action<Button, ContextMenu, Action?>? ShowToolbarMenu { get; init; }
+}
+
+public interface IDesktopCoverSource
+{
+    Color? CurrentColor(DesktopViewRequest request);
+    IDisposable WatchColor(DesktopViewRequest request, Action<Color?> changed);
 }
 
 // Standard controls and theme resources from the containing settings window. The plugin
@@ -263,6 +275,8 @@ public interface IDesktopSettingsControls
     FrameworkElement Toggle(string title, bool value, Action<bool> change);
     FrameworkElement Toggle(string title, bool value, Action<bool> change, string help) => Toggle(title, value, change);
     FrameworkElement Choice<T>(string title, T value, (T Value, string Label)[] choices, Action<T> change, string group) where T : notnull;
+    FrameworkElement CardChoice<T>(string title, T value, (T Value, string Label)[] choices, Action<T> change, string group) where T : notnull
+        => Choice(title, value, choices, change, group);
     FrameworkElement Segments<T>(string title, T value, (T Value, string Label)[] choices, Action<T> change, string group, double width = 292, string? help = null)
         where T : notnull => Choice(title, value, choices, change, group);
     void StylePopup(ComboBox combo);

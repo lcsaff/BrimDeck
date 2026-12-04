@@ -21,9 +21,14 @@ try {
     Copy-Item -LiteralPath 'templates/third-party-plugin' -Destination "$sdk/template" -Recurse
     $template=[xml](Get-Content "$sdk/template/Counter.csproj" -Raw)
     $template.SelectSingleNode('/Project/PropertyGroup/BrimDeckPluginSdkVersion').InnerText=$version;$template.Save("$sdk/template/Counter.csproj")
-    Copy-Item -LiteralPath 'docs/plugin-sdk/v1.md' -Destination "$sdk/README.md"
-    foreach($document in Get-ChildItem 'docs/plugin-sdk' -Filter '*.md'){Copy-Item -LiteralPath $document.FullName -Destination $sdk}
-    if($NativeOnly){Copy-Item -LiteralPath 'docs/plugin-sdk/presentation-v2.md' -Destination "$sdk/README.md"}
+    $publicDocs = @(
+        'docs/plugin-sdk/v1.md'
+        'docs/plugin-sdk/presentation-v2.md'
+        'docs/plugin-sdk/custom-views-v1.md'
+    )
+    Copy-Item -LiteralPath $publicDocs -Destination $sdk
+    $readme = if ($NativeOnly) { 'presentation-v2.md' } else { 'v1.md' }
+    Copy-Item -LiteralPath (Join-Path $sdk $readme) -Destination "$sdk/README.md"
     if(!$NativeOnly){
         Copy-Item -LiteralPath 'templates/custom-webview-plugin' -Destination "$sdk/custom-template" -Recurse
         Copy-Item -LiteralPath 'src/BrimDeck.PluginSdk/Web' -Destination "$sdk/web" -Recurse

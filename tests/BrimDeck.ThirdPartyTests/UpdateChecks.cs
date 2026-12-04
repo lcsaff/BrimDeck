@@ -4,14 +4,16 @@ using BrimDeck.PluginSdk;
 internal static partial class Program
 {
     static partial void RegisterUpdate(Dictionary<string, Func<Task>> groups) => groups["update"] = Updates;
-    private static string WorkerPackage(string root, string version, string mode = "normal")
+    private static string WorkerPackage(string root, string version, string mode = "normal", string? navigationIcon = null)
     {
         string payload = Path.Combine(root, Guid.NewGuid().ToString("N")); Directory.CreateDirectory(payload);
         foreach (var file in Directory.GetFiles(WorkerDirectory)) File.Copy(file, Path.Combine(payload, Path.GetFileName(file)));
         File.WriteAllText(Path.Combine(payload, "fixture-mode.txt"), mode);
         File.WriteAllText(Path.Combine(payload, "fixture-version.txt"), version);
         string archive = payload + ".brimplugin";
-        PackageArchive.Pack(WorkerManifest(version: version), payload, archive); return archive;
+        var manifest = WorkerManifest(version: version);
+        manifest.Contributions[1] = manifest.Contributions[1] with { NavigationIcon = navigationIcon };
+        PackageArchive.Pack(manifest, payload, archive); return archive;
     }
     private static async Task Updates()
     {
@@ -73,6 +75,21 @@ internal static partial class Program
         Check(disabledRuntime.Contributions.Count == 0 && !disabledStore.Packages.Single().Enabled, "disabled package update remains disabled");
         try { await disabledUpdater.EnableAsync(old.Manifest.Id, true); } catch (PluginException) { }
         Check((await disabledRuntime.ExecuteAsync("fixture.worker.run")).Value?["version"]?.GetValue<string>() == "1.0.0", "first activation failure after disabled update executes previous version");
+        string legacyStoreRoot = Path.Combine(temp.Path, "legacy-disabled");
+        var legacyStore = new ExternalPackageStore(legacyStoreRoot);
+        var legacy = legacyStore.Import(v1, legacyStore.Preview(v1).Digest);
+        legacyStore.SetEnabled(legacy.Manifest.Id, false);
+        string withIcon = WorkerPackage(temp.Path, "1.1.0", navigationIcon: "languages");
+        await using var legacyRuntime = new PluginRuntime(new Version(1, 0), disabledSettings);
+        var legacyUpdater = new ExternalPackageUpdater(legacyStore, legacyRuntime, disabledSettings);
+        await legacyUpdater.UpdateAsync(withIcon, legacyStore.Preview(withIcon).Digest);
+        string legacyIndex = Path.Combine(legacyStoreRoot, "index.json");
+        RemoveNavigationIconFromIndex(legacyIndex, legacy.Manifest.Id, 1);
+        legacyStore = new ExternalPackageStore(legacyStoreRoot);
+        legacyUpdater = new ExternalPackageUpdater(legacyStore, legacyRuntime, disabledSettings);
+        await legacyUpdater.EnableAsync(legacy.Manifest.Id, true);
+        Check(legacyRuntime.GetPackageProvider<ExternalPluginSession>(legacy.Manifest.Id)?.Manifest.Contributions[1].NavigationIcon == "languages",
+            "enabling a disabled update indexed by the older host uses its installed navigation icon");
         using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
         try { await disabledUpdater.UpdateAsync(v2, disabledStore.Preview(v2).Digest, cancelled.Token); } catch (OperationCanceledException) { }
         Check(disabledStore.Packages.Single().Manifest.Version == "1.0.0", "cancelled update leaves effective version intact");

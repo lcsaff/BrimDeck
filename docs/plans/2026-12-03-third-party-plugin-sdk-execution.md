@@ -171,3 +171,13 @@ checks. The original old-host UI import attempt remains an environment failure,
 not a fabricated successful baseline test. Original Python configuration and the
 three user-provided untracked plan documents were not modified. No host source or
 installed binary changed after this final freeze.
+
+## 2026-12-03 用户反馈纠正
+
+用户实装的 Hy-MT2 1.2.0 来自 `final4/broken`，与预握手退出的故障样本 DLL 摘要相同。新增正常 1.3.0 包，并以实际故障样本验证升级、握手、配置保留和独立设置页保存热键。故障样本发布器改为显式 `DO-NOT-INSTALL` 名称、清单警告和警告文件；纠正交付不含故障包。
+
+删除宿主管理页对 Settings/Command/Hotkey 贡献的业务渲染：影响官方 13 包的 14 个重复设置链接、3 个业务按钮，以及外部包的重复快捷键编辑。独立插件设置路由和原有业务入口保留。宿主纠正便携版本为 1.4.0-alpha.3。
+
+验证：管理页 46 项、真实 Hy 修复 10 项、SDK/存储/运行时/更新 75 项、独立 Hy 作者项目 66 项、官方默认宿主 12 项通过；宿主发布和驱动构建成功。完整桌面输入测试因 GetCursorPos 拒绝访问、前台焦点获取失败未完成，现有桌面运行实例未自动替换。验收脚本已从管理页命令迁至正常页面/热键导航；已存在页面时的聚焦步骤不计作热键触发验证。
+
+纠正交付：`artifacts/third-party-sdk-20261203-correction/README.md`。完整契约审计：`docs/plugin-sdk/contracts-and-permissions.zh-CN.md`，附录覆盖 80 个进程内接口及 SDK/传递类型，明确无 OS 沙箱、全量可变设置/跨包 Provider 与按包公开 RPC 的区别。

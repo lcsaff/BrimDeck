@@ -38,6 +38,7 @@ public sealed record PluginContribution
     public required string Kind { get; init; }
     public required string Id { get; init; }
     public required string Title { get; init; }
+    public string? NavigationIcon { get; init; }
     public string? Gesture { get; init; }
     public string? Page { get; init; }
     public string? Layout { get; init; }
@@ -111,6 +112,8 @@ public sealed record PluginManifest
             if (!item.Id.StartsWith(Id + ".", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(item.Title) || item.Title.Length > 128 ||
                 item.Kind is not ("page" or "compact" or "settings" or "command" or "hotkey"))
                 throw new PluginException("invalid-manifest", "Invalid contribution kind, title or ownership.");
+            if (item.NavigationIcon is not null && (item.Kind != "page" || item.NavigationIcon != "languages"))
+                throw new PluginException("invalid-manifest", "Unsupported page navigation icon.");
             var controls = new HashSet<string>(StringComparer.Ordinal);
             if (item.View is { } view)
             {

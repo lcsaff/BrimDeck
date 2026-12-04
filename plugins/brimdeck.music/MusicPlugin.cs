@@ -110,8 +110,9 @@ public sealed partial class MusicPlugin : IOfficialPlugin, IDesktopSettingsValid
         LibcefFile.OpenSetup = () => context.OpenExternalFile("helpers/BrimDeck.Music.Setup.exe");
         context.Own(context.Lifetime.Register(() =>
         {
-            _netease?.Dispose();
-            _kugou?.Dispose();
+            // Track notices can keep monitoring after the last view closes. Signal all
+            // workers before the host waits for them, and stop the UI timers on their dispatcher.
+            _environment?.Dispatcher.InvokeAsync(Stop, DispatcherPriority.Send);
         }));
         context.Register(new(Page, ContributionKind.Page, "音乐", "Music"));
         context.Register(new(Compact, ContributionKind.Compact, "正在播放的音乐", "Music now playing"));
@@ -140,8 +141,10 @@ public sealed partial class MusicPlugin : IOfficialPlugin, IDesktopSettingsValid
 
     private Task ApplyDemand()
     {
-        if (_disposed || _environment == null || _desktop?.Offline == true) return Task.CompletedTask;
-        if (_visible.Count == 0 && !NeedsTrackNotices) { Stop(); return Task.CompletedTask; }
+        if (_disposed || _environment == null || _desktop?.Offline == true ||
+            _context is not { } context || context.Lifetime.IsCancellationRequested)
+            return Task.CompletedTask;
+        if (_visible.Count == 0 && _coverWatchCount == 0 && !NeedsTrackNotices) { Stop(); return Task.CompletedTask; }
         if (_lifetime != null) return _request ?? Task.CompletedTask;
         var dispatcher = _environment.Dispatcher;
         _lifetime = new();
@@ -153,7 +156,7 @@ public sealed partial class MusicPlugin : IOfficialPlugin, IDesktopSettingsValid
         StartQqTransport();
         StartDesktopTransports();
         _request = RequestAsync(_lifetime.Token);
-        _context.Track(_request);
+        context.Track(_request);
         return _request;
     }
 
@@ -193,7 +196,7 @@ public sealed partial class MusicPlugin : IOfficialPlugin, IDesktopSettingsValid
     private void RefreshTick(object? sender, EventArgs args) { _refresh?.Stop(); Refresh(); }
     private void Retry(object? sender, EventArgs args)
     {
-        if (_lifetime == null) return;
+        if (_lifetime == null || _context.Lifetime.IsCancellationRequested) return;
         if (_manager == null)
         {
             if (_request?.IsCompleted != false)
@@ -210,7 +213,7 @@ public sealed partial class MusicPlugin : IOfficialPlugin, IDesktopSettingsValid
 
     private void Refresh()
     {
-        if (_manager == null || _lifetime == null) return;
+        if (_manager == null || _lifetime == null || _context.Lifetime.IsCancellationRequested) return;
         try
         {
             bool changed = false;

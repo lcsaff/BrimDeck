@@ -157,49 +157,6 @@ internal sealed partial class SettingsWindow
                 foreach (var error in new[] { package.Error, plugin?.Error, _app.PackageOperationError(id) }.OfType<string>().Distinct())
                     Detail(row, error, error: true);
                 AddPackageActions(row, package, plugin);
-                foreach (var item in contributions[id].Where(c => c.Contribution.Kind == ContributionKind.Settings))
-                {
-                    var open = new Button { Content = RegistrationViews.Title(item), HorizontalAlignment = HorizontalAlignment.Left,
-                        Margin = new Thickness(0, 4, 0, 0) };
-                    open.SetResourceReference(StyleProperty, "SettingsLink");
-                    AutomationProperties.SetAutomationId(open, item.Contribution.Id);
-                    open.Click += (_, _) => _app.ShowPluginSettings(item.Contribution.Id);
-                    row.Children.Add(open);
-                }
-                foreach (var item in contributions[id].Where(c => c.Contribution.Kind is ContributionKind.Command or ContributionKind.Hotkey))
-                {
-                    var command = new Button { Content = RegistrationViews.Title(item), HorizontalAlignment = HorizontalAlignment.Left,
-                        Margin = new Thickness(0, 4, 0, 0) };
-                    command.SetResourceReference(StyleProperty, "SettingsOutlineButton");
-                    AutomationProperties.SetAutomationId(command, item.Contribution.Id);
-                    row.Children.Add(command);
-                    var result = new TextBlock { Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
-                    row.Children.Add(result);
-                    if (_app.PluginGesture(item) is { Length: > 0 } gesture)
-                        result.Text = $"{gesture} · {_app.PluginHotkeyStatus(item.Contribution.Id)}";
-                    if (external is not null && item.Contribution.GestureSetting is { } field)
-                    {
-                        var edit = new TextBox { Text = _app.PluginGesture(item) ?? "", Width = 220, HorizontalAlignment = HorizontalAlignment.Left };
-                        edit.SetResourceReference(StyleProperty, "SettingsField");
-                        AutomationProperties.SetAutomationId(edit, item.Contribution.Id + ".gesture");
-                        var save = new Button { Content = Loc.T("应用快捷键", "Apply hotkey"), HorizontalAlignment = HorizontalAlignment.Left };
-                        save.SetResourceReference(StyleProperty, "SettingsOutlineButton");
-                        AutomationProperties.SetAutomationId(save, item.Contribution.Id + ".applyGesture");
-                        save.Click += (_, _) =>
-                        {
-                            var next = _app.Settings.Copy();
-                            var values = PluginSettings.Read(next, id, null); values[field] = edit.Text.Trim();
-                            PluginSettings.Write(next, id, null, values); _app.UpdateSettings(next);
-                            result.Text = $"{edit.Text.Trim()} · {_app.PluginHotkeyStatus(item.Contribution.Id)}";
-                        };
-                        row.Children.Add(edit); row.Children.Add(save);
-                    }
-                    command.Click += async (_, _) =>
-                    {
-                        var reply = await plugins.ExecuteAsync(item.Contribution.Id, activation: item.Activation);
-                        result.Text = reply.Error ?? "";
-                    };
-                }
             }
             FilterPackages();
         }

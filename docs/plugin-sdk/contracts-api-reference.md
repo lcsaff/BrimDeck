@@ -1,6 +1,1660 @@
-# 公开插件 SDK API 源码快照
+# 插件 API 源码声明快照
 
-SDK 1.2.0，wire protocol 1。固定 SDK 1.1.0 的原生 H1 说明见 [原生呈现](presentation-v2.md)；自定义视图见 [Web V1](custom-views-v1.md)。
+2026-12-03；与 [权限和能力说明](contracts-and-permissions.zh-CN.md) 配套。包含 5 个 PluginContracts、75 个 DesktopContracts 接口的完整源文件（保留继承、默认实现、record 参数与回调），以及可触达的 Core 类型和公开 SDK。这里的进程内契约不等于第三方可调用 RPC。
+
+## src/BrimDeck.PluginContracts/OfficialPlugin.cs
+
+[源文件](../../src/BrimDeck.PluginContracts/OfficialPlugin.cs)
+
+```csharp
+using System.Text.Json.Nodes;
+
+namespace BrimDeck.PluginContracts;
+
+public sealed record PluginDependency(string Id, string MinVersion, string? MaxVersion = null);
+public sealed record PluginManifest(string Id, string Version, string MinHostVersion, string MaxHostVersion,
+    string EntryAssembly, string EntryType, string[] ContributionIds, PluginDependency[] Dependencies)
+{
+    public string? Name { get; init; }
+    public string? NameEn { get; init; }
+    public Dictionary<string, string>? SettingsAliases { get; init; }
+    public string[]? DataPaths { get; init; }
+    public PluginBackupFiles[]? BackupFiles { get; init; }
+    public PluginBackupCollection[]? BackupCollections { get; init; }
+    public Guid[]? CredentialIds { get; init; }
+    public PluginCredentialCollection? CredentialCollection { get; init; }
+}
+
+public sealed record PluginBackupFiles(string ArchiveFolder, string DataFolder, string Field, string Prefix,
+    string[] Groups, string[] Extensions, long MaxFileBytes);
+
+public sealed record PluginBackupCollection(string Entry, string DataFile, string Key);
+
+public interface IPluginBackupCollections
+{
+    JsonArray ExportRows(string entry);
+    // Imports replace existing rows with the same key. A retry of the same rows is idempotent.
+    void ImportRows(string entry, JsonArray rows);
+}
+
+public sealed record PluginCredentialCollection(string Collection, string Key, string? Provider = null, string? ExportWhen = null);
+
+public enum ContributionKind { Page, Compact, Prompt, Settings, Command, Hotkey, Background, Theme, TrayCommand, Indicator }
+public sealed record PluginContribution(string Id, ContributionKind Kind, string Title, string? TitleEn = null, JsonNode? State = null)
+{
+    // For a Hotkey, an optional global key combination in the host's regular settings syntax.
+    public string? Gesture { get; init; }
+    public string? GestureSetting { get; init; }
+}
+public sealed record PluginView(string ContributionId, string WindowId, string? ProfileId, bool Visible);
+public sealed record PluginCommandResult(bool Success, string? Error = null, JsonNode? Value = null);
+
+// One instance per activation. An instance implementing IDisposable releases its own resources
+// after cancellation. Own also tracks resources acquired before activation succeeds.
+public interface IOfficialPlugin
+{
+    void Activate(IPluginContext context);
+}
+
+public interface IPluginContext
+{
+    string PluginId { get; }
+    CancellationToken Lifetime { get; }
+    void Register(PluginContribution contribution);
+    void Own(IDisposable resource);
+    // Work that must finish before activation resources can be disposed.
+    void Track(Task work) { }
+    void Publish(string contributionId, JsonNode? state);
+    // An independent copy from this activation's verified package. Paths are relative to the package root.
+    // Caller owns the read-only lease. It keeps an external helper file stable while another process reads it.
+    FileStream? OpenExternalFile(string relativePath) => null;
+    byte[] ReadResource(string relativePath);
+    // A null profile is the plugin's global scope. Values are JSON snapshots.
+    JsonNode? ReadSettings(string? profileId);
+    void WriteSettings(string? profileId, JsonNode? value);
+}
+
+public interface IPluginViews
+{
+    void VisibilityChanged(PluginView view);
+}
+
+public interface IPluginCommands
+{
+    ValueTask<PluginCommandResult> ExecuteAsync(string contributionId, JsonNode? arguments, CancellationToken cancellation);
+}
+```
+
+## src/BrimDeck.DesktopContracts/AgendaDesktop.cs
+
+[源文件](../../src/BrimDeck.DesktopContracts/AgendaDesktop.cs)
+
+```csharp
+using BrimDeck.Core;
+using BrimDeck.Core.Agenda;
+using BrimDeck.Core.Notices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace BrimDeck.DesktopContracts;
+
+public sealed record AgendaEnvironment(string DataDirectory, Dispatcher Dispatcher, Func<DeckSettings> Settings,
+    Func<bool> CanNotify, Action<NoticeInput> Post, Action<Notice> Delete)
+{
+    public IPanelPresentation? Presentation { get; init; }
+    public Func<string?, IAgendaViewHost>? ViewHost { get; init; }
+}
+
+public interface IAgendaDesktop
+{
+    IAgendaData? Data { get; }
+    IAgendaData Bind(AgendaEnvironment environment);
+    IPlannerPage CreatePage(IAgendaViewHost host);
+    AgendaStripVisual Row(AgendaStripContent content, IReadOnlyList<AgendaStripKind> shown, DateTime now,
+        AgendaStripEventForm eventForm, AgendaStripTodoForm todoForm, int level, double slot, double scale,
+        double dpi, IPanelPalette look, string? rested = null, bool inkFade = false);
+    AgendaStripVisual Column(AgendaStripContent content, IReadOnlyList<AgendaStripKind> shown, DateTime now,
+        double width, double scale, double dpi, IPanelPalette look);
+}
+
+public sealed record AgendaStripVisual(Grid Element, IReadOnlyList<(AgendaStripKind Kind, double Left, double Right)> Kinds, IPanelMarquee? Marquee);
+public interface IAgendaViewHost
+{
+    IPanelPalette Look { get; }
+    IAgendaData AgendaData { get; }
+    DeckSettings PanelSettings { get; }
+    void AgendaKeyboard(TextBox box);
+    void AgendaBeginTyping(Control box);
+    void AgendaEndTyping();
+    void AgendaSettingsEdited();
+    bool AgendaNoticeKept(string id);
+    void AgendaOpenNotice(string id);
+    FrameworkElement AgendaSourceIcon(AgendaSource source, double size);
+}
+
+public interface IPlannerPage
+{
+    FrameworkElement Element { get; }
+    Func<DateTime> Clock { get; set; }
+    void Render(double panelWidth, double width, double height);
+    void Show(bool force = false);
+    void Reveal(AgendaReveal reveal);
+    bool Holds(bool active);
+    bool Escape();
+    void PressedAt(object? source);
+    void Released();
+    void Flush();
+    void Closed();
+}
+
+public interface IAgendaData
+{
+    IAgendaBook Book { get; }
+    AgendaReadState? ReadState { get; }
+    string? KeptAs { get; }
+    bool SaveFailed { get; }
+    string FilePath { get; }
+    bool CanNotify { get; }
+    TimeSpan SnoozeDelay { get; }
+    Func<DateTime> Clock { get; set; }
+    event Action? Changed;
+    event Action<AgendaReveal>? RevealRequested;
+    AgendaReveal? PendingReveal { get; }
+    AgendaReveal? TakeReveal();
+    AgendaReveal? RevealFor(Notice notice, object? from);
+    void Reveal(DateOnly day, AgendaView view, string? itemId = null, object? from = null);
+    bool Snooze(Notice notice, TimeSpan delay, DateTime? at = null);
+    void ApplySettings();
+    void Flush();
+}
+```
+
+## src/BrimDeck.DesktopContracts/AgentDesktop.cs
+
+[源文件](../../src/BrimDeck.DesktopContracts/AgentDesktop.cs)
+
+```csharp
+using BrimDeck.Core.Agents;
+using BrimDeck.Core;
+using BrimDeck.Core.Notices;
+using BrimDeck.Protocol;
+
+namespace BrimDeck.DesktopContracts;
+
+// The optional notifications integration supplies the presentation of an ask. Session tracking,
+// transcript reads and persisted history also work when the notifications package is absent.
+public sealed record AgentEnvironment(string DataDirectory, Func<int> HistoryHours, Func<bool> KeepHistory,
+    Action<NoticeInput> SessionStarted, Action<string> CloseAsk);
+
+public interface IAgentSessions
+{
+    event Action? Changed;
+    IReadOnlyList<AgentSession> All { get; }
+    IReadOnlyList<AgentSession> Active { get; }
+    void Forget(AgentSession session);
+    void Clear();
+}
+
+public interface IAgentDesktop : IAgentSessions, INoticeMessageHandler
+{
+    AgentMomentLook? NoticeLook(Notice notice, DeckSettings settings) => null;
+    void Bind(AgentEnvironment environment);
+    IReadOnlyList<string> MissingHooks(IReadOnlyList<string> seen);
+    void Restore(IEnumerable<AgentSession> sessions);
+    void Answered(string? replaceId);
+    AgentWait? PlanWait(NoticeMessage message, NoticeAppRule? rule, NoticeLevelStyles styles, int staySeconds);
+}
+```
+
+## src/BrimDeck.DesktopContracts/ClipboardSyncDesktop.cs
+
+[源文件](../../src/BrimDeck.DesktopContracts/ClipboardSyncDesktop.cs)
+
+```csharp
+using BrimDeck.Core;
+using BrimDeck.Core.ClipboardSync;
+using System.Windows;
+using System.Windows.Threading;
+
+namespace BrimDeck.DesktopContracts;
+
+public enum SyncLevel { Idle, Active, Attention }
+
+public sealed record DialogColors(bool Dark, string Primary, string Secondary, string Tertiary, string Accent,
+    string Surface, string Inset, string Positive, string Negative);
+
+public interface IDesktopDialogServices
+{
+    DialogColors ApplyAppearance(Window window, SettingsTheme theme);
+}
+
+public sealed record ClipboardSyncEnvironment(string Directory, Dispatcher Dispatcher,
+    Func<DeckSettings> Settings, IShelfWorkspace Shelf, Func<uint> ClipboardSequence, IDesktopDialogServices? Dialogs = null);
+
+public interface IClipboardSyncDesktop
+{
+    IClipboardSyncSessions? Sessions { get; }
+    IClipboardSyncSessions Bind(ClipboardSyncEnvironment environment);
+}
+
+public interface IClipboardSyncSessions
+{
+    string Folder { get; }
+    LanClipboardPeer? LanPeer { get; }
+    bool Connected(bool doubao);
+    void SetLanPeer(LanClipboardPeer? peer);
+    void Apply();
+}
+```
+
+## src/BrimDeck.DesktopContracts/DesktopIcons.cs
+
+[源文件](../../src/BrimDeck.DesktopContracts/DesktopIcons.cs)
+
+```csharp
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace BrimDeck.DesktopContracts;
+
+// Optional package-owned image references. GetIcon never waits for shell or disk
+// work; IconLoaded is raised on the desktop dispatcher after a lookup settles.
+public interface IDesktopIconSource
+{
+    bool Handles(string reference);
+    BitmapSource? GetIcon(string reference, out Color? accent);
+    event Action<string>? IconLoaded;
+}
+```
+
+## src/BrimDeck.DesktopContracts/DesktopPlatform.cs
+
+[源文件](../../src/BrimDeck.DesktopContracts/DesktopPlatform.cs)
+
+```csharp
+using System.Windows.Threading;
+using BrimDeck.Core;
+using BrimDeck.Core.Notices;
+using BrimDeck.Protocol;
+
+namespace BrimDeck.DesktopContracts;
+
+public enum DesktopChange { Settings, Displays, Packages, Resume }
+
+public interface IPluginImportNotes
+{
+    IEnumerable<ImportNote> AfterImport(BackupPackage package, DeckSettings settings);
+}
+
+public interface ICompactVisibility
+{
+    bool IsVisible(string contributionId, DeckSettings settings, CompactStyle style);
+}
+
+public interface IDesktopSettingsValidator
+{
+    void Validate(DeckSettings settings);
+}
+
+public interface IDesktopBinding
+{
+    void Attach(IDesktopPlatform desktop);
+    void Changed(DesktopChange change) { }
+}
+
+// A fresh facade is supplied for each successful activation. Cross-package lookups always
+// resolve the currently active instance, including after an optional provider is reinstalled.
+public interface IDesktopPlatform
+{
+    Dispatcher Dispatcher { get; }
+    string DataDirectory { get; }
+    bool Exiting { get; }
+    bool Offline { get; }
+    bool Resuming { get; }
+    DeckSettings Settings { get; }
+    IEnumerable<DeckSettings> VisibleSettings { get; }
+    DeckSettings Profile(string? profile);
+    void Save();
+    IProviderSecrets Credentials { get; }
+    T? Provider<T>() where T : class;
+    IReadOnlyList<T> Providers<T>() where T : class => Provider<T>() is { } provider ? [provider] : [];
+    void Present(DesktopPrompt prompt);
+    void Withdraw(string? key);
+    bool Open(string url);
+    void Log(Exception error);
+    IDisposable RegisterPipe(PipeRoutes routes, Func<NoticeMessage, CancellationToken, Task<NoticePipeReply>> handle);
+    IDisposable RegisterPipe(IReadOnlyList<string> types, Func<NoticeMessage, CancellationToken, Task<NoticePipeReply>> handle)
+        => RegisterPipe(new PipeRoutes(types), handle);
+    (string Name, string Path) IdentifyProcess(int pid);
+    IPasteTarget OpenPasteTarget();
+    IDesktopDialogServices Dialogs { get; }
+    IPanelControls Controls(string? profile);
+    IPanelPalette Palette(string? profile);
+    IPanelPresentation Presentation { get; }
+    void OpenSettings(string route, string? control);
+    void SaveProfile(string? profile, DeckSettings settings);
+    void ApplyProfile(string? profile, DeckSettings settings) => SaveProfile(profile, settings);
+    void ReloadPanelAppearance() { }
+    void Reveal<T>(string? itemId = null) where T : class;
+    void CollapsePanel(string? profileId) { }
+    void ConfigureTextInput(System.Windows.Controls.TextBox box) { }
+    void BeginTextInput(System.Windows.Controls.Control box) => box.Focus();
+    void EndTextInput(System.Windows.FrameworkElement anchor) { }
+    System.Windows.FrameworkElement IconPlate(string name, string? iconRef, double size, System.Windows.Media.Color color);
+}
+```
+
+## src/BrimDeck.DesktopContracts/DesktopPrompt.cs
+
+[源文件](../../src/BrimDeck.DesktopContracts/DesktopPrompt.cs)
+
+```csharp
+using BrimDeck.Core;
+using System.Windows;
+
+namespace BrimDeck.DesktopContracts;
+
+public sealed record DesktopPromptAction(string Label, Func<Task> Invoke);
+public sealed record DesktopPrompt(string Key, string Title, string Body)
+{
+    public int Priority { get; init; }
+    public TimeSpan? Duration { get; init; } = TimeSpan.FromSeconds(5);
+    public IReadOnlyList<DesktopPromptAction> Actions { get; init; } = [];
+    public Func<DeckSettings, bool>? VisibleOn { get; init; }
+    public Action? Dismiss { get; init; }
+    public Func<IDesktopPromptSurface, CancellationToken, IDesktopPromptVisual>? Presentation { get; init; }
+}
+
+// Shape coordinates are unscaled by DPI and local to the monitor in the edge frame.
+// MonitorPixels is the actual monitor rectangle, including its desktop origin.
+public sealed record DesktopPromptGeometry(EdgeFrame Frame, CollapsedShape Shape, Rect MonitorPixels, double Dpi,
+    double Scale, bool Expanded, bool Suppressed, bool Preview)
+{
+    public string? ProfileId { get; init; }
+}
+
+public interface IDesktopPromptSurface
+{
+    Window Owner { get; }
+    DeckSettings Settings { get; }
+    DesktopPromptGeometry Geometry { get; }
+    Rect? CompactBounds(string contributionId);
+    void FadeCompact(Action done);
+    void SetCovered(bool covered, bool reveal = false);
+    void SetLeaseHeld(bool held);
+    void ExtendLease(TimeSpan minimumRemaining);
+    void OpenPage(string contributionId, string? itemId, bool keyboard);
+    event Action? GeometryChanged;
+    event Action? Closed;
+}
+
+public interface IDesktopPromptVisual : IDisposable
+{
+    void Show();
+    void Withdraw(bool immediate);
+}
+
+// Optional destination for basic prompts published by a contribution.
+public interface IDesktopPromptReceiver
+{
+    void ReceivePrompt(string source, DesktopPrompt prompt);
+}
+
+// Optional state for a contributed command. The tray evaluates its label whenever its menu opens.
+public interface IDesktopCommandState
+{
+    bool CanExecute(string id);
+    string? Label(string id);
+}
+```
+
+## src/BrimDeck.DesktopContracts/DesktopView.cs
+
+[源文件](../../src/BrimDeck.DesktopContracts/DesktopView.cs)
+
+```csharp
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using BrimDeck.Core;
+
+namespace BrimDeck.DesktopContracts;
+
+// The in-process WPF adapter for bundled views. The public plugin lifecycle and its
+// descriptors live in PluginContracts and are independent of this adapter.
+public interface IDesktopViewFactory
+{
+    FrameworkElement? CreateView(string contributionId, DesktopViewRequest request);
+}
+
+// Additional views in the common toolbar remain owned by their contribution.
+// The host creates them through the ordinary view factory using "toolbar." + slot.
+public interface IDesktopToolbarContent
+{
+    bool HasToolbarContent(string contributionId, string slot);
+}
+
+// A contribution may temporarily reserve the clock's space for its own toolbar controls.
+public interface IDesktopToolbarState
+{
+    bool HideClock { get; }
+}
+
+// A view can hold its containing panel during editing and consume Escape before
+// the common shell closes. Its editing lifecycle remains inside the plugin.
+public interface IDesktopPageInteraction
+{
+    bool ManagesKeyboard => false;
+    void Opened(bool fromCompact) { }
+    bool Holds(bool active);
+    bool Escape();
+    void PressedAt(object? source);
+    void Released();
+    void Flush();
+    void Closed();
+}
+
+// Package-owned decoration spans the entire island, behind the toolbar and content.
+// The host supplies the common shape clip and the content layer's transition opacity.
+public interface IDesktopSurfaceBackdrop
+{
+    FrameworkElement SurfaceBackdrop { get; }
+}
+
+// Native wheel packets reach the active package view, including through the taskbar mirror.
+// A vertical packet can cancel an in-progress sideways gesture without consuming the scroll.
+public interface IDesktopNativeWheel
+{
+    bool Wheel(int delta, bool horizontal);
+}
+
+// Layout is supplied in unscaled DIPs, including the whole page's toolbar row.
+// A plugin can preserve its own original size tiers while the shell is resized.
+public interface IDesktopPageLayout
+{
+    void ArrangePage(double width, double height, double bodyTop);
+}
+
+// Opaque, package-owned UI state can survive a view rebuild within one activation and profile.
+public interface IDesktopViewState
+{
+    object? CaptureViewState();
+    void RestoreViewState(object? state);
+}
+
+// A page owns its dimensions, header metrics and navigation mark. All dimensions are
+// unscaled DIPs for the whole page, including its header; profile layout overrides are
+// already applied by DescribePage. The host only fits the monitor and applies PanelScale.
+public interface IDesktopPagePresentation
+{
+    DesktopPagePresentation? DescribePage(string contributionId, DeckSettings settings);
+}
+
+public sealed record DesktopPagePresentation
+{
+    public DesktopPagePresentation(double Width, double Height, double MinWidth, double MaxWidth,
+        double MinHeight, double MaxHeight, double HeaderHeight, double ContentSide)
+    {
+        this.Width = Width; this.Height = Height;
+        this.MinWidth = MinWidth; this.MaxWidth = MaxWidth; this.MinHeight = MinHeight; this.MaxHeight = MaxHeight;
+        this.HeaderHeight = HeaderHeight; this.ContentSide = ContentSide;
+        HeaderRow = HeaderHeight; HeaderSide = ContentSide;
+    }
+    public double Width { get; init; }
+    public double Height { get; init; }
+    public double MinWidth { get; init; }
+    public double MaxWidth { get; init; }
+    public double MinHeight { get; init; }
+    public double MaxHeight { get; init; }
+    public double HeaderHeight { get; init; }
+    public double ContentSide { get; init; }
+    // Body row and inset survive the host's shared first-page toolbar controls.
+    public double HeaderRow { get; init; }
+    public double HeaderSide { get; init; }
+    public string? SettingsVisibilityLabel { get; init; }
+    public bool HeaderFollowsSharedSwitch { get; init; }
+    public bool SuppressNavigationToolTips { get; init; }
+    public double HeaderSwitchGap { get; init; }
+    public string? IconPath { get; init; }
+    public string? IconText { get; init; }
+    public string? IconFontFamily { get; init; }
+    public double IconSize { get; init; } = 16;
+    public double IconViewport { get; init; } = 24;
+    public double IconStrokeThickness { get; init; } = 1.65;
+    public bool IconRoundCaps { get; init; } = true;
+}
+
+public sealed record DesktopSettingsPlacement(string Page, string Group, int Order = 0);
+
+public interface IDesktopSettingsPlacement
+{
+    IReadOnlyList<DesktopSettingsPlacement> SettingsPlacements(string contributionId);
+}
+
+// An optional subdivision of an existing settings contribution. The host routes by Id or an old alias
+// and passes Group to CreateView. The empty group still requests the contribution's complete form.
+public sealed record DesktopSettingsPage(string Id, string Title, string TitleEn, string Group,
+    string[] LegacyAliases, bool ShowInNavigation = true)
+{
+    public string? ContentTitle { get; init; }
+    public string? ContentTitleEn { get; init; }
+}
+
+public interface IDesktopSettingsPages
+{
+    IReadOnlyList<DesktopSettingsPage> SettingsPages(string contributionId);
+}
+
+// Optional metadata. RouteId names a registered settings page or placement. ControlId
+// is the editor's automation ID or a target understood by IDesktopSettingsNavigation.
+public sealed record DesktopSettingsSearchItem(string RouteId, string Title, string TitleEn,
+    string? ControlId = null, string Keywords = "");
+
+public interface IDesktopSettingsSearch
+{
+    IReadOnlyList<DesktopSettingsSearchItem> SettingsSearchItems(string contributionId);
+}
+
+// A settings provider owns the fields restored by a page reset, including mixed core placements.
+// The host owns confirmation and passes the profile currently edited by the settings window.
+public interface IDesktopSettingsReset
+{
+    bool CanResetSettings(string contributionId, string group);
+    string? ResetWarning(string contributionId,string group) => null;
+    void ResetSettings(string contributionId, string group, string? profileId, PanelPalette currentPalette);
+}
+
+// A compact widget can provide its own per-shape toggles in settings and supply
+// their effective values through ICompactVisibility.
+public interface IDesktopCompactSettings
+{
+    bool OwnsVisibility(string contributionId) => false;
+    string? Help(string contributionId) => null;
+}
+
+public interface IDesktopIndicatorVisibility
+{
+    bool IsIndicatorVisible(string contributionId, DeckSettings settings);
+}
+
+public sealed record DesktopViewRequest(
+    JsonObject Options,
+    double Scale,
+    PanelPalette Palette,
+    bool HighContrast,
+    Color? CoverColor,
+    Func<Color, double, Color> Readable,
+    FontFamily PanelFont,
+    Func<string, FontFamily> BundledFont,
+    DateTime? PreviewTime = null)
+{
+    public string? ProfileId { get; init; }
+    public string Group { get; init; } = "";
+    public IDesktopSettingsControls? Controls { get; init; }
+    public FrameworkElement? RelatedView { get; init; }
+    public Func<FrameworkElement, Window, bool?>? ShowDialog { get; init; }
+    public Func<FrameworkElement,bool>? PageInputEnabled { get; init; }
+    public Func<FrameworkElement,bool>? KeyboardHeld { get; init; }
+    public Func<FrameworkElement,bool>? PointerInsidePanel { get; init; }
+    public Action<FrameworkElement>? FocusNavigation { get; init; }
+    public Action<Control>? BeginTextInput { get; init; }
+    public Action<FrameworkElement>? EndTextInput { get; init; }
+    public Func<FrameworkElement, Rect?>? CollapsedScreenBounds { get; init; }
+    public Action<FrameworkElement>? InteractionChanged { get; init; }
+    public Action<FrameworkElement>? ClosePanel { get; init; }
+    public Action<FrameworkElement>? RefreshToolbar { get; init; }
+    public Action<Button, ContextMenu, Action?>? ShowToolbarMenu { get; init; }
+}
+
+// Standard controls and theme resources from the containing settings window. The plugin
+// supplies the fields, the choices and the change callbacks for its form.
+public interface IDesktopSettingsControls
+{
+    FrameworkElement Number(string title,double value,double min,double max,double step,string unit,Action<double> change,string? help=null)
+    {
+        var field=new TextBox {Text=value.ToString(System.Globalization.CultureInfo.InvariantCulture),Width=110,ToolTip=help};
+        field.LostKeyboardFocus+=(_,_)=> {if(double.TryParse(field.Text,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out var next)&&double.IsFinite(next))change(Math.Clamp(next,min,max));};return field;
+    }
+    FrameworkElement StepsRow(string title,double value,double[] steps,string unit,Action<double> change)
+        => SliderRow(title,value,steps.Min(),steps.Max(),1,unit,change);
+    FontFamily Font(UiFontRole role) => new(UiFonts.DefaultChain(role));
+    void Status(string message,bool error=false) { }
+    void FieldFocus(Border frame,UIElement input,Func<Brush> rest) { }
+    void AfterPopupClose(Action action) => action();
+    void FitPopup(FrameworkElement anchor,Popup popup,FrameworkElement surface,double limit=double.PositiveInfinity) { }
+    void TogglePopup(ButtonBase button,Popup popup)
+    { AttachPopup(popup);button.Click+=(_,_)=>popup.IsOpen=!popup.IsOpen; }
+    FrameworkElement Placement(string routeId, string group) => new StackPanel();
+    bool IsDark => true;
+    Brush Brush(string resourceKey) => System.Windows.Media.Brushes.Gray;
+    FrameworkElement SliderRow(string title, double value, double min, double max, double step, string unit, Action<double> change)
+    {
+        var slider = new Slider { Value = value, Minimum = min, Maximum = max, TickFrequency = step, Width = 200 };
+        slider.ValueChanged += (_, _) => change(slider.Value); return Row(title, slider);
+    }
+    void ShowDialog(Window dialog) => throw new NotSupportedException("The desktop host must supply an owner-scoped dialog presenter.");
+    void PreviewOptions(string contributionId, JsonObject? patch) { }
+    bool Confirm(string title, string message, string action, bool danger = true)
+        => MessageBox.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+    void SwapOptions(Grid host, FrameworkElement incoming, int direction)
+    { host.Children.Clear(); host.Children.Add(incoming); }
+    Border SegmentBorder(FrameworkElement content) => new() { Child = content };
+    Style Style(string key);
+    FrameworkElement Label(string text);
+    FrameworkElement Section(string title) => Label(title);
+    FrameworkElement Section(string title, string? help) => Section(title);
+    FrameworkElement Section(string title, FrameworkElement? action, string? help)
+    {
+        var heading = Section(title, help);
+        if (action is null) return heading;
+        var row = new Grid { Height = 20, Margin = new Thickness(0, 0, 0, 6) };
+        heading.Margin = new Thickness(0); row.Children.Add(heading);
+        action.HorizontalAlignment = HorizontalAlignment.Right; row.Children.Add(action); return row;
+    }
+    FrameworkElement Heading(string title, string help, double fontSize = 11)
+        => new TextBlock { Text=title,FontSize=fontSize,ToolTip=help };
+    FrameworkElement HelpIcon(string title, string help, double size = 14)
+        => new TextBlock { Text = "ⓘ", FontSize = size, ToolTip = help };
+    void AttachPopup(Popup popup) { }
+    FrameworkElement SmallHelp(string title,string help)=>HelpIcon(title,help,12);
+    FrameworkElement HelpMark(string title,string help,double size=14) => new TextBlock {Text="ⓘ",FontSize=size,ToolTip=help};
+    FrameworkElement Group(params FrameworkElement[] rows)
+    {
+        var panel = new StackPanel();
+        foreach (var row in rows) panel.Children.Add(row);
+        return panel;
+    }
+    void AttachReorder(Border handle, string name, Func<Panel?> rows, double rowHeight, Action<Panel> reordered, Action? starting = null) { }
+    Brush Divider { get; }
+    FrameworkElement Row(string title, FrameworkElement content);
+    FrameworkElement Row(string title, FrameworkElement content, string help) => Row(title, content);
+    FrameworkElement Row(string title, FrameworkElement content, FrameworkElement note, string? help = null)
+    {
+        var row = help is null ? Row(title, content) : Row(title, content, help);
+        return new StackPanel { Children = { row, note } };
+    }
+    FrameworkElement Toggle(string title, bool value, Action<bool> change);
+    FrameworkElement Toggle(string title, bool value, Action<bool> change, string help) => Toggle(title, value, change);
+    FrameworkElement Choice<T>(string title, T value, (T Value, string Label)[] choices, Action<T> change, string group) where T : notnull;
+    FrameworkElement Segments<T>(string title, T value, (T Value, string Label)[] choices, Action<T> change, string group, double width = 292, string? help = null)
+        where T : notnull => Choice(title, value, choices, change, group);
+    void StylePopup(ComboBox combo);
+    FrameworkElement ColorGlyph(Color color, bool edit);
+    FrameworkElement? ThemePreview(PanelPalette palette) => null;
+    void AttachColorPicker(ButtonBase target, Func<string> current, string fallback, Action<string> apply);
+}
+
+// Package-owned compact metrics. A fixed widget keeps its preferred width; a sequence
+// supplies the widths of its indivisible items and their internal gap. These values
+// already include the compact height scale, independently of the expanded panel scale.
+public sealed record DesktopCompactMetrics(double PreferredWidth, double MinimumWidth, double Height,
+    IReadOnlyList<double>? ItemWidths = null, double ItemGap = 0, bool FlexibleText = false,
+    double ColumnPreferredWidth = 0, bool PrimaryItems = false, bool NaturalLeadingGap = false, bool CenteredInk = false);
+
+public interface IDesktopCompactView
+{
+    bool ReflowsCompactRow => false;
+    // Lower priorities give up optional width first; the page package chooses its order.
+    int CompactRowFitPriority => 1;
+    // Return the chosen natural width when known; NaN requests the generic measure fallback.
+    double FitCompactRow(double width) => double.NaN;
+    void ArrangeCompactRow(double width) { }
+    DesktopCompactMetrics CompactMetrics { get; }
+    event EventHandler? CompactMetricsChanged { add { } remove { } }
+    // The package keeps its original root mounted so Loaded/Unloaded acquisition remains
+    // intact. The host supplies only the generic overflow viewport used for each line.
+    void ArrangeCompactColumn(double width, Func<FrameworkElement, DesktopCompactMetrics, FrameworkElement> viewport) { }
+}
+
+// A package may keep an independent fixed item at the beginning of the compact
+// composition while its main view follows the user's region order. The main
+// business root stays mounted and retains ownership of data acquisition.
+public interface IDesktopCompactLeadingView
+{
+    FrameworkElement? LeadingCompactView { get; }
+    DesktopCompactMetrics LeadingCompactMetrics { get; }
+}
+
+// A settings view can resolve a normal deep-link target into its own dialog or subview.
+public interface IDesktopSettingsNavigation
+{
+    bool NavigateSettingsControl(string controlName);
+}
+
+// The active page may own a second press on its navigation button and its changing mark.
+// Return a fresh visual per call so direct and overflow navigation never share a parent.
+public interface IDesktopPageNavigation
+{
+    FrameworkElement NavigationIcon { get; }
+    string NavigationName { get; }
+    bool PressNavigation();
+}
+
+// A package identifies which of its registered pages accepts an incoming native data object.
+public interface IDesktopDropContribution
+{
+    bool AcceptsExternalFiles(string contributionId, DeckSettings settings) => false;
+    bool AcceptsDrop(string contributionId, IDataObject data, DeckSettings settings);
+}
+
+// The shell selects the accepting page; its drop state and category routing stay in the package.
+public interface IDesktopPageDrop
+{
+    void EnterDrop(bool opened);
+    void LeaveDrop();
+    void CompleteDrop(IDataObject data, DependencyObject? source);
+}
+
+// Settings sections may span independently owned packages (for example optional companion pages).
+public sealed record DesktopSettingsNavigationSection(string Id,string Title,string TitleEn);
+public interface IDesktopSettingsNavigationSection
+{
+    DesktopSettingsNavigationSection? SettingsNavigationSection(string contributionId);
+}
+```
+
+## src/BrimDeck.DesktopContracts/MailDesktop.cs
+
+[源文件](../../src/BrimDeck.DesktopContracts/MailDesktop.cs)
+
+```csharp
+using BrimDeck.Core.Mail;
+using BrimDeck.Core.Notices;
+using System.Windows.Threading;
+
+namespace BrimDeck.DesktopContracts;
+
+public sealed record MailEnvironment(Dispatcher Dispatcher, Func<IReadOnlyList<MailAccount>> Accounts,
+    Func<bool> CanNotify, Action<NoticeInput> Post, Func<Guid, string> ReadSecret,
+    Action<Guid, string> WriteSecret, Action<Exception> Log)
+{
+    public Func<string, bool>? OpenUrl { get; init; }
+    public Action<MailAccount>? ForgetAccount { get; init; }
+}
+
+public interface IMailDesktop
+{
+    IMailConnections? Connections { get; }
+    IMailConnections Bind(MailEnvironment environment);
+    byte[]? ReadIcon(string name);
+}
+
+public interface IMailConnections
+{
+    event Action? Changed;
+    bool CanNotify { get; }
+    MailStatus? Status(Guid id);
+    void ApplySettings();
+    void Retry(Guid id);
+    Task<MicrosoftTokens?> SignInMicrosoftAsync(string? address, Func<string, bool> open, CancellationToken stop);
+}
+```
+
+## src/BrimDeck.DesktopContracts/MusicDesktop.cs
+
+[源文件](../../src/BrimDeck.DesktopContracts/MusicDesktop.cs)
+
+```csharp
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using BrimDeck.Core;
+using Windows.Media.Control;
+using Session = Windows.Media.Control.GlobalSystemMediaTransportControlsSession;
+
+namespace BrimDeck.DesktopContracts;
+
+public sealed record MusicEnvironment(Dispatcher Dispatcher, string DataDirectory, Func<DeckSettings> Settings);
+public sealed record SystemMusicTrack(Session Session, MediaTrack Track, BitmapSource? Cover);
+
+public interface IMusicDesktop
+{
+    void Bind(MusicEnvironment environment);
+    event Action? Changed;
+    IReadOnlyList<SystemMusicTrack> Sessions { get; }
+    Session? Preferred { get; }
+    string? Error { get; }
+    bool Monitoring { get; }
+    bool Capturing { get; }
+    Task AudioReleased { get; }
+    void SetAudio(MediaAppOwner? owner, bool player, bool system, bool standIn);
+    TimeSpan MeterLinger { set; }
+    float Peak { get; }
+    bool Levels(Span<double> levels, EqualizerMode mode);
+    Task GestureAsync(MusicGestureAction action);
+    Task<bool> SendAsync(Session session, MediaCommand command);
+    Task<bool> SeekAsync(Session session, MediaTrack track, double fraction);
+    Task<bool> ModeAsync(Session session, MediaTrack current, MusicPlaybackMode mode);
+}
+```
+
+## src/BrimDeck.DesktopContracts/NoticePipe.cs
+
+[源文件](../../src/BrimDeck.DesktopContracts/NoticePipe.cs)
+
+```csharp
+using BrimDeck.Protocol;
+
+namespace BrimDeck.DesktopContracts;
+
+// The pipe sends Reply immediately. When Waiting is true it sends Result as a second frame.
+// Abandoned releases a wait when the client disconnects or its registration is withdrawn.
+public sealed record NoticePipeReply(NoticeMessage Reply, Task<NoticeMessage>? Result = null, Action? Abandoned = null);
+
+// A dependency keeps both registrations alive for a request and its optional result frame.
+public sealed record PipeDependency(string MessageType, string UnavailableReason);
+
+public sealed record PipeRoutes(IReadOnlyList<string> MessageTypes)
+{
+    public Func<NoticeMessage, string?>? Validate { get; init; }
+    public Func<NoticeMessage, PipeDependency?>? Dependency { get; init; }
+    public IReadOnlyDictionary<string, string>? UnavailablePeers { get; init; }
+}
+
+public interface INoticeMessageHandler
+{
+    PipeRoutes Routes { get; }
+    Task<NoticePipeReply> HandleAsync(NoticeMessage message, CancellationToken cancellation);
+}
+```
+
+## src/BrimDeck.DesktopContracts/NoticesDesktop.cs
+
+[源文件](../../src/BrimDeck.DesktopContracts/NoticesDesktop.cs)
+
+```csharp
+using System.Windows.Threading;
+using BrimDeck.Core;
+using BrimDeck.Core.Agents;
+using BrimDeck.Core.Notices;
+using BrimDeck.Protocol;
+using Windows.UI.Notifications.Management;
+
+namespace BrimDeck.DesktopContracts;
+
+public enum NoticeSourceState
+{
+    Off,
+    // Windows has not been asked yet; the user grants access from the settings.
+    NeedsAccess,
+    // Access is denied (or was revoked) in Windows' privacy settings.
+    Denied,
+    // Receiving the notification named by each log entry, with periodic full-list reconciliation.
+    EventLog,
+    // Receiving by reading the notification list on a timer (the log cannot be used).
+    Polling,
+    Failed
+}
+
+public readonly record struct NoticeReplay(uint? Id, ToastLaunch? Kept);
+public sealed record NoticesEnvironment(Func<DeckSettings> Settings, Dispatcher Dispatcher, string DataDirectory,
+    Action<NoticeInput> Present, Action<Exception> Log,
+    Func<uint, string?, IReadOnlyList<string?[]>?>? ReadWindowsToast, Func<string, byte[]?>? ReadLocalIcon)
+{
+    public Func<IAgentDesktop?>? Agent { get; init; }
+    public Func<string, bool>? OpenAsShell { get; init; }
+    // Uses the same instance key as Present. A null key withdraws any current presentation.
+    public Action<string?>? Withdraw { get; init; }
+}
+
+public interface IWindowsNoticeSource : IDisposable
+{
+    const string OwnAppId = "BrimDeck.Desktop";
+    NoticeSourceState State { get; }
+    string Detail { get; }
+    event Action<NoticeInput>? Received;
+    event Action<NoticeInput>? Missed;
+    event Action<string>? Removed;
+    event Action? StateChanged;
+    event Action<int>? Synced;
+    void Start();
+    void Stop();
+    void SetQuiet(bool quiet);
+    void Interacted();
+    int Refresh(bool baseline = false);
+    Task<bool> RemoveAsync(string instanceKey);
+    Task<byte[]?> LogoAsync(string appId);
+    Task<bool> LaunchAsync(string appId, NoticeReplay? replay = null);
+    Task<UserNotificationListenerAccessStatus> RequestAccessAsync();
+    Task<IReadOnlyList<NoticeInput>?> ReadCenterAsync(CancellationToken token = default);
+}
+public enum WslAgentState { Off, NotRunning, NotPackaged, Installing, Starting, Server, Monitor, MonitorDenied, NoBus, Failed, Idle, Unsupported }
+
+public interface IWslNoticeSource : IDisposable
+{
+    IReadOnlyDictionary<string, (WslAgentState State, string Detail, bool Conflict)> States { get; }
+    event Action<string, NoticeMessage>? Received;
+    event Action? StateChanged;
+    void Apply(IReadOnlyCollection<string> distributions);
+    void Send(string distribution, NoticeMessage message);
+}
+
+public interface INoticeQuiet
+{
+    bool Locked { get; }
+    bool FocusSupported { get; }
+    bool FocusActive { get; }
+    bool PresentationOrQuietTime();
+    void Recheck();
+    event Action? Changed;
+}
+
+public interface INoticesDesktop
+{
+    INoticeSounds? Sounds { get; }
+    void Bind(NoticesEnvironment environment);
+    IWindowsNoticeSource WindowsSource { get; }
+    IWslNoticeSource Wsl { get; }
+    bool CanAnswer(Notice notice, bool voice = false);
+    Task<bool> AnswerAsync(Notice notice, BrimDeck.Native.CallAnswer answer);
+    INoticeInbox Hub { get; }
+    bool Enabled { get; }
+    bool Paused { get; }
+    void Pause(TimeSpan? duration);
+    IReadOnlyList<DesktopPromptAction> PresentationActions(string instanceKey);
+    bool DismissPresentation(string instanceKey);
+    void Delete(Notice notice);
+    void CloseAsk(string key);
+    INoticeArchive Archive { get; }
+    NoticeOutcome Post(NoticeInput input);
+}
+
+// Optional package-to-package settings data and previews; the desktop host does not
+// interpret notification rules, agent styles or mailbox sources.
+public interface IDesktopNoticeSettingsData
+{
+    event Action? Changed;
+    DateTimeOffset? LastSeen(string appKey);
+    void SendAgentSample(AgentStyle style, AgentMoment moment, string? harnessId, string? displayName, string? iconRef);
+    System.Windows.FrameworkElement? SoundChoice(DesktopViewRequest request, NoticeLevel level, NoticeStyle style,
+        Action<Action<NoticeStyle>> edit, string label, double width) => null;
+}
+
+public interface IDesktopCompactAttention
+{
+    bool IncludesAgents(DeckSettings settings, CompactStyle style);
+}
+
+public enum DesktopNoticeMarkSlot { Island, Compact, Page }
+
+/// <summary>Optionally supplies the visual for a notification issued by this package.</summary>
+public interface IDesktopNoticeMarkSource
+{
+    System.Windows.FrameworkElement? CreateNoticeMark(Notice notice, DeckSettings settings, IPanelControls controls,
+        double size, DesktopNoticeMarkSlot slot);
+}
+
+public sealed record DesktopNoticeMoment(DateTime Start, DateTime? End, bool AllDay, bool InTitle,
+    int Index, int Length, string Text, string Label, string Brief, string Detail)
+{
+    public bool FromReminder { get; init; }
+}
+
+public sealed record DesktopNoticePageAddonRequest(DesktopViewRequest View, IPanelControls Controls,
+    Func<Notice, IReadOnlyList<DesktopNoticeMoment>> FindMoments, Action Changed,
+    Action<System.Windows.Controls.TextBox> FocusEditor, Action EndEditing)
+{
+    public Func<Notice, bool> HasCode { get; init; } = notice => !string.IsNullOrEmpty(notice.Code);
+    public Action<string> Dismiss { get; init; } = _ => { };
+}
+
+public interface IDesktopNoticePageAddons
+{
+    IDesktopNoticePageAddon? CreateNoticePageAddon(DesktopNoticePageAddonRequest request);
+}
+
+public sealed record DesktopNoticePageRowMark(string Text, string Color, string? Then = null);
+
+public interface IDesktopNoticePageAddon
+{
+    bool OwnsNotice(Notice notice) => false;
+    void FocusChanged(Notice? focus) { }
+    bool EditorOpen => false;
+    System.Windows.FrameworkElement? Strip(Notice notice) => null;
+    System.Windows.FrameworkElement? Editor(Notice notice, double panelHeight) => null;
+    IReadOnlyList<System.Windows.FrameworkElement> Actions(Notice notice) => [];
+    DesktopNoticePageRowMark? RowMark(Notice notice) => null;
+    bool Holds(bool active) => false;
+    bool Escape() => false;
+    void PressedAt(object? source) { }
+    void Closed() { }
+}
+
+public interface INoticeSounds
+{
+    bool Looping { get; }
+    void Loop(string? sound);
+    void Once(string sound);
+    Task<bool> PlayableAsync(string path);
+}
+
+public interface INoticeArchive
+{
+    NoticeHistoryState HistoryState { get; }
+    string? FolderError { get; }
+    bool CanRestrictFolder { get; }
+    string IconFolder { get; }
+    Func<IReadOnlyList<AgentSession>>? AgentHistory { get; set; }
+    Func<string?, string?>? AgentIcon { get; set; }
+    List<AgentSession>? LoadedAgents { get; }
+    event Action? Changed;
+    event Action<List<AgentSession>>? AgentsLoaded;
+    void Apply();
+    void RetryHistory();
+    void ResetHistory();
+    Task CloseHistoryFolderAsync();
+    void AgentsChanged();
+    void Flush();
+}
+
+public static class DesktopNoticeDelivery
+{
+    public static void Post(this IDesktopPlatform desktop, NoticeInput input)
+    {
+        if (desktop.Exiting) return;
+        if (desktop.Provider<INoticesDesktop>() is { } notices) notices.Post(input);
+        else desktop.Present(new(input.InstanceKey, input.Title, input.Body)
+        {
+            Duration = input.Awaited || input.Call ? null : input.Timeout is { } time && time > TimeSpan.Zero ? time : TimeSpan.FromSeconds(5)
+        });
+    }
+}
+```
+
+## src/BrimDeck.DesktopContracts/PanelControls.cs
+
+[源文件](../../src/BrimDeck.DesktopContracts/PanelControls.cs)
+
+```csharp
+using BrimDeck.Core;
+using BrimDeck.Core.Notices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace BrimDeck.DesktopContracts;
+
+public interface IPanelControls
+{
+    PanelPalette Current { get; }
+    FontFamily PanelFont { get; }
+    bool HighContrast { get; }
+    int Generation { get; }
+    string Hex(string key);
+    string Readable(string color, double contrast = PanelThemes.GraphicContrast);
+    double Corner(double radius);
+    string Primary => Hex("textPrimary");
+    string Secondary => Hex("textSecondary");
+    string Tertiary => Hex("textTertiary");
+    string Fill => Hex("fill");
+    string FillSelected => Hex("fillSelected");
+    string Hairline => Hex("hairline");
+    string Accent => Hex("accent");
+    string Track => Hex("track");
+    bool Animations { get; }
+    void ShowMenu(Button anchor, ContextMenu menu);
+    void ShowContextMenu(FrameworkElement anchor, ContextMenu menu, bool atPointer = true)
+    {
+        PrepareMenu(menu); menu.PlacementTarget = anchor;
+        menu.Placement = atPointer ? System.Windows.Controls.Primitives.PlacementMode.MousePoint : System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+    void CloseMenu();
+    Style? MenuStyle(string name);
+    void PrepareMenu(ContextMenu menu);
+    Brush Brush(string color);
+    TextBlock Line(string text, double size, string color, FontWeight? weight = null);
+    TextBlock Words(string text, double size, double line, string color, FontWeight? weight = null, bool wrap = false);
+    double Width(string text, double size, FontWeight? weight = null);
+    string Mix(string under, string over, double share);
+    string Tint(string color, double opacity);
+    Button Bare(object face, string name, Action click, Action<bool, bool>? paint = null);
+    Button Face(FrameworkElement child, string name, Action click, double height, double radius, Thickness padding);
+    Button Segment(FrameworkElement child, string name, bool selected, Action click, Action<bool> brighten, double height, Thickness padding);
+    Border Segments(IReadOnlyList<Button> items, int selected, int? from, bool animate);
+    void PlaceCompactLabel(TextBlock label, double height, double scale, double dpi);
+}
+
+public sealed record PanelMarqueeOptions(string Text, double Width, double Height, double Font, double Edge,
+    bool Scroll, Color? Backdrop, bool InkFade, double Baseline, bool Rested);
+public interface IPanelMarquee
+{
+    FrameworkElement Element { get; }
+    string Text { get; }
+    event Action? Finished;
+}
+
+public interface IPanelPalette
+{
+    int Generation { get; }
+    string Hex(string key);
+    double Corner(double radius);
+    Color ColorOf(string key);
+    Color? MarqueeBackdrop { get; }
+    bool InkFade { get; }
+    string Primary => Hex("textPrimary");
+    string Secondary => Hex("textSecondary");
+    string Tertiary => Hex("textTertiary");
+    string Accent => Hex("accent");
+    string Reminder => Hex("reminder");
+    string Hairline => Hex("hairline");
+    string Fill => Hex("fill");
+    string FillSelected => Hex("fillSelected");
+    string Track => Hex("track");
+}
+
+// The panel supplies the same typography, popup animation, input and scrolling as its other pages.
+public interface IPanelPresentation
+{
+    FontFamily PanelFont { get; }
+    double InkRise { get; }
+    Brush Brush(string color);
+    double PixelsPerDip(Visual visual);
+    void OwnHover(DependencyObject element);
+    void Scroll(ScrollViewer viewer);
+    void PopupText(FrameworkElement popup, DependencyObject? from);
+    void Enter(UIElement content);
+    void Enter(UIElement content, double opacity, double offset);
+    void Leave(UIElement content, Action done);
+    bool Animates(DependencyObject content);
+    bool Animates(DeckSettings settings);
+    void Glide(TranslateTransform target, double to);
+    void Glide(FrameworkElement target, double to);
+    IPanelMarquee Marquee(PanelMarqueeOptions options);
+    double CompactMiddle(double height, double dpi);
+    double CompactAbove(double middle, double font, double dpi);
+    void PlaceCompact(TextBlock block, double baseline);
+}
+```
+
+## src/BrimDeck.DesktopContracts/ReadingsDesktop.cs
+
+[源文件](../../src/BrimDeck.DesktopContracts/ReadingsDesktop.cs)
+
+```csharp
+using System.Windows.Threading;
+using BrimDeck.Core;
+using BrimDeck.Core.Notices;
+
+namespace BrimDeck.DesktopContracts;
+
+public sealed record ReadingsEnvironment(Dispatcher Dispatcher, string DataDirectory,
+    Func<string?, DeckSettings> Settings, Action<NoticeInput> Notify)
+{
+    public Action<List<DeviceChoice>>? AdoptDeviceChoices { get; init; }
+}
+
+public interface IMonitorDesktop
+{
+    void Bind(ReadingsEnvironment environment);
+    IMonitorSampler Sampler { get; }
+    int VisibleViews { get; }
+    int SamplersCreated { get; }
+    bool SystemHasBattery { get; }
+    bool OnMains { get; }
+    Reading<BatterySample> QuickBattery();
+    SensorReport? ReadSensors();
+    Task<IReadOnlyList<StorageDrive>> ListDrivesAsync();
+    IReadOnlyList<GpuAdapter> ListAdapters();
+    IReadOnlyList<SensorStop> Stops { get; }
+    void Resume(SensorStop stop);
+    event Action? StopsChanged;
+}
+
+public interface IMonitorSampler : IDisposable
+{
+    MonitorSnapshot? Latest { get; }
+    bool Resting { get; }
+    bool HoldProcesses { get; set; }
+    GpuUsageSource GpuUsage { set; }
+    TrafficPeriod TrafficPeriod { set; }
+    SensorState CpuSensor { get; }
+    SensorState GpuSensor { get; }
+    SensorState DriveSensor { get; }
+    SensorState StorageState { get; }
+    int StorageCount { get; }
+    SensorState PowerSensor { get; }
+    SensorState BatterySensor { get; }
+    SensorState FramesSensor { get; }
+    event Action<MonitorSnapshot>? Updated;
+    event Action<string, string>? GpuKeyUpgraded;
+    void SetDemand(bool wanted, int intervalSeconds, bool processes, bool immediate = false);
+    void SetReads(bool cpu, bool memory, bool network);
+    void SetExtras(bool temperatures, bool storage, bool driveTemperatures, bool power = false, bool battery = false, bool frames = false, bool gpu = false);
+    void UsePlan(MemoryPlan plan);
+    void Warm();
+    void ShowGpuChoice();
+}
+
+public interface IDevicesDesktop
+{
+    void Bind(ReadingsEnvironment environment);
+    IDeviceBatteries Batteries { get; }
+    int VisibleViews { get; }
+    int CollectorsCreated { get; }
+    void ClearPace();
+    void SavePace();
+    bool Stopped(string hardware);
+    void Resume(string hardware);
+}
+
+public interface IDeviceBatteries : IDisposable
+{
+    IReadOnlyList<DeviceBattery> All { get; }
+    IReadOnlyList<DeviceBattery> Showing { get; }
+    bool Settled { get; }
+    BrimDeck.Native.DeviceDemand Demand { get; }
+    event Action? Changed;
+    void UsePlan(MemoryPlan plan);
+    void SetDemand(BrimDeck.Native.DeviceDemand demand);
+    void Refresh();
+}
+```
+
+## src/BrimDeck.DesktopContracts/ShelfDesktop.cs
+
+[源文件](../../src/BrimDeck.DesktopContracts/ShelfDesktop.cs)
+
+```csharp
+using BrimDeck.Core;
+using BrimDeck.Core.ClipboardSync;
+using System.Windows;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace BrimDeck.DesktopContracts;
+
+public enum PasteResult { Pasted, Copied, Elevated, Busy }
+
+public interface IDesktopFileShare
+{
+    string Label { get; }
+    bool Available { get; }
+    bool HasOpenShare => false;
+    string? ReceiveLabel => null;
+    void ReceiveFiles(Window? owner) { }
+    void Share(Window? owner, IReadOnlyList<string> paths);
+}
+
+public sealed record ClipCopy(string Text, string Html, string Rtf, byte[]? Png, int PixelWidth,
+    int PixelHeight, string Source, string SourcePath = "");
+
+public interface IClipboardListener : IDisposable
+{
+    void IgnoreCurrent();
+}
+
+public interface IPasteTarget : IDisposable
+{
+    nint Foreground { get; }
+    nint PreviousForeground { get; }
+    bool IsOther(nint window);
+    bool HasMoreRights(nint window);
+    bool Activate(nint window);
+    bool ModifiersDown { get; }
+    bool SendPaste();
+    Task<bool> PasteElevatedAsync(nint window);
+}
+
+public interface IShelfPlatform : IDisposable
+{
+    bool Put(DataObject data);
+    void Paste(nint target, Action<PasteResult> done);
+    bool ReleaseFileIcons();
+}
+
+public sealed record ShelfEnvironment(string Directory, Dispatcher Dispatcher, Func<DeckSettings> Settings,
+    Func<IShelfPlatform> Platform, Func<bool> Exiting, bool Resume)
+{
+    public Func<int, (string Name, string Path)> IdentifyProcess { get; init; } = _ => ("", "");
+    public Func<IDesktopFileShare?> FileShare { get; init; } = () => null;
+    public Func<Action<ClipCopy>, Func<string, bool>, IClipboardListener>? Listen { get; init; }
+}
+
+public interface IShelfDesktop
+{
+    IShelfWorkspace? Workspace { get; }
+    IShelfWorkspace Bind(ShelfEnvironment environment);
+}
+
+// One instance per activation. Both local history and sync obtain their copies from one listener.
+public interface IShelfWorkspace
+{
+    ShelfData Data { get; }
+    long? FileSize(string path);
+    void ShowFileIcon(Window window, System.Windows.Controls.Image image, string path);
+    Guid? ClipTab { get; }
+    Guid? FileTab { get; }
+    nint TypingTarget { get; set; }
+    bool Watching { get; }
+    uint ClipboardSequence { get; }
+    event Action? Changed;
+    event Action? TabChanged;
+    void Apply(DeckSettings settings);
+    IDisposable Watch(Action<ClipCopy> copied);
+    void AcceptRemoteText(string text, string source, string html = "");
+    bool AcceptRemoteImage(LanPng png, BitmapSource image, string source);
+    void ShowTab(ShelfSide side, Guid? category);
+    void Raise();
+    void Edited();
+    void Remove(IEnumerable<ClipEntry> entries, bool raise = true);
+    void AddFiles(IEnumerable<string> paths, Guid? category);
+    void RemoveFiles(IEnumerable<TransferFile> files);
+    byte[]? PictureBytes(Guid id);
+    BitmapSource? Picture(Guid id, int decodeWidth = 0);
+    BitmapSource? Thumb(Guid id, int width, Action<BitmapSource?> arrived);
+    string? PictureFile(ClipEntry entry);
+    void DropRich(Guid id);
+    bool Rest();
+    void QueueSave();
+    void Save(bool wait = false);
+    DataObject ClipData(ClipEntry entry, bool plain = false);
+    bool Put(DataObject data);
+    void Paste(DataObject data, Action<PasteResult> done);
+}
+```
+
+## src/BrimDeck.DesktopContracts/WeatherDesktop.cs
+
+[源文件](../../src/BrimDeck.DesktopContracts/WeatherDesktop.cs)
+
+```csharp
+using BrimDeck.Core;
+using BrimDeck.Core.Notices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace BrimDeck.DesktopContracts;
+
+public sealed record WeatherSelection(City? City, string Source, string Host, int Generation);
+public sealed record WeatherReading(string Name, double Temperature, double? Feels, int? Code, bool Day, DateTimeOffset At);
+public interface IWeatherLease : IDisposable
+{
+    WeatherSelection Key { get; }
+    WeatherReading? Latest { get; }
+    bool Stale { get; }
+}
+
+// Compatibility surface for the existing desktop weather views. All getters are evaluated on
+// the UI dispatcher so a change of profile or look takes effect without rebuilding the plugin.
+public sealed record WeatherEnvironment(Func<City?> SelectedCity, Func<WeatherSettings> Preferences,
+    Func<MemoryMode> MemoryMode, Func<bool> ShowBadge, Func<bool> ShowPage, Func<bool> ShowAlerts, Action<NoticeInput> Post)
+{
+    public string? DataDirectory { get; init; }
+    public Func<bool> BackgroundEnabled { get; init; } = () => false;
+    public Func<string?, IWeatherViewHost>? ViewHost { get; init; }
+}
+
+// Presentation services of a panel. They keep the same font, controls, menu placement and
+// contrast as its other pages, including when a different profile is shown on each display.
+public interface IWeatherViewHost
+{
+    IPanelControls Controls { get; }
+    bool Offline { get; }
+    WeatherSettings Preferences { get; }
+    List<City> Cities { get; }
+    int Selected { get; set; }
+    void Save();
+    void OpenSettings(bool addCity = false);
+}
+
+public interface IWeatherPage
+{
+    FrameworkElement Element { get; }
+    void Render(double panelWidth, double panelHeight, double width, double height);
+    void Cancel();
+    void Show(bool force = false);
+    void ReloadSettings();
+}
+
+public interface IWeatherDesktop
+{
+    IWeatherViewHost Panel(string? profile);
+    void Bind(WeatherEnvironment environment);
+    IWeatherPage CreatePage(IWeatherViewHost host);
+    FrameworkElement CreateBadge(IWeatherViewHost host, WeatherReading reading, double scale, double dpi);
+    IWeatherLease Acquire(WeatherSelection key, Action changed);
+    WeatherReading? Preview(WeatherSelection key);
+    void Wake();
+    void LocatedAt(City city);
+    bool Located { get; }
+    bool LocatedByWindows { get; }
+    string AutoKey { get; }
+    bool TrySnapshot(string key, out WeatherSnapshot snapshot);
+    void SaveSnapshot(string key, WeatherSnapshot snapshot, string? autoKey);
+    int SourceGeneration { get; }
+    HeFengCheck SourceStatus { get; }
+    event Action<HeFengCheck>? SourceStatusChanged;
+    void InvalidateSource();
+    Task<HeFengCheck> ProbeAsync(WeatherSettings settings, CancellationToken token);
+    Task<PlaceAnswer> SearchAsync(string words, CancellationToken token);
+    Task<Place?> ResolveAsync(Place place, CancellationToken token);
+    void ReleaseCachedSnapshots(bool includeSourceCache = false);
+    Task<City?> LocateAsync(WeatherSettings settings, CancellationToken token);
+    Task<(WeatherSnapshot Snapshot, bool Fresh)> ReadAsync(City city, WeatherSettings settings, string source,
+        CancellationToken token, Action<WeatherSnapshot>? progress);
+}
+```
+
+## src/BrimDeck.Core/ProviderSecrets.cs
+
+[源文件](../../src/BrimDeck.Core/ProviderSecrets.cs)
+
+```csharp
+namespace BrimDeck.Core;
+
+public interface IProviderSecrets
+{
+    string Read(Guid instanceId);
+    void Write(Guid instanceId, string secret);
+    void Delete(Guid instanceId);
+}
+```
+
+## src/BrimDeck.Core/ThemeChoices.cs
+
+[源文件](../../src/BrimDeck.Core/ThemeChoices.cs)
+
+```csharp
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using JsonValueNode = System.Text.Json.Nodes.JsonValue;
+using System.Text.Json.Serialization;
+
+namespace BrimDeck.Core;
+
+// A saved theme keeps its extension fields verbatim, including fields written by absent or newer packages.
+[JsonConverter(typeof(ThemeChoices.Converter))]
+public sealed class ThemeChoices
+{
+    private JsonObject _values = new();
+    public sealed class AppColors
+    {
+        public string Theme { get; set; } = "";
+        public string Warning { get; set; } = "";
+        public string Critical { get; set; } = "";
+    }
+
+    public bool Contains(string key) => _values.ContainsKey(key);
+
+    public T Get<T>(string key, Func<T> initial)
+    {
+        if (_values[key] is JsonValueNode value && value.TryGetValue<T>(out var cached)) return cached;
+        var result = _values[key] is { } stored ? stored.Deserialize<T>() : initial();
+        if (result == null) result = initial();
+        if (!typeof(T).IsValueType && typeof(T) != typeof(string)) Set(key, result);
+        return result!;
+    }
+    public void Set<T>(string key, T value) => _values[key] = JsonValueNode.Create(value);
+
+    // Flat theme files used these names before plugin preferences. Their accessors remain source-compatible.
+    public Dictionary<string, AppColors> Apps { get => Get(nameof(Apps), static () => new Dictionary<string, AppColors>()); set => Set(nameof(Apps), value); }
+    public ClockStyle ClockStyle { get => Get(nameof(ClockStyle), static () => ClockStyle.Minimal); set => Set(nameof(ClockStyle), value); }
+    public ClockColor ClockColor { get => Get(nameof(ClockColor), static () => ClockColor.White); set => Set(nameof(ClockColor), value); }
+    public string ClockCustomColor { get => Get(nameof(ClockCustomColor), static () => ClockColors.DefaultCustom); set => Set(nameof(ClockCustomColor), value); }
+    public List<string> ClockGradient { get => Get(nameof(ClockGradient), static () => new List<string>()); set => Set(nameof(ClockGradient), value); }
+
+    public ThemeChoices Copy() => new() { _values = (JsonObject)_values.DeepClone() };
+    public static ThemeChoices From(DeckSettings settings)
+    {
+        var row = new ThemeChoices();
+        foreach (var participant in settings.ThemeParticipants) participant.Capture(settings, row);
+        return row;
+    }
+
+    public void ApplyTo(DeckSettings settings)
+    {
+        foreach (var participant in settings.ThemeParticipants) participant.Restore(settings, this);
+    }
+
+    public sealed class Converter : JsonConverter<ThemeChoices>
+    {
+        public override ThemeChoices Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+            new() { _values = JsonNode.Parse(ref reader) as JsonObject ?? throw new JsonException("Expected a theme preferences object.") };
+        public override void Write(Utf8JsonWriter writer, ThemeChoices value, JsonSerializerOptions options) => value._values.WriteTo(writer, options);
+    }
+}
+
+public interface IThemePreferencesProvider
+{
+    IThemePreferences ThemePreferences { get; }
+}
+
+public interface IThemePreferences
+{
+    void Capture(DeckSettings settings, ThemeChoices row);
+    bool Restore(DeckSettings settings, ThemeChoices row);
+    void Match(DeckSettings settings, PanelPalette palette, PanelPalette? previous);
+    void RestoreShared(DeckSettings settings, ThemeChoices row, bool clearMissing) { }
+    bool PaletteChanged(DeckSettings settings, PanelPalette previous, PanelPalette next) => false;
+}
+
+public sealed partial class DeckSettings
+{
+    internal Func<IEnumerable<IThemePreferences>>? ActiveThemePreferences { get; set; }
+    internal IEnumerable<IThemePreferences> ThemeParticipants => ActiveThemePreferences?.Invoke() ?? [];
+}
+
+public static partial class PanelThemes
+{
+    internal static void SaveChoices(DeckSettings target, DeckSettings source, string theme)
+    {
+        foreach (var participant in source.ThemeParticipants)
+        {
+            if (!target.ThemeChoices.TryGetValue(theme, out var row)) target.ThemeChoices[theme] = row = new();
+            participant.Capture(source, row);
+        }
+    }
+
+    internal static void RestoreShared(DeckSettings target, ThemeChoices row, bool clearMissing)
+    {
+        foreach (var participant in target.ThemeParticipants) participant.RestoreShared(target, row, clearMissing);
+    }
+
+    public static void SwitchTheme(DeckSettings settings, string from, PanelPalette? previous, string to, PanelPalette next)
+    {
+        from = NormalizeId(from); to = NormalizeId(to);
+        settings.PanelTheme = to;
+        if (from == to) return;
+        SaveChoices(settings, settings, from);
+        settings.ThemeChoices.TryGetValue(to, out var saved);
+        foreach (var participant in settings.ThemeParticipants)
+            if (saved is null || !participant.Restore(settings, saved)) participant.Match(settings, next, previous);
+    }
+
+    public static void ForgetTheme(DeckSettings settings, string id) => settings.ThemeChoices.Remove(NormalizeId(id));
+}
+```
+
+## src/BrimDeck.Core/Agenda/IAgendaBook.cs
+
+[源文件](../../src/BrimDeck.Core/Agenda/IAgendaBook.cs)
+
+```csharp
+namespace BrimDeck.Core.Agenda;
+
+// What an item added from one notice became (AgendaBook.FromNotice): the notices page shows "已加入" and undoes it with these.
+public sealed record AgendaFromNotice(IReadOnlyList<AgendaEvent> Events, IReadOnlyList<AgendaTodo> Todos)
+{
+    public bool Any => Events.Count > 0 || Todos.Count > 0;
+}
+
+// How much AgendaBook.Import took in: the events and to-dos added, and the days whose note was added or added to.
+public sealed record AgendaImport(int Events, int Todos, int Notes)
+{
+    public bool Any => Events > 0 || Todos > 0 || Notes > 0;
+}
+
+// The planner's data and every change to it. Items are records: a change replaces one with an updated copy, keeping its Id.
+// Each change that does something raises Changed once (AgendaCenter saves and redraws on it); a change that is refused or
+// changes nothing returns null or false and raises nothing. Used on one thread only.
+public interface IAgendaBook
+{
+    IReadOnlyList<AgendaEvent> Events { get; }
+    IReadOnlyList<AgendaTodo> Todos { get; }
+    IReadOnlyDictionary<DateOnly, string> Notes { get; }
+    int Revision { get; }
+    DateTime? RemindedTo { get; set; }
+    event Action? Changed;
+    AgendaData Snapshot();
+    void Load(AgendaData data);
+    void MergeLoaded(AgendaData file);
+    AgendaImport Import(AgendaData other);
+    AgendaEvent? FindEvent(string id);
+    AgendaTodo? FindTodo(string id);
+    string? Note(DateOnly day);
+    AgendaEvent? AddEvent(string title, DateTime start, DateTime? end, bool allDay, DateTime now, string? detail = null, AgendaSource? source = null, AgendaRepeat repeat = AgendaRepeat.None, int? remind = null);
+    AgendaEvent? UpdateEvent(string id, string title, DateTime start, DateTime? end, bool allDay, string? detail, AgendaRepeat? repeat = null);
+    AgendaEvent? UpdateEvent(string id, string title, DateTime start, DateTime? end, bool allDay, string? detail, AgendaRepeat? repeat, int? remind);
+    AgendaEvent? SkipOccurrence(string id, DateOnly day);
+    AgendaEvent? EndBefore(string id, DateOnly day);
+    AgendaEvent? RemoveEvent(string id);
+    AgendaTodo? AddTodo(string text, DateOnly? day, DateTime now, DateOnly? due = null, AgendaSource? source = null);
+    AgendaTodo? SetDone(string id, bool done, DateTime now);
+    AgendaTodo? SetTodoText(string id, string text);
+    AgendaTodo? SetDue(string id, DateOnly? due);
+    AgendaTodo? SetTodoDay(string id, DateOnly? day);
+    AgendaTodo? RemoveTodo(string id);
+    int MoveToToday(DateOnly today);
+    bool SetNote(DateOnly day, string? text);
+    AgendaEvent? TodoToEvent(string todoId, DateTime start, DateTime? end, bool allDay, string? detail = null, AgendaRepeat repeat = AgendaRepeat.None, int? remind = null);
+    AgendaTodo? EventToTodo(string eventId, DateOnly? day);
+    bool Restore(AgendaEvent item);
+    bool Restore(AgendaTodo item);
+    AgendaFromNotice FromNotice(string noticeId);
+    int RemoveFromNotice(string noticeId);
+    IReadOnlyList<AgendaSegment> Segments(DateOnly day);
+    AgendaTodoDay TodosOf(DateOnly day, DateOnly today);
+    AgendaCounts Counts(DateOnly day, DateOnly today);
+    IReadOnlyList<AgendaDayMark> Marks(DateOnly first, int count);
+}
+```
+
+## src/BrimDeck.Core/Notices/NoticeInbox.cs
+
+[源文件](../../src/BrimDeck.Core/Notices/NoticeInbox.cs)
+
+```csharp
+namespace BrimDeck.Core.Notices;
+
+public enum NoticeReceipt { Accepted, Updated, Duplicate, Filtered }
+
+// What Receive did. Present asks for the notice to be shown as it arrives; an update that only moves a task's progress
+// does not, and refreshes a notice that is already shown instead.
+public sealed record NoticeOutcome(NoticeReceipt Receipt, Notice? Notice, bool Present, string? Reason = null);
+
+public interface INoticeInbox
+{
+    IReadOnlyList<Notice> Notices { get; }
+    Notice? Find(string id);
+    Notice? FindInstance(string instanceKey);
+    void MarkViewed(string id);
+}
+```
 
 ## src/BrimDeck.PluginSdk/PackageArchive.cs
 
@@ -162,6 +1816,7 @@ public sealed record PluginContribution
     public required string Kind { get; init; }
     public required string Id { get; init; }
     public required string Title { get; init; }
+    public string? NavigationIcon { get; init; }
     public string? Gesture { get; init; }
     public string? Page { get; init; }
     public string? Layout { get; init; }
@@ -235,6 +1890,8 @@ public sealed record PluginManifest
             if (!item.Id.StartsWith(Id + ".", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(item.Title) || item.Title.Length > 128 ||
                 item.Kind is not ("page" or "compact" or "settings" or "command" or "hotkey"))
                 throw new PluginException("invalid-manifest", "Invalid contribution kind, title or ownership.");
+            if (item.NavigationIcon is not null && (item.Kind != "page" || item.NavigationIcon != "languages"))
+                throw new PluginException("invalid-manifest", "Unsupported page navigation icon.");
             var controls = new HashSet<string>(StringComparer.Ordinal);
             if (item.View is { } view)
             {

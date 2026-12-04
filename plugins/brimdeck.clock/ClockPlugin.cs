@@ -29,6 +29,18 @@ public sealed class ClockPlugin : IOfficialPlugin, IThemePreferencesProvider, ID
 
     bool IDesktopCompactSettings.OwnsVisibility(string contributionId) => contributionId == Compact;
 
+    DesktopCompactOptions? IDesktopCompactSettings.DescribeOptions(string contributionId, CompactStyle style)
+    {
+        if (contributionId != Compact || style is not (CompactStyle.Notch or CompactStyle.Capsule)) return null;
+        bool notch = style == CompactStyle.Notch;
+        return new(Loc.T("时间设置", "Clock settings"), notch ? nameof(DeckSettings.NotchClock) : nameof(DeckSettings.CapsuleClock),
+            "clock.visibility", (settings, shown) =>
+            {
+                if (notch) settings.NotchClock = shown;
+                else settings.CapsuleClock = shown;
+            });
+    }
+
     IReadOnlyList<DesktopSettingsPlacement> IDesktopSettingsPlacement.SettingsPlacements(string contributionId) =>
         contributionId == Settings ? [new("settings.appearance", "notch"), new("settings.appearance", "capsule")] : [];
 
@@ -39,6 +51,7 @@ public sealed class ClockPlugin : IOfficialPlugin, IThemePreferencesProvider, ID
 
     internal const string Compact = "brimdeck.clock.compact", Settings = "brimdeck.clock.settings";
     private readonly HashSet<ClockFace> _visible = [];
+    private readonly Dictionary<ClockFace, IDisposable> _coverWatches = [];
     private DispatcherTimer? _timer;
     private IPluginContext? _context;
     private bool _active;
@@ -61,24 +74,33 @@ public sealed class ClockPlugin : IOfficialPlugin, IThemePreferencesProvider, ID
         if (request.Group == "toolbar.center") return ClockToolbar.Create(request);
         var face = new ClockFace(options, request);
         if (request.PreviewTime != null) return face;
-        face.Loaded += (_, _) => Demand(face);
-        face.Unloaded += (_, _) => { if (_visible.Remove(face)) Schedule(); };
-        face.IsVisibleChanged += (_, _) => Demand(face);
+        var cover = ClockColors.Shown(options.ClockColor, request.HighContrast) == ClockColor.Cover ? request.CoverSource : null;
+        face.Loaded += (_, _) => Demand(face, cover, request);
+        face.Unloaded += (_, _) => Hide(face);
+        face.IsVisibleChanged += (_, _) => Demand(face, cover, request);
         return face;
     }
 
     bool IDesktopToolbarContent.HasToolbarContent(string contributionId, string slot) => contributionId == Compact && slot == "center";
 
-    private void Demand(ClockFace face)
+    private void Demand(ClockFace face, IDesktopCoverSource? cover, DesktopViewRequest request)
     {
         if (!_active) return;
         if (face.IsLoaded && face.IsVisible)
         {
             if (!_visible.Add(face)) return;
             face.Time = DateTime.Now;
+            if (cover is not null)
+                _coverWatches.Add(face, cover.WatchColor(request, color => face.SetCoverColor(request, color)));
+            Schedule();
         }
-        else if (!_visible.Remove(face)) return;
-        Schedule();
+        else Hide(face);
+    }
+
+    private void Hide(ClockFace face)
+    {
+        if (_coverWatches.Remove(face, out var watch)) watch.Dispose();
+        if (_visible.Remove(face)) Schedule();
     }
 
     private void Schedule()
@@ -110,6 +132,8 @@ public sealed class ClockPlugin : IOfficialPlugin, IThemePreferencesProvider, ID
         _active = false;
         _context = null;
         if (_timer != null) { _timer.Stop(); _timer.Tick -= Tick; _timer = null; }
+        foreach (var watch in _coverWatches.Values) watch.Dispose();
+        _coverWatches.Clear();
         _visible.Clear();
     }
 }

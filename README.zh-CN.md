@@ -223,6 +223,8 @@ BrimDeck 交流群：1132738200
 
 欢迎通过 [Issues](https://github.com/MoFeng2223/BrimDeck/issues) 反馈问题、提出功能建议，或申请适配更多工具、播放器与设备，也欢迎提交 Pull Request 参与开发。
 
+开发第三方插件或修改插件作者可用的 SDK、协议或宿主行为时，请从 [BrimDeck Developer Kit](../BrimDeck-Developer-Kit/README.md) 查看接入指南和资料维护规则。
+
 - Pull Request 不要直接合入 `main`：
   - 新功能和一般修复以 `dev` 分支为目标。
   - 某个版本进入测试阶段后，会有对应的 `release/<版本>` 分支（例如 `release/1.3.0`）。针对这个版本的问题修复以该分支为目标；该分支只接受问题修复，不接受新功能。

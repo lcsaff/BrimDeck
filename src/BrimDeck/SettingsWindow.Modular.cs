@@ -498,7 +498,8 @@ internal sealed partial class SettingsWindow : Window, IKeepsAppFonts
     private FrameworkElement CreateSettingsForm(RegisteredContribution item, string group)
     {
         var profile = _app.Settings.CurrentProfile;
-        var view = RegistrationViews.Create(_app, item, profile, PanelTheme.Main, controls: new FormControls(this), group: group);
+        var view = RegistrationViews.Create(_app, item, profile, PanelTheme.Main, controls: new FormControls(this), group: group,
+            coverSource: _app.Plugins?.GetProvider<IDesktopCoverSource>());
         if (AutomationProperties.GetAutomationId(view).Length == 0)
             AutomationProperties.SetAutomationId(view, item.Contribution.Id);
         _settingsVisibility.Track(_app.Plugins, item, profile, view, group);
@@ -1168,6 +1169,8 @@ private static class DevCompactPreview
             box.SelectionChanged += (_, _) => { if (box.SelectedIndex >= 0) change(choices[box.SelectedIndex].Value); };
             return Row(title, box);
         }
+        public FrameworkElement CardChoice<T>(string title, T value, (T Value, string Label)[] choices, Action<T> change, string group) where T : notnull
+            => window.MusicChoice(title, value, choices, change, group: group, onCard: true);
         public void StylePopup(ComboBox combo) => PopupMotion.Attach(combo);
         public FrameworkElement ColorGlyph(Color color, bool edit)
         {

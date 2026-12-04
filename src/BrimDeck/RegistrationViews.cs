@@ -15,7 +15,8 @@ internal static class RegistrationViews
         Loc.IsEnglish ? item.Contribution.TitleEn ?? item.Contribution.Title : item.Contribution.Title;
 
     internal static FrameworkElement Create(App app, RegisteredContribution item, Guid profile, PanelLook look,
-        double scale = 1, Color? cover = null, IDesktopSettingsControls? controls = null, string group = "", FrameworkElement? relatedView = null, DeckSettings? renderSettings = null,RegisteredPanelWindow? owner=null)
+        double scale = 1, Color? cover = null, IDesktopSettingsControls? controls = null, string group = "", FrameworkElement? relatedView = null, DeckSettings? renderSettings = null,RegisteredPanelWindow? owner=null,
+        IDesktopCoverSource? coverSource = null, double? targetDpi = null)
     {
         var id = item.Contribution.Id;
         if (app.Plugins?.GetProvider<ExternalPluginSession>(id, item.Activation) is { } external)
@@ -38,6 +39,7 @@ internal static class RegistrationViews
                 var ownerReference=owner is null?null:new WeakReference<RegisteredPanelWindow>(owner);
                 var request = new DesktopViewRequest(options, scale, look.Current, look.HighContrast, cover,
                     look.Readable, Fonts.Panel, Fonts.Bundled) { ProfileId = profile.ToString(), Controls = controls, Group = group, RelatedView = relatedView, ShowDialog = (anchor, dialog) => ShowViewDialog(app, anchor, dialog),
+                    CoverSource = coverSource, TargetDpi = targetDpi,
                     PageInputEnabled = anchor => Window.GetWindow(anchor) is RegisteredPanelWindow panel && panel.CanUsePageInput(anchor),
                     KeyboardHeld = anchor => Window.GetWindow(anchor) is RegisteredPanelWindow panel && panel.KeyboardHeld,
                     PointerInsidePanel = anchor => Window.GetWindow(anchor) is RegisteredPanelWindow panel && panel.PointerInsidePanel,

@@ -16,7 +16,7 @@ internal sealed class ClockSettingsForm(DesktopViewRequest request, ClockAppeara
 {
     private readonly ClockAppearance S = initial;
     private readonly List<(RadioButton Tile, ClockStyle Style)> _clockTiles = [];
-    private readonly List<ContentControl> _visibilityPreviews = [];
+    private Color? _previewCover;
     private IDesktopSettingsControls Ui => request.Controls!;
 
     private void Change(Action<ClockAppearance> update)
@@ -33,16 +33,11 @@ internal sealed class ClockSettingsForm(DesktopViewRequest request, ClockAppeara
     internal FrameworkElement Build(string compact)
     {
         var panel = new StackPanel();
-        if (compact is "notch" or "capsule")
-        {
-            var visibility = VisibilityControls(compact);
-            AutomationProperties.SetAutomationId(visibility, "clock.visibility");
-            panel.Children.Add(visibility);
-            return panel;
-        }
-        panel.Children.Add(VisibilityControls("notch"));
-        panel.Children.Add(VisibilityControls("capsule"));
-        var heading = Ui.Label(Loc.T("时间样式", "Clock style")); heading.Margin = new Thickness(0, 0, 0, 10); panel.Children.Add(heading);
+        AutomationProperties.SetAutomationId(panel, "clock.options");
+        RefreshPreviewCover();
+        var heading = new TextBlock { Text = Loc.T("时间样式", "Clock style"), FontSize = 11.5, Margin = new Thickness(0, 0, 0, 10) };
+        heading.SetResourceReference(TextBlock.ForegroundProperty, "SettingsTextSecondary");
+        panel.Children.Add(heading);
         // Each card shows only the time; its name is read by screen readers.
         var tiles = new UniformGrid { Columns = 3, Margin = new Thickness(-5, -5, -5, 9) };
         _clockTiles.Clear();
@@ -106,47 +101,13 @@ internal sealed class ClockSettingsForm(DesktopViewRequest request, ClockAppeara
         return panel;
     }
 
-    private FrameworkElement VisibilityControls(string shape)
-    {
-        bool notch = shape == "notch";
-        string key = notch ? nameof(DeckSettings.NotchClock) : nameof(DeckSettings.CapsuleClock);
-        bool shown = context.ReadSettings(request.ProfileId)?[key] is System.Text.Json.Nodes.JsonValue value && value.TryGetValue<bool>(out var enabled)
-            ? enabled : true;
-        bool dedicated = request.Group is not ("notch" or "capsule");
-        var title = dedicated ? (notch ? Loc.T("显示刘海时间", "Show notch clock") : Loc.T("显示胶囊时间", "Show capsule clock"))
-            : Loc.T("显示时间", "Show clock");
-        var panel = new StackPanel();
-        var preview = new ContentControl { Content = ClockPreview(S.ClockStyle),
-            Visibility = shown ? Visibility.Visible : Visibility.Collapsed, Focusable = false };
-        _visibilityPreviews.Add(preview);
-        var toggle = new CheckBox { Content = title, IsChecked = shown, Margin = new Thickness(0, 4, 0, 4), Style = Ui.Style("SettingsToggle") };
-        AutomationProperties.SetAutomationId(toggle, key);
-        var reset = new Button { Content = Loc.T("恢复默认", "Reset to default"), HorizontalAlignment = HorizontalAlignment.Left };
-        panel.Children.Add(toggle);
-        panel.Children.Add(preview);
-        panel.Children.Add(reset);
-        toggle.Click += (_, _) => Save(toggle.IsChecked == true);
-        reset.Click += (_, _) => Save(true);
-        return panel;
-
-        void Save(bool visible)
-        {
-            if (context.Lifetime.IsCancellationRequested) return;
-            var values = context.ReadSettings(request.ProfileId)?.AsObject() ?? [];
-            values[key] = visible;
-            context.WriteSettings(request.ProfileId, values);
-            toggle.IsChecked = visible;
-            preview.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        }
-    }
-
     // Where the date stands, how it is written and where the weekday goes; shown while the date is on. Each choice is shown on the
     // style cards above.
     private StackPanel DateOptions(string compact)
     {
         var panel = new StackPanel();
         void Add(FrameworkElement row) { panel.Children.Add(new Border { Height = 1, Background = Ui.Divider }); panel.Children.Add(row); }
-        Add(Ui.Choice(Loc.T("日期位置", "Date position"), S.ClockDatePosition,
+        Add(Ui.CardChoice(Loc.T("日期位置", "Date position"), S.ClockDatePosition,
             [(ClockDatePosition.Left, Loc.T("左侧", "Left")), (ClockDatePosition.Right, Loc.T("右侧", "Right")), (ClockDatePosition.Above, Loc.T("上方", "Above")), (ClockDatePosition.Below, Loc.T("下方", "Below"))],
             value => { Change(s => s.ClockDatePosition = value); RefreshClockTiles(); }, group: "ClockDatePosition" + compact));
         // Each format is shown as today's date in it, centred in a box as wide as the longest of them needs.
@@ -166,7 +127,7 @@ internal sealed class ClockSettingsForm(DesktopViewRequest request, ClockAppeara
         foreach (var text in texts) fit.Children.Add(new TextBlock { Text = text, FontSize = 12, Margin = new Thickness(14, 0, 32, 0), Visibility = Visibility.Hidden });
         fit.Children.Add(format);
         Add(Ui.Row(Loc.T("日期格式", "Date format"), fit));
-        Add(Ui.Choice(Loc.T("星期", "Weekday"), S.ClockWeekday,
+        Add(Ui.CardChoice(Loc.T("星期", "Weekday"), S.ClockWeekday,
             [(ClockWeekday.Hidden, Loc.T("不显示", "Hidden")), (ClockWeekday.Before, Loc.T("在日期前", "Before")), (ClockWeekday.After, Loc.T("在日期后", "After"))],
             value => { Change(s => s.ClockWeekday = value); RefreshClockTiles(); }, group: "ClockWeekday" + compact));
         return panel;
@@ -177,17 +138,21 @@ internal sealed class ClockSettingsForm(DesktopViewRequest request, ClockAppeara
     private FrameworkElement ClockPreview(ClockStyle style)
         => new Viewbox { StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(26, 0, 26, 0),
             // Drawn at that size, not scaled up afterwards, so it lies on whole pixels as the collapsed row's does.
-            Child = new ClockFace(S with { ClockStyle = style }, request with { Scale = 2, PreviewTime = DateTime.Today.AddHours(14).AddMinutes(32).AddSeconds(8) }) };
+            Child = new ClockFace(S with { ClockStyle = style }, request with { Scale = 2, CoverColor = _previewCover, PreviewTime = DateTime.Today.AddHours(14).AddMinutes(32).AddSeconds(8) }) };
     // The cards are made again one at a time, each after what is waiting to be drawn, so the slide of the choice that changed them
     // is not held up; a later change supersedes the cards still waiting.
     private int _tileRefresh;
     private void RefreshClockTiles()
     {
         int refresh = ++_tileRefresh;
-        foreach (var preview in _visibilityPreviews) preview.Content = ClockPreview(S.ClockStyle);
+        RefreshPreviewCover();
         foreach (var (tile, style) in _clockTiles)
             tile.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { if (refresh == _tileRefresh) tile.Content = ClockPreview(style); });
     }
+    private void RefreshPreviewCover() =>
+        _previewCover = S.ClockColor == ClockColor.Cover
+            ? request.CoverSource?.CurrentColor(request) ?? request.CoverColor : null;
+
     private static string ColorName(ClockColor color) => color switch
     {
         ClockColor.Amber => Loc.T("琥珀", "Amber"), ClockColor.Cyan => Loc.T("青色", "Cyan"), ClockColor.Pink => Loc.T("粉色", "Pink"),

@@ -33,7 +33,11 @@ public partial class App
         var external = new List<PluginDefinition>();
         foreach (var record in _externalPackages.Packages)
         {
-            try { external.Add(ExternalPluginSession.Definition(record.Manifest, _externalPackages.PackageDirectory(record.Manifest.Id), new DesktopExternalServices(this))); }
+            try
+            {
+                var packageDirectory = _externalPackages.PackageDirectory(record.Manifest.Id, out var manifest);
+                external.Add(ExternalPluginSession.Definition(manifest, packageDirectory, new DesktopExternalServices(this)));
+            }
             catch (Exception error) when (error is not OutOfMemoryException) { _externalErrors[record.Manifest.Id] = error.Message; }
         }
         UpdatePackageStatuses();

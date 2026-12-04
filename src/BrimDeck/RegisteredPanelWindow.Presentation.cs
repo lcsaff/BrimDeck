@@ -19,7 +19,7 @@ internal sealed partial class RegisteredPanelWindow
 {
     private sealed record ViewPolicy(bool Animations,int Duration,MemoryMode Memory,string Font,SettingsTheme Theme,bool English,bool WindowsMotion);
     private sealed record CachedView(Guid Activation, Guid Profile, CompactStyle Style, double Scale, int Theme, string Group,ViewPolicy Policy,
-        JsonNode? State, JsonObject Options, FrameworkElement View);
+        JsonNode? State, JsonObject Options, FrameworkElement View, IDesktopCoverSource? CoverSource, double? TargetDpi);
     private readonly Dictionary<string, CachedView> _retainedViews = [];
     private double _compactDesiredWidth, _compactColumnWidth, _compactRequiredWidth;
     private Size _pageSize = new(760, 240), _maxPageSize = new(760, 240);
@@ -83,6 +83,7 @@ internal sealed partial class RegisteredPanelWindow
         var nextViews = new Dictionary<string, FrameworkElement>(StringComparer.Ordinal);
         double panelScale = PanelScales.Factor(settings);
         var geometry = Geometry(settings, RenderStyle);
+        var coverSource = runtime.GetProvider<IDesktopCoverSource>();
 
         // Both original content layers stay mounted through a shape transition. Their
         // independent opacity tracks, not a transform on the text, decide what is drawn.
@@ -173,6 +174,9 @@ internal sealed partial class RegisteredPanelWindow
 
         FrameworkElement View(RegisteredContribution entry, double scale, string group = "")
         {
+            bool compact = group is "compact.row" or "compact.column";
+            IDesktopCoverSource? cover = compact ? coverSource : null;
+            double? dpi = compact ? geometry.Dpi : null;
             var policy=new ViewPolicy(settings.Animations,settings.AnimationDuration,settings.MemoryMode,settings.UiFont,settings.Theme,Loc.IsEnglish,SystemParameters.ClientAreaAnimation);
             var options = PluginSettings.Read(settings, entry.PluginId, null);
             foreach (var pair in PluginSettings.Read(settings, entry.PluginId, Profile)) options[pair.Key] = pair.Value?.DeepClone();
@@ -184,7 +188,7 @@ internal sealed partial class RegisteredPanelWindow
             { externalPage.UpdatePresentation(_look); return external.View; }
             if (_retainedViews.TryGetValue(entry.Contribution.Id, out var old) && old.Activation == entry.Activation
                 && old.Profile == Profile && old.Style == RenderStyle && old.Scale == scale && old.Theme == _look.Generation
-                && old.Group == group && old.Policy==policy
+                && old.Group == group && old.Policy==policy && ReferenceEquals(old.CoverSource, cover) && old.TargetDpi == dpi
                 && JsonNode.DeepEquals(old.State, entry.Contribution.State) && JsonNode.DeepEquals(old.Options, options)) return old.View;
             object? state=null;
             bool transfer=old is not null&&old.Activation==entry.Activation&&old.Profile==Profile;
@@ -194,7 +198,8 @@ internal sealed partial class RegisteredPanelWindow
                 catch(Exception error) when(error is not OutOfMemoryException){runtime.ReportViewFailure(entry.Contribution.Id,error);}
             }
             if (old is not null) { Detach(old.View); if(old.View is ExternalPluginWebView retired)retired.Dispose(); }
-            var view = RegistrationViews.Create(_app, entry, Profile, _look, scale, group: group, renderSettings: settings,owner:this);
+            var view = RegistrationViews.Create(_app, entry, Profile, _look, scale, group: group, renderSettings: settings,owner:this,
+                coverSource: cover, targetDpi: dpi);
             if(transfer&&view is IDesktopViewState nextState)
             {
                 try{nextState.RestoreViewState(state);}
@@ -202,7 +207,7 @@ internal sealed partial class RegisteredPanelWindow
             }
             if(old is not null&&ReferenceEquals(_dropTarget,old.View))_dropTarget=view as IDesktopPageDrop;
             _retainedViews[entry.Contribution.Id] = new(entry.Activation, Profile, RenderStyle, scale, _look.Generation, group,policy,
-                entry.Contribution.State?.DeepClone(), options, view);
+                entry.Contribution.State?.DeepClone(), options, view, cover, dpi);
             return view;
         }
         void Visible(RegisteredContribution entry, FrameworkElement view)

@@ -4,7 +4,7 @@
   "contributions": [
     { "kind": "command", "id": "example.counter.increment", "title": "Increment" },
     { "kind": "compact", "id": "example.counter.compact", "title": "Counter", "page": "example.counter.page" },
-    { "kind": "page", "id": "example.counter.page", "title": "Counter", "controls": [
+    { "kind": "page", "id": "example.counter.page", "title": "Counter", "navigationIcon": "languages", "controls": [
       { "id": "columns", "kind": "columns", "children": [
         { "id": "input", "kind": "input", "label": "Input", "multiline": true },
         { "id": "output", "kind": "output", "label": "Output", "multiline": true }

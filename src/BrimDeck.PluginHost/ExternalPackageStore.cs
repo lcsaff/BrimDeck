@@ -98,8 +98,16 @@ public sealed partial class ExternalPackageStore
     }
 
     public string PackageDirectory(string id)
+        => PackageDirectory(id, out _);
+
+    public string PackageDirectory(string id, out PluginSdk.PluginManifest manifest)
     {
-        lock (_gate) { var record = Visible(Require(id)); VerifyDirectory(record); return VersionDirectory(record); }
+        lock (_gate)
+        {
+            var record = Visible(Require(id));
+            manifest = VerifyDirectory(record);
+            return VersionDirectory(record);
+        }
     }
 
     public void BeginRemoval(string id, bool clearData)
@@ -191,12 +199,25 @@ public sealed partial class ExternalPackageStore
         var bytes = new byte[checked((int)input.Length)]; input.ReadExactly(bytes); return bytes;
     }
 
-    private void VerifyDirectory(ExternalPackageRecord record, string? directory = null)
+    private PluginSdk.PluginManifest VerifyDirectory(ExternalPackageRecord record, string? directory = null)
     {
         directory ??= VersionDirectory(record); CheckPath(directory);
         var manifestPath = Path.Combine(directory, "plugin.json"); CheckPath(manifestPath);
         var stored = PluginSdk.PluginManifest.Parse(File.ReadAllBytes(manifestPath));
-        if (!JsonSerializer.SerializeToUtf8Bytes(stored, PluginJson.Options).AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(record.Manifest, PluginJson.Options)))
+        // An older host omitted optional navigation icons when it wrote the index.
+        // It still extracted the original manifest from the archive without rewriting it.
+        var indexed = record.Manifest;
+        var forComparison = stored;
+        if (stored.Contributions.Length == indexed.Contributions.Length)
+        {
+            forComparison = stored with
+            {
+                Contributions = stored.Contributions.Select((item, i) => indexed.Contributions[i].NavigationIcon is null
+                    ? item with { NavigationIcon = null }
+                    : item).ToArray()
+            };
+        }
+        if (!JsonSerializer.SerializeToUtf8Bytes(forComparison, PluginJson.Options).AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(indexed, PluginJson.Options)))
             throw new PluginException("inventory-mismatch", "Installed manifest changed.");
         foreach (var (relative, file) in record.Manifest.Files)
         {
@@ -208,6 +229,7 @@ public sealed partial class ExternalPackageStore
         var actual = EnumerateFiles(directory).Select(file => Path.GetRelativePath(directory, file).Replace('\\', '/')).ToArray();
         if (actual.Length != record.Manifest.Files.Count + 1 || actual.Any(path => path != "plugin.json" && !record.Manifest.Files.ContainsKey(path)))
             throw new PluginException("inventory-mismatch", "Installed package contains unlisted files.");
+        return stored;
     }
 
     private IEnumerable<string> EnumerateFiles(string directory)

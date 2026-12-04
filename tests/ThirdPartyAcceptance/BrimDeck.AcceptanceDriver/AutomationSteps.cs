@@ -92,6 +92,16 @@ internal static partial class Program
                         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem))), step.TimeoutMs);
                     ((SelectionItemPattern)choice.GetCurrentPattern(SelectionItemPattern.Pattern)).Select(); break;
                 case "focus": Wait(() => Find(pid, step), step.TimeoutMs).SetFocus(); break;
+                case "open-hotkey-page":
+                    if (Find(pid, step) is { } existingInput) existingInput.SetFocus();
+                    else
+                    {
+                        if (step.Value is not { Length: 1 } key || key[0] is < 'A' or > 'Z') throw new ArgumentException("Expected a Ctrl+Alt letter hotkey.");
+                        NativeInput Key(ushort code, bool up = false) => new() { Type = 1, Data = new() { Keyboard = new() { Key = code, Flags = up ? 2u : 0u } } };
+                        SendNative([Key(0x11), Key(0x12), Key(key[0]), Key(key[0], true), Key(0x12, true), Key(0x11, true)]);
+                    }
+                    Wait(() => Find(pid, step), step.TimeoutMs).SetFocus();
+                    break;
                 case "wait":
                     var observed = Wait(() => { var element = Find(pid, step); return element is not null && (step.Contains is null || Text(element).Contains(step.Contains, StringComparison.Ordinal)) && (step.Value is null || Text(element) == step.Value) ? element : null; }, step.TimeoutMs);
                     Console.WriteLine(JsonSerializer.Serialize(new { ordinal, observedLength = Text(observed).Length, observedAtUtc = DateTime.UtcNow.ToString("O") })); break;

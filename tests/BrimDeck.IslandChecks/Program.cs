@@ -10,7 +10,13 @@ internal static class Checks
         if (args is ["custom-plugin-view", var customEvidence,var customExamples,var sealedCustomHost]) return CustomPluginViewChecks.Run(customEvidence,customExamples,sealedCustomHost);
         if (args is ["external-plugin-presentation-model", var modelOutput]) return ExternalPluginPresentationChecks.RunModel(modelOutput);
         if (args is ["external-plugin-presentation", var nativeOutput]) return ExternalPluginPresentationChecks.Run(nativeOutput);
+        if (args is ["external-navigation-icon", var plugin, var comparison, var iconOutput])
+            return ExternalNavigationIconChecks.Run(plugin, comparison, iconOutput);
+        if (args is ["external-navigation-dot", var dotPlugin, var dotComparison, var dotOutput])
+            return ExternalNavigationIconChecks.Run(dotPlugin, dotComparison, dotOutput, expectIcon: false);
         if (args is ["third-party-page"]) return ThirdPartyPageChecks.Run();
+        if (args is ["plugin-management", var managementHost]) return ThirdPartyPageChecks.Run(managementOnly: true, builtHost: managementHost);
+        if (args is ["hy-mt2-repair", var brokenHyPackage, var repairedHyPackage]) return HyMt2RepairChecks.Run(brokenHyPackage, repairedHyPackage);
         if(args is ["music-idle-demand",var idleHost,var idleOutput])return MusicIdleDemandChecks.Run(idleHost,idleOutput);
         if(args is ["interactive-preview",var previewHost,var previewOutput])return InteractivePreviewChecks.Run(previewHost,previewOutput);
         if(args is ["notice-questions",var questionHost])return NoticeQuestionChecks.Run(questionHost);
