@@ -266,14 +266,13 @@ public sealed partial class UsagePlugin : IOfficialPlugin, IThemePreferencesProv
             && request.Controls is { } priceControls && _environment is not null)
             return PriceSettingsView(priceControls, request);
         if(id!="brimdeck.usage.compact")return null;
-        var panel=new UsageCompactPanel(request.Scale) {Orientation=Orientation.Horizontal};
-        var readings=new StackPanel {Orientation=Orientation.Horizontal};panel.Children.Add(readings);panel.Source=readings;
+        var panel = new UsageCompactPanel(request.Scale) { Orientation = Orientation.Horizontal };
         void Render()
         {
-            readings.Children.Clear();
-            if(_environment is not {} environment)return;
+            if (_environment is not { } environment) return;
             var settings=environment.Settings();
-            foreach(var column in DashboardUsage.Columns(settings,_latest))readings.Children.Add(CompactRing(column,request,settings));
+            panel.UpdateItems(DashboardUsage.Columns(settings, _latest)
+                .Select(column => CompactRing(column, request, settings)).ToArray());
         }
         panel.Loaded+=(_,_)=> {Changed+=Render;Render();};
         panel.Unloaded+=(_,_)=>Changed-=Render;
@@ -321,7 +320,11 @@ public sealed partial class UsagePlugin : IOfficialPlugin, IThemePreferencesProv
         if (Option(nameof(DeckSettings.QuotaRingLetters), settings.QuotaRingLetters))
             dial.Children.Add(new CompactWords(CompactGeometry.RingLetterFor(true, column.Entry.Name), CompactGeometry.Half(7 * ringScale),
                 color.ToString(), request.PanelFont) { Height = diameter, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top });
-        if (column.Quota.LastSeenAt is not null) dial.Opacity = UsageLastSeen.Dimmed;
+        if (column.Quota.LastSeenAt is { } seen)
+        {
+            dial.Opacity = UsageLastSeen.Dimmed;
+            dial.ToolTip += " · " + UsageLastSeen.Label(seen, DateTimeOffset.Now);
+        }
         return dial;
     }
 

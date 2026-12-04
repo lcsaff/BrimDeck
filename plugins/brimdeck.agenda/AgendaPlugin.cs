@@ -2,6 +2,7 @@ using BrimDeck.DesktopContracts;
 using BrimDeck.Core;
 using BrimDeck.Core.Agenda;
 using BrimDeck.PluginContracts;
+using System.Text.Json.Nodes;
 using System.Windows.Threading;
 
 namespace BrimDeck.Agenda;
@@ -36,6 +37,7 @@ public sealed partial class AgendaPlugin : IOfficialPlugin, IDesktopSettingsVali
     internal static IPanelPresentation Presentation => _environment?.Presentation ?? throw new InvalidOperationException("Planner presentation is unavailable.");
     internal static BrimDeck.Core.DeckSettings Habits => _environment!.Settings();
     private AgendaCenter? _center;
+    private bool _settingsCanNotify;
     private bool _pageCodeScheduled;
     private (PlannerPage Page, IAgendaViewHost Host, DateTime Day)? _preparedPage;
 
@@ -52,6 +54,10 @@ public sealed partial class AgendaPlugin : IOfficialPlugin, IDesktopSettingsVali
     void IDesktopBinding.Changed(DesktopChange change)
     {
         if (change == DesktopChange.Settings) _center?.ApplySettings();
+        bool canNotify = _center?.CanNotify == true;
+        if (canNotify == _settingsCanNotify) return;
+        _settingsCanNotify = canNotify;
+        _context?.Publish("brimdeck.agenda.settings", new JsonObject { ["canNotify"] = canNotify });
     }
 
     public void Activate(IPluginContext context)

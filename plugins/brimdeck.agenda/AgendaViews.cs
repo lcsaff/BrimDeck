@@ -17,8 +17,11 @@ public sealed partial class AgendaPlugin
     {
         if (_environment?.ViewHost?.Invoke(request.ProfileId) is not { } host || _center is null) return null;
         if (contributionId == "brimdeck.agenda.settings")
+        {
+            _settingsCanNotify = host.AgendaData.CanNotify;
             return request.Controls is {} controls
                 ? new AgendaSettingsView(this,host,controls,()=>Habits,EditAgendaSettings,route=>_desktop?.OpenSettings(route,null)).Build():null;
+        }
         if (contributionId == "brimdeck.agenda.compact") return new AgendaCompactPanel(this,host,request);
         if (contributionId != "brimdeck.agenda.page") return null;
         var page = CreatePage(host);

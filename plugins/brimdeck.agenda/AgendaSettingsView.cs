@@ -44,6 +44,14 @@ internal sealed partial class AgendaSettingsView
             Math.Max(0, lengths.ToList().IndexOf(S.AgendaEventMinutes)), index => Change(s => s.AgendaEventMinutes = lengths[index]), 150)));
 
         SectionTitle(Loc.T("提醒", "Reminders"));
+        if (!_host.AgendaData.CanNotify)
+        {
+            var hint = TextLine(Loc.T("启用通知插件和动态通知后可接收日程提醒。",
+                "Enable the notifications plugin and dynamic notices to receive event reminders."), 12, TextSecondary);
+            hint.TextWrapping = TextWrapping.Wrap;
+            hint.Margin = new Thickness(0, 0, 0, 8);
+            _content.Children.Add(hint);
+        }
         Group(RemindRow(Loc.T("新日程的默认提醒", "A new event reminds"), false, S.AgendaRemindTimed, value => Change(s => s.AgendaRemindTimed = value)),
             RemindRow(Loc.T("全天日程的默认提醒", "A new all-day event reminds"), true, S.AgendaRemindAllDay, value => Change(s => s.AgendaRemindAllDay = value)),
             Row(Loc.T("稍后提醒", "Remind again after"), ProfileCombo(Loc.T("稍后提醒", "Remind again after"),

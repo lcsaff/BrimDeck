@@ -12,7 +12,7 @@ using BrimDeck.PluginContracts;
 using BrimDeck.PluginHost;
 using BrimDeck.DesktopContracts;
 
-internal static class OfficialHostChecks
+internal static partial class OfficialHostChecks
 {
     // Each invocation starts a real WPF application with a fresh data directory and its own instance mutex.
     // Pass the desktop build output to exercise the exact catalog embedded in BrimDeck.dll.
@@ -52,7 +52,9 @@ internal static class OfficialHostChecks
             if (mode is not ("empty" or "default" or "hot-plug"))
             {
                 var selection = store.Load();
-                foreach (var id in released) selection.SetPluginEnabled(id, id == "brimdeck." + mode || mode == "sync" && id == "brimdeck.shelf");
+                foreach (var id in released) selection.SetPluginEnabled(id, id == "brimdeck." + mode || mode == "sync" && id == "brimdeck.shelf"
+                    || mode == "compact-quota" && id == "brimdeck.usage");
+                if (mode == "compact-quota") SeedCompactQuota(selection, data);
                 if (mode is "usage" or "cycle")
                 {
                     foreach (var source in selection.Apps) source.Enabled = false;
@@ -128,7 +130,7 @@ internal static class OfficialHostChecks
                         return;
                     }
                     Check("inactive packages do not start their business services",
-                        (mode == "usage" || runtime.GetPackageProvider<IOfficialPlugin>("brimdeck.usage") is null) && (mode == "devices" || runtime.GetProvider<IDevicesDesktop>() is null)
+                        (mode is "usage" or "compact-quota" || runtime.GetPackageProvider<IOfficialPlugin>("brimdeck.usage") is null) && (mode == "devices" || runtime.GetProvider<IDevicesDesktop>() is null)
                         && (mode == "monitor" || runtime.GetProvider<IMonitorDesktop>() is null) && (mode is "shelf" or "sync" || ActiveShelf() is null));
                     var panel = app.Windows.OfType<RegisteredPanelWindow>().Single();
                     Check("the panel is visible", panel.IsVisible);
@@ -467,15 +469,24 @@ internal static class OfficialHostChecks
                         await app.SetPluginEnabled("brimdeck.agent", true);
                         Check("the new agent restores session history without an outstanding approval", runtime.GetProvider<IAgentDesktop>()?.All.Any(s => s.Id == "original-hook" && s.State == BrimDeck.Core.Agents.AgentState.Working) == true);
                     }
+                    if (mode == "compact-quota") await CheckCompactQuota(app, panel, Check);
                     if (mode == "mail")
                     {
                         var account = app.Settings.MailAccounts.Single();
                         var mailbox = runtime.GetProvider<IMailDesktop>()?.Connections!;
                         for (int i = 0; i < 100 && mailbox.Status(account.Id)?.State != BrimDeck.Core.Mail.MailState.Refused; ++i) await Task.Delay(20);
                         Check("mail checks an existing account independently of notifications", !mailbox.CanNotify && mailbox.Status(account.Id)?.State == BrimDeck.Core.Mail.MailState.Refused);
-                        var settings = RegistrationViews.Create(app, runtime.Contributions.Single(c => c.Contribution.Id == "brimdeck.mail.settings"),
-                            app.Settings.CurrentProfile, PanelTheme.Main);
-                        Check("mail settings expose its optional notification dependency", Descendants(settings).OfType<TextBlock>().Any(t => t.Text.Contains("通知插件") || t.Text.Contains("notifications plugin")));
+                        var settings = await CheckNoticeDependency(app, "brimdeck.mail.settings", Check);
+                        string receiveName = account.Address + " · " + Loc.T("接收", "Receive");
+                        CheckBox Receive() => Descendants(settings).OfType<CheckBox>().Single(box => AutomationProperties.GetName(box) == receiveName);
+                        var receive = Receive();
+                        Check("mail account settings remain enabled with notices off", receive.IsEnabled && receive.IsChecked == true);
+                        receive.IsChecked = false;
+                        receive.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                        Check("mail account changes persist independently of notices", !app.Settings.MailAccounts.Single().Enabled);
+                        receive = Receive();
+                        receive.IsChecked = true;
+                        receive.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                         Check("verified mail package owns service icons", runtime.GetProvider<IMailDesktop>()?.ReadIcon("mail-gmail") is { Length: > 0 });
                         await app.SetPluginEnabled("brimdeck.mail", false);
                         Check("disabling mail stops the watcher and removes its settings", runtime.GetProvider<IMailDesktop>()?.Connections == null && mailbox.Status(account.Id) == null && !app.HasContribution("brimdeck.mail.settings"));
@@ -491,15 +502,27 @@ internal static class OfficialHostChecks
                         Check("planner owns editable data without notifications", planner.ReadState != null && !planner.CanNotify && planner.Book.SetNote(day, "Offline planner"));
                         panel.OpenPageAt(0);
                         Check("standalone planner renders its original WPF editor", Descendants(panel).Any(v => v.GetType().FullName == "BrimDeck.Agenda.PlannerPage"));
-                        var form = RegistrationViews.Create(app, runtime.Contributions.Single(c => c.Contribution.Id == "brimdeck.agenda.settings"),
-                            app.Settings.CurrentProfile, PanelTheme.Main);
-                        Check("planner settings explain the optional notification dependency", Descendants(form).OfType<TextBlock>().Any(t => t.Text.Contains("通知插件") || t.Text.Contains("notifications plugin")));
+                        var settings = await CheckNoticeDependency(app, "brimdeck.agenda.settings", Check);
+                        settings.Close();
+                        panel.SetExpanded(true);
+                        panel.UpdateLayout();
+                        var addEvent = Descendants(panel).OfType<Button>().First(button => AutomationProperties.GetName(button) == Loc.T("添加日程", "Add event"));
+                        addEvent.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                        panel.UpdateLayout();
+                        var editor = Descendants(panel).OfType<FrameworkElement>().Single(view => view.GetType().Name == "AgendaEventForm");
+                        Descendants(editor).OfType<TextBox>().Single(box => AutomationProperties.GetName(box) == Loc.T("标题", "Title"))
+                            .Text = "Event edited with notices off";
+                        Descendants(editor).OfType<Button>().Single(button => AutomationProperties.GetName(button) == Loc.T("添加", "Add"))
+                            .RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                        Check("the planner editor saves an event with notices off", !planner.CanNotify
+                            && planner.Book.Events.Any(item => item.Title == "Event edited with notices off"));
                         await app.SetPluginEnabled("brimdeck.agenda", false);
                         Check("disabling planner removes its page and data service", runtime.GetProvider<IAgendaDesktop>()?.Data == null && !app.HasContribution("brimdeck.agenda.page"));
                         await app.SetPluginEnabled("brimdeck.agenda", true);
                         var restored = runtime.GetProvider<IAgendaDesktop>()?.Data!;
                         for (int i = 0; i < 100 && restored.ReadState == null; ++i) await Task.Delay(20);
-                        Check("reactivated planner reads the original data file", restored.Book.Note(day) == "Offline planner");
+                        Check("reactivated planner reads the original data file and the event saved with notices off",
+                            restored.Book.Note(day) == "Offline planner" && restored.Book.Events.Any(item => item.Title == "Event edited with notices off"));
                     }
                 if (mode == "usage")
                     {
@@ -716,12 +739,37 @@ internal static class OfficialHostChecks
             }, DispatcherPriority.ApplicationIdle);
             int exit = app.Run();
             if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
-            Check("normal shutdown persisted the selected profile", exit == 0 && store.Load().CurrentProfile == side);
+            // Read with the host's release version to verify its shutdown write.
+            Check("normal shutdown persisted the selected profile", exit == 0 && app.Store.Load().CurrentProfile == side);
             Check("no unhandled WPF exception", !File.Exists(Path.Combine(data, "crash.log")));
             Console.WriteLine($"{count} {mode} host checks passed."); return 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
         finally { temp.Delete(true); }
+    }
+
+    private static async Task<SettingsWindow> CheckNoticeDependency(App app, string page, Action<string, bool> check)
+    {
+        app.ShowPluginSettings(page);
+        var window = app.Windows.OfType<SettingsWindow>().Single();
+        async Task Verify(bool expected)
+        {
+            await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
+            var visual = Descendants(window).ToArray();
+            check($"{page} stays open in the same settings window", window.IsVisible
+                && app.Windows.OfType<SettingsWindow>().Single() == window
+                && visual.OfType<Button>().Any(button => AutomationProperties.GetAutomationId(button) == page && Equals(button.Tag, "Selected")));
+            bool hasHint = visual.OfType<TextBlock>().Any(text => text.IsVisible
+                && (text.Text.Contains("通知插件", StringComparison.Ordinal) || text.Text.Contains("notifications plugin", StringComparison.Ordinal)));
+            check($"{page} {(expected ? "shows" : "clears")} its dependency hint", hasHint == expected);
+        }
+
+        await Verify(true);
+        await app.SetPluginEnabled("brimdeck.notices", true);
+        await Verify(false);
+        await app.SetPluginEnabled("brimdeck.notices", false);
+        await Verify(true);
+        return window;
     }
 
     private sealed class HttpRequestCounter : System.Diagnostics.Tracing.EventListener

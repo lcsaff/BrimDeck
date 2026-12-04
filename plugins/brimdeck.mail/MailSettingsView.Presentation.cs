@@ -47,7 +47,16 @@ internal sealed partial class MailSettingsView
         intro.Inlines.Add(new Run(" "));
         intro.Inlines.Add(InlineLink(Loc.T("使用说明 ↗", "How it works ↗"), "https://github.com/Run-Cats/BrimDeck" + Loc.T("/blob/main/docs/zh-CN/mail.md", "/blob/main/docs/en-US/mail.md")));
         _content.Children.Add(intro);
-        NoticesOffRow();
+        if (_notices is null)
+        {
+            var hint = TextLine(Loc.T("通知插件已停用，新邮件通知不可用。邮箱仍可连接。",
+                "The notifications plugin is disabled. New mail alerts are unavailable. Mailboxes can still connect."), 12, TextSecondary);
+            hint.TextWrapping = TextWrapping.Wrap;
+            hint.Margin = new Thickness(0, 0, 0, 16);
+            _content.Children.Add(hint);
+        }
+        else if (_request.Controls is { } controls)
+            Target.Children.Add(controls.Placement("brimdeck.mail.settings", "mail.off"));
 
         string title = Loc.T("已连接的邮箱", "Connected mailboxes");
         string Help() => Loc.T("只读取收件箱里新到的邮件，不改变已读状态，不发送也不删除邮件。授权码或登录凭据加密保存在本机，只发往邮箱服务商的服务器。",

@@ -37,7 +37,7 @@ internal static class Checks
         if (args is ["line", ..]) return CompactLineChecks.Run(args.Length > 1 ? args[1] : null);
         // "rings": the round marks' circles and faces at their middles (RoundMarkChecks).
         if (args is ["rings", ..]) return RoundMarkChecks.Run(args.Length > 1 ? args[1] : null);
-        if (args is ["official-host", "shelf" or "sync" or "monitor" or "devices" or "music" or "agent" or "agenda" or "mail" or "default" or "empty" or "clock" or "disabled" or "cycle" or "rules" or "themes" or "weather" or "notices" or "usage" or "hot-plug", var host]) return OfficialHostChecks.Run(args[1], host);
+        if (args is ["official-host", "shelf" or "sync" or "monitor" or "devices" or "music" or "agent" or "agenda" or "mail" or "default" or "empty" or "clock" or "disabled" or "cycle" or "rules" or "themes" or "weather" or "notices" or "usage" or "compact-quota" or "hot-plug", var host]) return OfficialHostChecks.Run(args[1], host);
         if (args is ["business", "install" or "restart" or "remove", var data]) return BusinessFixtureChecks.Run(args[1], data);
         if (args is ["usage-settings-render",var usageSettingsHost,var usageSettingsOutput]) return SettingsParityChecks.Run(usageSettingsOutput,usageSettingsHost,false,true);
         if (args is ["settings-lifecycle",var lifecycleHost]) return SettingsParityChecks.Run("settings-lifecycle",lifecycleHost,true);

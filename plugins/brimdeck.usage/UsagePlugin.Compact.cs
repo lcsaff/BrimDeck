@@ -9,7 +9,6 @@ public sealed partial class UsagePlugin
 {
     private sealed class UsageCompactPanel(double scale) : StackPanel, IDesktopCompactView
     {
-        public StackPanel Source { get; set; } = null!;
         private FrameworkElement[] _items = [];
         private double _columnWidth, _lastWidth = -1;
         public event EventHandler? CompactMetricsChanged;
@@ -26,9 +25,14 @@ public sealed partial class UsagePlugin
         }
         public void UpdateItems(FrameworkElement[] items)
         {
+            Children.Clear();
             _items = items;
             if (_columnWidth > 0) BuildColumn(_columnWidth);
-            else for (int i = 0; i < items.Length; i++) items[i].Margin = new Thickness(i == 0 ? 0 : Gap, 0, 0, 0);
+            else for (int i = 0; i < items.Length; i++)
+            {
+                items[i].Margin = new Thickness(i == 0 ? 0 : Gap, 0, 0, 0);
+                Children.Add(items[i]);
+            }
             double width = CompactMetrics.PreferredWidth;
             if (width == _lastWidth) return;
             _lastWidth = width; CompactMetricsChanged?.Invoke(this, EventArgs.Empty);
@@ -38,7 +42,7 @@ public sealed partial class UsagePlugin
         private void BuildColumn(double width)
         {
             foreach (var item in _items) if (item.Parent is Panel parent) parent.Children.Remove(item);
-            Source.Children.Clear(); Source.Orientation = Orientation.Vertical; Source.Width = width;
+            Children.Clear(); Orientation = Orientation.Vertical; Width = width;
             double size = _items.Select(item => item.Width).DefaultIfEmpty(0).Max();
             if (size <= 0) return;
             double gap = CompactGeometry.Whole(6 * scale);
@@ -53,7 +57,7 @@ public sealed partial class UsagePlugin
                     var item = _items[at + i]; item.Margin = new Thickness(Math.Round(start + i * (size + gap)), 0, 0, 0);
                     item.HorizontalAlignment = HorizontalAlignment.Left; line.Children.Add(item);
                 }
-                Source.Children.Add(line);
+                Children.Add(line);
             }
         }
     }

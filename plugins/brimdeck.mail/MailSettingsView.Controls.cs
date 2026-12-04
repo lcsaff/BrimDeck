@@ -55,7 +55,6 @@ internal sealed partial class MailSettingsView:StackPanel
   link.GotKeyboardFocus+=(_,_)=>Underline();link.LostKeyboardFocus+=(_,_)=>Underline();
   link.Click+=(_,_)=>UI.OpenUrl(url);System.Windows.Automation.AutomationProperties.SetName(link,text.TrimEnd(' ','↗'));return link;
  }
- private void NoticesOffRow()=>Target.Children.Add(_request.Controls?.Placement("brimdeck.mail.settings","mail.off")??new StackPanel());
  private static void CenterInColumn(FrameworkElement view){view.HorizontalAlignment=HorizontalAlignment.Center;view.VerticalAlignment=VerticalAlignment.Center;if(view is CheckBox check)check.Padding=new Thickness(0);}
  private CheckBox NoticeToggle(string title,bool value,Action<bool> change){var check=new CheckBox{Style=_request.Controls?.Style("SettingsToggle"),IsChecked=value,VerticalAlignment=VerticalAlignment.Center};AutomationProperties.SetName(check,title);check.Click+=(_,_)=>change(check.IsChecked==true);return check;}
  private bool Confirm(string title,string message,string action,bool danger=true,FrameworkElement? subject=null)=>_request.Controls?.Confirm(title,message,action,danger)??MessageBox.Show(Window.GetWindow(this),message,title,MessageBoxButton.YesNo)==MessageBoxResult.Yes;

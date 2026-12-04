@@ -2,6 +2,7 @@
 using BrimDeck.Core.Mail;
 using BrimDeck.DesktopContracts;
 using BrimDeck.PluginContracts;
+using System.Text.Json.Nodes;
 
 namespace BrimDeck.Mail;
 
@@ -17,6 +18,7 @@ public sealed partial class MailPlugin : IOfficialPlugin, IDesktopSettingsValida
     private IPluginContext? _context;
     private Func<INoticesDesktop?>? _notices;
     private Func<IDesktopNoticeSettingsData?>? _noticeSettings;
+    private bool? _settingsNoticesEnabled;
 
     public IMailConnections? Connections => _center;
     public IEnumerable<ImportNote> AfterImport(BackupPackage package, DeckSettings settings)
@@ -51,7 +53,12 @@ public sealed partial class MailPlugin : IOfficialPlugin, IDesktopSettingsValida
 
     void IDesktopBinding.Changed(DesktopChange change)
     {
-        if (change != DesktopChange.Displays) _center?.ApplySettings();
+        if (change == DesktopChange.Displays) return;
+        _center?.ApplySettings();
+        bool? enabled = _notices?.Invoke()?.Enabled;
+        if (enabled == _settingsNoticesEnabled) return;
+        _settingsNoticesEnabled = enabled;
+        _context?.Publish("brimdeck.mail.settings", new JsonObject { ["noticesEnabled"] = enabled });
     }
 
     public void Activate(IPluginContext context)
